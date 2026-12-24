@@ -29,6 +29,7 @@
 #include "retained/world_text_bridge.h"
 #include "sim/arizona_api_cache.h"
 #include "sim/arizona_graphics.h"
+#include "sim/anim_keep.h"
 #include "sim/arizona_text_copy.h"
 #include "sim/arizona_sjlj_fast.h"
 #include "sim/code_copy.h"
@@ -128,6 +129,7 @@ void PublishSimViewToCamera(const D3DMATRIX &simView, const D3DMATRIX &simProj, 
 	mc::sim::TickArizonaSjljFast();
 	mc::sim::TickArizonaGraphics();
 	mc::sim::TickArizonaTextCopy();
+	mc::sim::InstallAnimKeep();
 	if ((frameId & 0x3Fu) == 1u) {
 		mc::sim::InstallDsoundAplCache();
 		mc::sim::InstallVirtualProtectRwxCache();
@@ -305,6 +307,9 @@ void PublishSimViewToCamera(const D3DMATRIX &simView, const D3DMATRIX &simProj, 
 			            static_cast<float>(skins.callbacks) / ticks, static_cast<float>(skins.shaders) / ticks);
 			if (const auto texts = mc::sim::TakeArizonaTextCopyCounts(); texts.gpu + texts.cpu > 0u)
 				mc::LogInfo("TEXT_COPY: gpu=%u cpu=%u", texts.gpu, texts.cpu);
+			if (const auto anims = mc::sim::TakeAnimKeepCounts(); anims.loads + anims.removed + anims.kept + anims.models + anims.txds > 0u)
+				mc::LogInfo("ANIM_KEEP: loads=%u (%.1fms, max=%.1f) removed=%u kept=%u, removed twice in 10 s: models=%u txds=%u",
+				            anims.loads, anims.loadMs, anims.loadMax, anims.removed, anims.kept, anims.models, anims.txds);
 			s_tickAverage = {};
 		}
 		if (char copies[256]; mc::sim::DescribeCodeCopies(copies, sizeof(copies))) mc::LogInfo("CODE_COPY: %s", copies);

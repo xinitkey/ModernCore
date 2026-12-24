@@ -74,6 +74,13 @@ constexpr uintptr_t kRefProbeVehStrideSub      = 0x00571C2Bu; // 81 EF <stride>
 
 // CStreaming::Update calls the incremental loader before checking collision streaming.
 constexpr uintptr_t kRequestModel              = 0x004087E0u;
+constexpr uintptr_t kRemoveModel               = 0x004089A0u;
+constexpr uintptr_t kStreamingLoadAnimCall     = 0x0040CA7Cu; // LoadAnimFile(stream, true, 0), esi = model id
+constexpr uintptr_t kAnimBlockAddRef           = 0x004D3FB0u;
+constexpr uintptr_t kAnimShutdownRemoveReturn  = 0x004D413Fu; // every block is removed when the game closes
+constexpr uintptr_t kStreamingMemoryUsed       = 0x008E4CB4u;
+constexpr uintptr_t kStreamingMemoryLimit      = 0x008A5A80u;
+constexpr uint32_t  kFirstTxdModel             = 20000u;
 constexpr uintptr_t kStreamingUpdate           = 0x0040E670u;
 constexpr uintptr_t kLoadRequestedCall         = 0x0040E7FBu;
 constexpr uintptr_t kLoadRequestedModels       = 0x0040E3A0u;
