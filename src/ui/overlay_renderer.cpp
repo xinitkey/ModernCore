@@ -602,22 +602,16 @@ void NativeUiRenderer::RenderHud(UINT hudAreaW, UINT swapW, UINT sh, const Telem
 		if (pos < static_cast<int>(sizeof(m_hudLine) - 1)) {
 			if (g_cfg.hudToggleVk != 0u) {
 				_snprintf_s(m_hudLine + pos, sizeof(m_hudLine) - static_cast<size_t>(pos), _TRUNCATE,
-				            "  L%u  TG: @SOFTIK_INQUISITOR | %s", t.level, g_cfg.hudToggleKeyName);
+				            "  L%u | %s", t.level, g_cfg.hudToggleKeyName);
 			} else {
 				_snprintf_s(m_hudLine + pos, sizeof(m_hudLine) - static_cast<size_t>(pos), _TRUNCATE,
-				            "  L%u  TG: @SOFTIK_INQUISITOR", t.level);
+				            "  L%u", t.level);
 			}
 		}
 	}
 
 	const float curBottomY = static_cast<float>(sh) - 10.0f;
-	static constexpr const char kTgTag[] = "TG: @SOFTIK_INQUISITOR";
-	const char *tgPtr = strstr(m_hudLine, kTgTag);
-	const int tgStart = tgPtr ? static_cast<int>(tgPtr - m_hudLine) : -1;
-	const int tgLen   = static_cast<int>(sizeof(kTgTag) - 1u);
-	const bool tgHov  = IsHudTgLinkHovered();
-	m_lastTgHovered   = tgHov;
-	PushBitmapHudLine(hudAreaW, swapW, sh, curBottomY, m_hudLine, 0u, tgStart, tgLen, tgHov);
+	PushBitmapHudLine(hudAreaW, swapW, sh, curBottomY, m_hudLine, 0u);
 }
 
 void NativeUiRenderer::RecordDrawCommands(ID3D11DeviceContext *target, ID3D11RenderTargetView *bbRtv,
