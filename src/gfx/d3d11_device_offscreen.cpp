@@ -175,6 +175,73 @@ bool ProxyD3D11Device9::CheckOffscreenStretchRect(D11Surface9 *src, D11Surface9 
 	return false;
 }
 
+HRESULT STDMETHODCALLTYPE ProxyD3D11Device9::StretchRect(IDirect3DSurface9 *src, CONST RECT *srcR,
+                                                         IDirect3DSurface9 *dst, CONST RECT *dstR,
+                                                         D3DTEXTUREFILTERTYPE filter)
+{
+	if (auto *plain = static_cast<D11Surface9 *>(src); plain && dst && !plain->D3DTex())
+		return StretchPlainSurface(plain, srcR, static_cast<D11Surface9 *>(dst), dstR, filter);
+	return RecordStretchRect(static_cast<D11Surface9 *>(src), srcR, static_cast<D11Surface9 *>(dst), dstR, filter, false);
+}
+
+// `once`: the copy runs in the simulated frame only, not again in the frames drawn between two of them.
+HRESULT ProxyD3D11Device9::RecordStretchRect(D11Surface9 *s, const RECT *srcR, D11Surface9 *d, const RECT *dstR,
+                                             D3DTEXTUREFILTERTYPE filter, bool once)
+{
+	FlushRetainedIfPending(); FlushRwDirtyStatesIfPending();
+	if (!DrainAsyncUploads()) return D3DERR_OUTOFVIDEOMEMORY;
+	ApiLockGuard lock(&m_apiLock);
+	if (!s || !d || !s->D3DTex() || !d->D3DTex())
+		return D3DERR_INVALIDCALL;
+	FrameCmdBuffer *pCmd = nullptr;
+	const bool inOffSr = CheckOffscreenStretchRect(s, d, pCmd);
+	auto &cmd = *pCmd;
+	if (!cmd.CanReplay()) return D3DERR_OUTOFVIDEOMEMORY;
+	cmd.Retain(s); cmd.Retain(d);
+	if (!inOffSr) MarkRtWritten(d);
+	CmdStretchRect c{};
+	c.srcTex     = s->D3DTex();
+	c.srcSrv     = s->Srv() ? s->Srv() : (s->OwnerTex() ? s->OwnerTex()->Srv() : nullptr);
+	c.srcSubres  = s->Subresource();
+	c.srcW       = s->Desc().Width;
+	c.srcH       = s->Desc().Height;
+	c.hasSrcRect = srcR ? 1u : 0u;
+	if (srcR) c.srcRect = *srcR;
+	c.dstTex     = d->D3DTex();
+	const LONG sw = srcR ? (srcR->right - srcR->left) : static_cast<LONG>(s->Desc().Width);
+	const LONG sh = srcR ? (srcR->bottom - srcR->top) : static_cast<LONG>(s->Desc().Height);
+	const LONG dw = dstR ? (dstR->right - dstR->left) : static_cast<LONG>(d->Desc().Width);
+	const LONG dh = dstR ? (dstR->bottom - dstR->top) : static_cast<LONG>(d->Desc().Height);
+	D3D11_TEXTURE2D_DESC sDesc{}, dDesc{};
+	s->D3DTex()->GetDesc(&sDesc); d->D3DTex()->GetDesc(&dDesc);
+	const bool msaaNeedBlit = (sDesc.SampleDesc.Count != dDesc.SampleDesc.Count) &&
+	                          ((sDesc.SampleDesc.Count == 1u) ||
+	                           sw != dw || sh != dh || srcR != nullptr || dstR != nullptr ||
+	                           sDesc.Width != dDesc.Width || sDesc.Height != dDesc.Height || sDesc.Format != dDesc.Format);
+	const bool needBlit = (sw != dw || sh != dh || sDesc.Format != dDesc.Format || msaaNeedBlit);
+	c.dstRtv     = needBlit ? d->EnsureRtv() : d->Rtv();
+	if (needBlit && !c.dstRtv) return D3DERR_INVALIDCALL;
+	c.forceBlit  = needBlit ? 1u : 0u;
+	c.dstSubres  = d->Subresource();
+	c.dstW       = d->Desc().Width;
+	c.dstH       = d->Desc().Height;
+	c.hasDstRect = dstR ? 1u : 0u;
+	if (dstR) c.dstRect = *dstR;
+	c.linearFilter = (filter >= D3DTEXF_LINEAR) ? 1u : 0u;
+	c.preserveForUpload = once ? 1u : 0u;
+	cmd.Emit(CmdOp::StretchRect, c);
+	if (!cmd.CanReplay()) return D3DERR_OUTOFVIDEOMEMORY;
+	if (d->HasReadShadow() && !srcR && !dstR && !needBlit && s != m_mainColor &&
+	    sDesc.SampleDesc.Count == 1 && dDesc.SampleDesc.Count == 1 && (sDesc.BindFlags & D3D11_BIND_RENDER_TARGET))
+		cmd.MarkShadowCopy();
+	if (d->Subresource() == 0 && d->OwnerTex() && d->OwnerTex()->HasAutoGenMips() && d->OwnerTex()->FullSrv()) {
+		cmd.Retain(d->OwnerTex());
+		cmd.Emit(CmdOp::GenerateMips, CmdGenerateMips{ d->OwnerTex()->FullSrv() });
+		d->OwnerTex()->MarkAllMipsUploaded();
+	}
+	return D3D_OK;
+}
+
 // Fills a texture from the top left corner of a render target without waiting for the graphics card.
 // False: nothing was recorded, the caller has to move the pixels itself.
 bool ProxyD3D11Device9::CopyTargetToTexture(D11Texture9 *src, D11Texture9 *dst)
