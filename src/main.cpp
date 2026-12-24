@@ -32,6 +32,7 @@
 #include "sim/arizona_sjlj_fast.h"
 #include "sim/code_copy.h"
 #include "sim/engine_sound.h"
+#include "sim/script_sound_bank.h"
 #include "sim/tick_average.h"
 #include "sim/cpu_opt_gta.h"
 #include "sim/decoupled_loop.h"
@@ -429,6 +430,7 @@ void OnMainDeviceReady(mc::gfx::ProxyD3D11Device9 *dev)
 	mc::sim::InstallVehEnvMapCoeffCache();
 	mc::sim::InstallBeatInfoAndFxOpt();
 	mc::sim::InstallCodeCopies();
+	mc::sim::InstallExactScriptSoundBank();
 	mc::sim::InstallPedNoColLightFix();
 	mc::sim::InstallMathSse2();
 	mc::sim::InstallRendererOpt(dev->IsRetainedReady() && !dev->IsVirtualGpu());
