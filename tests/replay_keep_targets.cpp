@@ -1,6 +1,19 @@
 // ModernCore by Softik Inquisitor (https://github.com/xKumorio/ModernCore), modified in the xinitkey/ModernCore fork.
 // SPDX-License-Identifier: CC-BY-NC-SA-4.0 (see LICENSE).
 // In-between frames through the real executor on WARP: which off-screen targets are drawn again.
+#pragma comment(lib, "build/obj/moderncore_test.lib")
+#pragma comment(lib, "delayimp.lib")
+#pragma comment(lib, "user32.lib")
+#pragma comment(lib, "gdi32.lib")
+#pragma comment(lib, "kernel32.lib")
+#pragma comment(lib, "advapi32.lib")
+#pragma comment(lib, "shell32.lib")
+#pragma comment(lib, "psapi.lib")
+#pragma comment(lib, "winmm.lib")
+#pragma comment(lib, "dxgi.lib")
+#pragma comment(lib, "d3d11.lib")
+#pragma comment(lib, "dxguid.lib")
+#pragma comment(lib, "d3dcompiler.lib")
 #include "core/config.h"
 #include "gfx/d3d11_cmd_stream.h"
 
