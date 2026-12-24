@@ -57,12 +57,17 @@ if exist tools\gen_shaders.cpp (
 
 cl /nologo /MP /c /O2 /GL /Gw /arch:SSE2 /MT /GR- /EHs-c- /W4 /WX /std:c++20 /utf-8 /DNDEBUG /DNOMINMAX %MC_EXTRA_CFLAGS% %MC_PRECOMP_FLAGS% %MODE_FLAGS% /FI"%CD%\%OUT_DIR%\build_identity.h" /Isrc /Fo"%OBJ_DIR%\\" @"%OUT_DIR%\compile_sources.rsp" || exit /b 1
 
+:: WARP integration tests exercise the same proxy objects as the plugin.
+if not defined MODE_FLAGS (
+	lib /nologo /out:"%OBJ_DIR%\moderncore_test.lib" "%OBJ_DIR%\*.obj" || exit /b 1
+	rem Fork: the plugin itself is always linked without the uploader. Crash and debug reports stay on this computer.
+	cl /nologo /MP /c /O2 /GL /Gw /arch:SSE2 /MT /GR- /EHs-c- /W4 /WX /std:c++20 /utf-8 /DNDEBUG /DNOMINMAX %MC_EXTRA_CFLAGS% %MC_PRECOMP_FLAGS% /DMC_OFFLINE /FI"%CD%\%OUT_DIR%\build_identity.h" /Isrc /Fo"%OBJ_DIR%\\" src\core\issue_reporter.cpp src\core\debug_session.cpp || exit /b 1
+)
+
 link /nologo /DLL /LTCG /OPT:REF /OPT:ICF /INCREMENTAL:NO /OUT:"%OUT_ASI%" ^
 	"%OBJ_DIR%\*.obj" ^
-	/DELAYLOAD:dxgi.dll /DELAYLOAD:d3d11.dll /DELAYLOAD:D3DCOMPILER_47.dll %NET_FLAGS% ^
+	/DELAYLOAD:dxgi.dll /DELAYLOAD:d3d11.dll /DELAYLOAD:D3DCOMPILER_47.dll ^
 	delayimp.lib user32.lib gdi32.lib kernel32.lib advapi32.lib shell32.lib psapi.lib winmm.lib dxgi.lib d3d11.lib dxguid.lib d3dcompiler.lib || exit /b 1
 
-:: WARP integration tests exercise the same proxy objects as the plugin.
-if not defined MODE_FLAGS lib /nologo /out:"%OBJ_DIR%\moderncore_test.lib" "%OBJ_DIR%\*.obj" || exit /b 1
 copy /y "%OUT_ASI%" "%OUT_DIR%\ModernCore(tg @softik_inquisitor).asi" >nul || exit /b 1
 echo OK: "%OUT_ASI%"

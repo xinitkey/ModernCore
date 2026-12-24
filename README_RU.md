@@ -1,3 +1,7 @@
+> **Изменённый форк.** Основан на [ModernCore by Softik Inquisitor](https://github.com/xKumorio/ModernCore), лицензия [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/deed.ru). Это не официальная сборка: об ошибках в ней автору писать не нужно.
+>
+> Сделан для Arizona RP на macOS через Wine. Изменения: `PedTickRescue` / `/mc rescue` (второй такт игры после медленного в Wine выключен), кэш файлов и модулей Arizona работает и с kernelbase от Wine, мод никогда не отправляет отчёты.
+
 <div align="center">
 
 # ModernCore
