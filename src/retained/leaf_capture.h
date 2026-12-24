@@ -18,5 +18,7 @@ void FlushLeafCaptureRigidAndSkinned();
 void OnRetainedDeviceReset();
 // True when LeafCapture actively owns vanilla CCustomBuildingDNPipeline::CustomPipeRenderCB (0x5D6480).
 bool IsBuildingDnRetainedActive();
+// [SimThread] Buildings that reached the stock callback since the last call, and how many of them were captured.
+void TakeBuildingCaptureCounts(uint32_t &reached, uint32_t &captured);
 
 } // namespace mc::retained

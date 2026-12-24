@@ -28,6 +28,7 @@
 #include "retained/world2d_anchors.h"
 #include "retained/world_text_bridge.h"
 #include "sim/arizona_api_cache.h"
+#include "sim/arizona_graphics.h"
 #include "sim/arizona_sjlj_fast.h"
 #include "sim/cpu_opt_gta.h"
 #include "sim/decoupled_loop.h"
@@ -119,6 +120,7 @@ void PublishSimViewToCamera(const D3DMATRIX &simView, const D3DMATRIX &simProj, 
 		mc::sim::InstallSubtickEngine();
 	if (g_activeDev) mc::retained::TryActivateWorldTextL5(g_activeDev);
 	mc::sim::TickArizonaSjljFast();
+	mc::sim::TickArizonaGraphics();
 	if ((frameId & 0x3Fu) == 1u) {
 		mc::sim::InstallDsoundAplCache();
 		mc::sim::InstallVirtualProtectRwxCache();
@@ -279,6 +281,11 @@ void PublishSimViewToCamera(const D3DMATRIX &simView, const D3DMATRIX &simProj, 
 		mc::TelemetryRead(tel);
 		mc::gfx::ReplayDiagStats rd{};
 		g_activeDev->GetReplayDiagStats(rd);
+		if (const auto az = mc::sim::GetArizonaGraphicsState(); az.present) {
+			uint32_t reached = 0u, captured = 0u;
+			mc::retained::TakeBuildingCaptureCounts(reached, captured);
+			mc::LogInfo("ARZ_GFX: shadows=%d hdr=%d buildings/s stock=%.0f fast=%.0f", az.shadows, az.hdr, reached / secs, captured / secs);
+		}
 		mc::LogInfo("STAT L=L%u Sim=%.1fHz(max=%.1fms) Render=%.1fFPS(avg=%.1f,1%%=%.0f,0.1%%=%.0f,max=%.1fms,cap=%u) Replay/s=%.0f RTms=%.2f/%.2f/%.2f Gpu=%.2fms(R:%.2f S:%.2f C:%.2f F:%.2f O:%.2f) Focus=%d VA=%uMB | "
 		            "Draws/f: Rigid=%u Skin=%u Im3D=%u Pass=%u WT=%u | Cam: ok=%d mode=%d rawPkt/s=%.0f | "
 		            "Diag: il=%u shd=%u tex=%u haz=%u rb=%u oom=%u peak=%uKB dxgi=%u fnt=%u/%u/%u cam=%u/%u/%u | "

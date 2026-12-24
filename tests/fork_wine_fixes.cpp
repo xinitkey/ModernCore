@@ -1,6 +1,7 @@
 // ModernCore by Softik Inquisitor (https://github.com/xKumorio/ModernCore), modified in the xinitkey/ModernCore fork.
 // SPDX-License-Identifier: CC-BY-NC-SA-4.0 (see LICENSE).
 #include "gfx/readback_policy.h"
+#include "sim/arizona_graphics_policy.h"
 #include "sim/hotpatch_head.h"
 #include "sim/subtick_policy.h"
 
@@ -70,6 +71,27 @@ int main()
 	using mc::gfx::ReadMayInterleaveReplay;
 	Check(!ReadMayInterleaveReplay(512, 512) && !ReadMayInterleaveReplay(256, 128), "a number plate read does not wait for an extra frame");
 	Check(ReadMayInterleaveReplay(1470, 956) && ReadMayInterleaveReplay(1024, 512), "a big read may show a frame meanwhile");
+
+	ForcedOffEffect fx;
+	int write = -1;
+	Check(!fx.Step(false, 2, write), "an effect left to the client is never touched");
+	Check(fx.Step(true, 2, write) && write == 0 && !fx.Step(true, 0, write), "off is written once");
+	Check(fx.Step(true, 3, write) && write == 0, "off again after the client applied its settings");
+	Check(fx.Step(false, 0, write) && write == 3 && !fx.Step(false, 3, write), "the client's last value comes back");
+	Check(fx.Step(true, 1, write) && !fx.Step(false, 2, write), "a value changed meanwhile is kept");
+
+	ArizonaGfxSettings gfx{1, 1, 1, 0, 1, 1, 1};
+	Check(LooksLikeArizonaSettings(gfx), "the client's defaults are accepted");
+	gfx.shadows = 0x100C8AE0;
+	Check(!LooksLikeArizonaSettings(gfx), "another layout is refused");
+
+	uint8_t code[80] = {};
+	const uint8_t sig[26] = {0x83, 0xEC, 0x08, 0x80, 0x3D, 0xBC, 0x94, 0x0F, 0x10, 0x00, 0x0F, 0x84, 1, 2, 0, 0, 0xA1, 0x54, 0xE3, 0x2B, 0x10, 0x83, 0x38, 0x00, 0x0F, 0x85};
+	Check(FindArizonaExposureFlag(code, sizeof(code)) == 0u && FindArizonaExposureFlag(sig, 25) == 0u, "no match, no address");
+	memcpy(code + 5, sig, sizeof(sig));
+	Check(FindArizonaExposureFlag(code, sizeof(code)) == 0x100F94BCu, "exposure flag address");
+	memcpy(code + 40, sig, sizeof(sig));
+	Check(FindArizonaExposureFlag(code, sizeof(code)) == 0u, "two matches are refused");
 
 	if (g_failures) { std::printf("fork_wine_fixes: %d failure(s)\n", g_failures); return 1; }
 	std::printf("fork_wine_fixes: OK\n");

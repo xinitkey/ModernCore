@@ -29,6 +29,8 @@ struct Config {
 	bool     staticShadowCache    = true;  // Cache empty CShadows::StoreStaticShadow results (up to -60% CPU in mapping)
 	bool     occlusionOff         = true;  // Disable 2004 PS2 CPU software occlusion (-5-19% CPU in dense city)
 	bool     mathSse2             = true;  // SSE2 GTA:SA collision, CMatrix & Slerp/HAnim math (-15-20% Sim CPU)
+	bool     arizonaShadows       = true;  // Arizona RP ONLY: 1 = as set in the client, 0 = hold its dynamic shadows off (/mc shadows)
+	bool     arizonaHdr           = true;  // Arizona RP ONLY: 1 = as set in the client, 0 = hold its HDR exposure off (/mc hdr)
 	bool     arizonaCpuOpt        = true;  // Arizona RP ONLY: MinGW SJLJ TEB TLS fast-path + main-thread WinAPI caches
 	static constexpr uint8_t kMaxHudToggleKeys = 3u;
 	bool     hudEnabled           = true;  // M6 Telemetry HUD (HudToggleKey / /mc hud)

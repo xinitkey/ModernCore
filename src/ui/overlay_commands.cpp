@@ -2,6 +2,7 @@
 #include "overlay_controller.h"
 #include "overlay_model.h"
 #include "../core/wine_env.h"
+#include "../sim/arizona_graphics.h"
 #include "../sim/subtick_policy.h"
 #include "../core/config.h"
 #include "../core/debug_session.h"
@@ -38,6 +39,7 @@ void SendMcCommandList()
 		SendMcChatInfo("{FF6EC7}/mc pedtick {FFFFFF}<0|20-1000> {CCCCCC}- Local player & car physics tickrate (100 default, 0 = off; alias: /mc cbug)");
 		SendMcChatInfo("{FF6EC7}/mc ao {FFFFFF}<0|1|2> {CCCCCC}- Ambient Occlusion HBAO+ (0=off, 1=med, 2=high)");
 		SendMcChatInfo("{FF6EC7}/mc cam {FFFFFF}[0|1] {CCCCCC}- 0ms RawInput camera + GPU motion interp | {FF6EC7}/mc fse {FFFFFF}[0|1] {CCCCCC}- Exclusive Fullscreen");
+		SendMcChatInfo("{FF6EC7}/mc shadows {FFFFFF}<on|off>{CCCCCC}, {FF6EC7}/mc hdr {FFFFFF}<on|off> {CCCCCC}- Arizona effects; both off = fast buildings");
 		SendMcChatInfo("{FF6EC7}/mc rescue {FFFFFF}<on|off|auto> {CCCCCC}- extra player & car tick after a slow one (auto = off under Wine)");
 		SendMcChatInfo("{FF6EC7}/mc debug {FFFFFF}[rage] [sec] [note] {CCCCCC}- save a report in ModernCore.log, rage adds frame history");
 		SendSampChatInfo("{FF6EC7}=== ModernCore 1.4 beta Commands {CCCCCC}(tg @softik_inquisitor) {FF6EC7}===");
@@ -50,6 +52,7 @@ void SendMcCommandList()
 		SendMcChatInfo("{FF6EC7}/mc pedtick {FFFFFF}<0|20-1000> {CCCCCC}- тики физики персонажа/авто/стрельбы (100 дефолт, 0 = выкл; алиас: /mc cbug)");
 		SendMcChatInfo("{FF6EC7}/mc ao {FFFFFF}<0|1|2> {CCCCCC}- Ambient Occlusion HBAO+ (0=выкл, 1=средний, 2=высокий)");
 		SendMcChatInfo("{FF6EC7}/mc cam {FFFFFF}[0|1] {CCCCCC}- 0ms камера + GPU интерполяция | {FF6EC7}/mc fse {FFFFFF}[0|1] {CCCCCC}- Exclusive Fullscreen");
+		SendMcChatInfo("{FF6EC7}/mc shadows {FFFFFF}<on|off>{CCCCCC}, {FF6EC7}/mc hdr {FFFFFF}<on|off> {CCCCCC}- эффекты Arizona; оба off = быстрые здания");
 		SendMcChatInfo("{FF6EC7}/mc rescue {FFFFFF}<on|off|auto> {CCCCCC}- лишний такт персонажа/авто после медленного (auto = выкл в Wine)");
 		SendMcChatInfo("{FF6EC7}/mc debug {FFFFFF}[rage] [сек] [описание] {CCCCCC}- сохранить отчёт в ModernCore.log, rage добавит кадры");
 		SendSampChatInfo("{FF6EC7}=== Команды ModernCore 1.4 beta {CCCCCC}(tg @softik_inquisitor) {FF6EC7}===");
@@ -212,6 +215,32 @@ void __cdecl hkCmdMc(const char *arg)
 		char msg[224]{};
 		_snprintf_s(msg, sizeof(msg), _TRUNCATE, "{FF6EC7}<ModernCore> {FFFFFF}Extra tick after a slow one: {A8FFB0}%s%s {CCCCCC}(/mc rescue <on | off | auto>)",
 		            on ? "ON" : "OFF", g_cfg.pedTickRescue < 0 ? " (auto)" : "");
+		SendMcChatInfo(msg);
+		return;
+	}
+	const bool isAzShadows = _strnicmp(arg, "shadows", 7) == 0 && (arg[7] == ' ' || arg[7] == '\t' || arg[7] == '\0');
+	const bool isAzHdr     = _strnicmp(arg, "hdr", 3) == 0 && (arg[3] == ' ' || arg[3] == '\t' || arg[3] == '\0');
+	if (isAzShadows || isAzHdr) {
+		const char *name = isAzShadows ? "shadows" : "hdr";
+		const char *sub  = arg + (isAzShadows ? 7 : 3);
+		while (*sub == ' ' || *sub == '\t') ++sub;
+		bool &setting = isAzShadows ? g_cfg.arizonaShadows : g_cfg.arizonaHdr;
+		const bool turnOn = _stricmp(sub, "on") == 0 || strcmp(sub, "1") == 0;
+		char msg[224]{};
+		if (*sub && !turnOn && _stricmp(sub, "off") != 0 && strcmp(sub, "0") != 0) {
+			_snprintf_s(msg, sizeof(msg), _TRUNCATE, "{FF6EC7}<ModernCore> {FFFFFF}Usage: {CCCCCC}/mc %s <on | off>", name);
+			SendMcChatInfo(msg);
+			return;
+		}
+		if (*sub) {
+			setting = turnOn;
+			SaveConfig();
+			sim::RequestArizonaGraphicsUpdate();
+			LogInfo("Overlay: user set %s=%d via /mc %s", isAzShadows ? "ArizonaShadows" : "ArizonaHdr", turnOn ? 1 : 0, name);
+		}
+		_snprintf_s(msg, sizeof(msg), _TRUNCATE, "{FF6EC7}<ModernCore> {FFFFFF}Arizona %s: {A8FFB0}%s%s", name,
+		            setting ? "as set in the game" : "OFF",
+		            sim::GetArizonaGraphicsState().present ? "" : " {FFCC66}(arizona.asi graphics not found)");
 		SendMcChatInfo(msg);
 		return;
 	}

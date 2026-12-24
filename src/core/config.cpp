@@ -152,6 +152,10 @@ void WriteIniUtf8(bool onlyIfMissing)
 			"; winpthreads spinlocks with lock-free TEB TLS + caches per-frame GetModuleHandleA/GetFileAttributesA\r\n"
 			"ArizonaCpuOpt=%u\r\n"
 			"\r\n"
+			"; [GPU] Arizona RP ONLY: 1 = as set in the client, 0 = hold off. With both at 0 outdoor buildings use the fast retained path (/mc shadows, /mc hdr)\r\n"
+			"ArizonaShadows=%u\r\n"
+			"ArizonaHdr=%u\r\n"
+			"\r\n"
 			"; Show built-in ModernCore telemetry HUD on startup (first option inside F12 menu, or /mc hud)\r\n"
 			"HudEnabled=%u\r\n"
 			"\r\n"
@@ -211,6 +215,8 @@ void WriteIniUtf8(bool onlyIfMissing)
 			g_cfg.occlusionOff ? 1u : 0u,
 			g_cfg.mathSse2 ? 1u : 0u,
 			g_cfg.arizonaCpuOpt ? 1u : 0u,
+			g_cfg.arizonaShadows ? 1u : 0u,
+			g_cfg.arizonaHdr ? 1u : 0u,
 			g_cfg.hudEnabled ? 1u : 0u,
 			g_cfg.hudToggleKeyName,
 			g_cfg.chatCommandName,
@@ -301,6 +307,10 @@ void WriteIniUtf8(bool onlyIfMissing)
 			"; MinGW SJLJ (vorbisFile/crashlog/AZVoice) + кеширует ежекадровые GetModuleHandleA и GetFileAttributesA\r\n"
 			"ArizonaCpuOpt=%u\r\n"
 			"\r\n"
+			"; [GPU] ТОЛЬКО для Arizona RP: 1 = как в клиенте, 0 = выключить. Если оба 0, здания на улице идут быстрым путём (/mc shadows, /mc hdr)\r\n"
+			"ArizonaShadows=%u\r\n"
+			"ArizonaHdr=%u\r\n"
+			"\r\n"
 			"; Встроенный HUD телеметрии ModernCore при запуске (первая настройка в меню F12 или /mc hud)\r\n"
 			"HudEnabled=%u\r\n"
 			"\r\n"
@@ -360,6 +370,8 @@ void WriteIniUtf8(bool onlyIfMissing)
 			g_cfg.occlusionOff ? 1u : 0u,
 			g_cfg.mathSse2 ? 1u : 0u,
 			g_cfg.arizonaCpuOpt ? 1u : 0u,
+			g_cfg.arizonaShadows ? 1u : 0u,
+			g_cfg.arizonaHdr ? 1u : 0u,
 			g_cfg.hudEnabled ? 1u : 0u,
 			g_cfg.hudToggleKeyName,
 			g_cfg.chatCommandName,
@@ -601,6 +613,8 @@ void LoadConfig()
 	g_cfg.occlusionOff      = getBool(L"OcclusionOff", "OcclusionOff", 1);
 	g_cfg.mathSse2          = getBool(L"MathSse2", "MathSse2", 1);
 	g_cfg.arizonaCpuOpt     = getBool(L"ArizonaCpuOpt", "ArizonaCpuOpt", 1);
+	g_cfg.arizonaShadows    = getBool(L"ArizonaShadows", "ArizonaShadows", 1);
+	g_cfg.arizonaHdr        = getBool(L"ArizonaHdr", "ArizonaHdr", 1);
 	g_cfg.hudEnabled        = getBool(L"HudEnabled", "HudEnabled", 1);
 	{
 		char keyBuf[64]{};

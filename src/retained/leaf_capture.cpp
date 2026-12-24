@@ -769,10 +769,13 @@ bool ShouldTrackBuildingPassthroughSeh(const rw::RpAtomic *a)
 	} __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
 }
 
+uint32_t g_buildingsReached = 0u, g_buildingsCaptured = 0u; // [SimThread]
+
 void __cdecl hkBuildingDnRenderCB(void *repEntry, void *object, uint8_t type, uint32_t flags)
 {
 	auto *atomic = static_cast<rw::RpAtomic *>(object);
-	if (!g_inAllInOneFallback && type == 1u && TryCaptureSeh(atomic, flags, ResolveBuildingAtomicIsDnSeh(atomic), true)) { g_leafCapturedInNode = true; return; }
+	++g_buildingsReached;
+	if (!g_inAllInOneFallback && type == 1u && TryCaptureSeh(atomic, flags, ResolveBuildingAtomicIsDnSeh(atomic), true)) { ++g_buildingsCaptured; g_leafCapturedInNode = true; return; }
 	FlushLeafCaptureIfTransparent();
 	ScopedPassthroughMotion pm;
 	if (type == 1u && ShouldTrackBuildingPassthroughSeh(atomic)) pm.TrackAtomicIf(atomic, false);
@@ -782,7 +785,8 @@ void __cdecl hkBuildingDnRenderCB(void *repEntry, void *object, uint8_t type, ui
 void __cdecl hkBuildingRenderCB(void *repEntry, void *object, uint8_t type, uint32_t flags)
 {
 	auto *atomic = static_cast<rw::RpAtomic *>(object);
-	if (!g_inAllInOneFallback && type == 1u && TryCaptureSeh(atomic, flags, false, true)) { g_leafCapturedInNode = true; return; }
+	++g_buildingsReached;
+	if (!g_inAllInOneFallback && type == 1u && TryCaptureSeh(atomic, flags, false, true)) { ++g_buildingsCaptured; g_leafCapturedInNode = true; return; }
 	FlushLeafCaptureIfTransparent();
 	ScopedPassthroughMotion pm;
 	if (type == 1u && ShouldTrackBuildingPassthroughSeh(atomic)) pm.TrackAtomicIf(atomic, false);
@@ -1105,6 +1109,13 @@ void ReadLiveRwEnvLights(mc::gfx::RetainedFrameEnv &env)
 }
 
 } // namespace
+
+void TakeBuildingCaptureCounts(uint32_t &reached, uint32_t &captured)
+{
+	reached  = g_buildingsReached;
+	captured = g_buildingsCaptured;
+	g_buildingsReached = g_buildingsCaptured = 0u;
+}
 
 bool IsBuildingDnRetainedActive() { return g_dev && g_installed && g_cfg.retainedStatic && g_origBuildingDnCb != nullptr; }
 
