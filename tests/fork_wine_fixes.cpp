@@ -1,6 +1,7 @@
 // ModernCore by Softik Inquisitor (https://github.com/xKumorio/ModernCore), modified in the xinitkey/ModernCore fork.
 // SPDX-License-Identifier: CC-BY-NC-SA-4.0 (see LICENSE).
 #include "gfx/readback_policy.h"
+#include "gfx/small_off_policy.h"
 #include "sim/arizona_graphics_policy.h"
 #include "sim/hotpatch_head.h"
 #include "sim/subtick_policy.h"
@@ -71,6 +72,16 @@ int main()
 	using mc::gfx::ReadMayInterleaveReplay;
 	Check(!ReadMayInterleaveReplay(512, 512) && !ReadMayInterleaveReplay(256, 128), "a number plate read does not wait for an extra frame");
 	Check(ReadMayInterleaveReplay(1470, 956) && ReadMayInterleaveReplay(1024, 512), "a big read may show a frame meanwhile");
+
+	using namespace mc::gfx;
+	Check(SmallOffTargetFits(512, 512, 1470, 956) && SmallOffTargetFits(1024, 1024, 1470, 956), "512 and 1024 targets are kept on a small screen");
+	Check(SmallOffTargetFits(960, 540, 1920, 1080) && SmallOffTargetFits(1920, 1080, 3840, 2160), "half of the screen is still kept");
+	Check(!SmallOffTargetFits(1470, 956, 1470, 956) && !SmallOffTargetFits(2048, 2048, 1470, 956) && !SmallOffTargetFits(0, 64, 1470, 956),
+	      "full-screen, 2048 and empty targets are not");
+	ReplayRedrawLog redraw;
+	Check(redraw.ShouldLog(ReplayRedraw::TargetSize, 2048, 2048, 100) && !redraw.ShouldLog(ReplayRedraw::TargetSize, 2048, 2048, 9000),
+	      "the same reason is logged once");
+	Check(!redraw.ShouldLog(ReplayRedraw::None, 0, 0, 1000) && redraw.ShouldLog(ReplayRedraw::None, 0, 0, 2100), "at most one line in two seconds");
 
 	ForcedOffEffect fx;
 	int write = -1;

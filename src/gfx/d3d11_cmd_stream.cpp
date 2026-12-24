@@ -241,7 +241,13 @@ bool D3D11Executor::Execute(const FrameCmdBuffer &buf, bool isReplay,
 	uint32_t simHudIdx = 0u, activeHudIdx = 0u, smallOffMapCnt = 0u, smallOffEvCur = 0u, cmdLoopIter = 0u;
 	bool hudSkipping = false, simHudInside = false, mainCopiedToSrc = false, smallOffDirty[8]{}, smallOffSnapOk[8]{};
 	SmallOffMapEnt smallOffMap[8]{};
-	auto disableSmallOff = [&]() { mtInfo.smallOffReuseOk = false; if (!isReplay && !keepReplay) m_cachedMtInfo.smallOffReuseOk = false; };
+	auto disableSmallOff = [&]() {
+		mtInfo.smallOffReuseOk = false;
+		if (isReplay || keepReplay) return;
+		m_cachedMtInfo.smallOffReuseOk = false;
+		mtInfo.redraw = ReplayRedraw::CopyFailed;
+		NoteReplayRedraw(mtInfo);
+	};
 
 	while (p + sizeof(CmdHeader) <= end) {
 		if ((++cmdLoopIter & 255u) == 0u)

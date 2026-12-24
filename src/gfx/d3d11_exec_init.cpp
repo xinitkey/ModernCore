@@ -1068,6 +1068,9 @@ D3D11Executor::MainTargetInfo D3D11Executor::AnalyzeMainTarget(const FrameCmdBuf
 			if (replayFilteredCopy) info.reusesOffscreenRt = true;
 		}
 	}
+	if (info.reusesOffscreenRt)
+		info.redraw = stretchOverflow ? ReplayRedraw::CopyList : replayFilteredCopy ? ReplayRedraw::FilteredCopy :
+		              offOverflow ? ReplayRedraw::TooManyTargets : ReplayRedraw::MainAsSource;
 	if (info.reusesOffscreenRt && !replayFilteredCopy && !offOverflow && !stretchOverflow && !info.replayBindsMainAsSrv && mainW >= 128u && mainH >= 128u) {
 		ID3D11RenderTargetView *rRtvs[32]{}; uint32_t rWs[32]{}, rHs[32]{}, rCnt = 0u;
 		for (uint32_t i = 0; i < offTrackCnt; ++i) if (offTracks[i].reused) { rRtvs[rCnt] = offTracks[i].rtv; rWs[rCnt] = offTracks[i].w; rHs[rCnt++] = offTracks[i].h; }
@@ -1098,6 +1101,7 @@ D3D11Executor::MainTargetInfo D3D11Executor::AnalyzeMainTarget(const FrameCmdBuf
 		}
 	}
 	if (populateSkipVbs) {
+		NoteReplayRedraw(info);
 		m_world2d.BeginSimFrame(w2dCmd, w2dCmd ? reinterpret_cast<const World2DAnchor *>(buf.ArenaPtr(w2dCmd->anchorArenaOff)) : nullptr, w2dCmd ? w2dCmd->anchorCount : 0u);
 		m_world2d.BindMoonLayers(m_ctx, moonLayers);
 	}

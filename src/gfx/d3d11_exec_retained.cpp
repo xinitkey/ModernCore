@@ -734,8 +734,10 @@ void D3D11Executor::FinalizeSmallOffTargets(MainTargetInfo &info, ID3D11RenderTa
 	info.smallOffCount   = 0u;
 	if (!rtvs || cnt == 0u || mainW < 128u || mainH < 128u) return;
 	for (uint32_t i = 0; i < cnt; ++i) {
-		if (!rtvs[i] || ws[i] == 0u || hs[i] == 0u || ws[i] * 2u > mainW || hs[i] * 2u > mainH)
+		info.redraw = ReplayRedraw::TargetSize; info.redrawW = ws[i]; info.redrawH = hs[i];
+		if (!rtvs[i] || !SmallOffTargetFits(ws[i], hs[i], mainW, mainH))
 			return;
+		info.redraw = ReplayRedraw::TargetFormat;
 		ID3D11Resource *res = nullptr;
 		rtvs[i]->GetResource(&res);
 		if (!res) return;
@@ -745,7 +747,7 @@ void D3D11Executor::FinalizeSmallOffTargets(MainTargetInfo &info, ID3D11RenderTa
 		if (okQi) {
 			D3D11_TEXTURE2D_DESC td{}; t2d->GetDesc(&td);
 			texOk = (td.SampleDesc.Count == 1u && td.MipLevels == 1u && td.ArraySize == 1u &&
-			         td.Width > 0u && td.Height > 0u && td.Width * 2u <= mainW && td.Height * 2u <= mainH);
+			         SmallOffTargetFits(td.Width, td.Height, mainW, mainH));
 			t2d->Release();
 		}
 		res->Release();
@@ -755,11 +757,19 @@ void D3D11Executor::FinalizeSmallOffTargets(MainTargetInfo &info, ID3D11RenderTa
 			if (info.smallOffRes[k] == res) { dup = true; break; }
 		}
 		if (!dup) {
-			if (info.smallOffCount >= 8u) return;
+			if (info.smallOffCount >= 8u) { info.redraw = ReplayRedraw::TooManyTargets; return; }
 			info.smallOffRes[info.smallOffCount++] = res;
 		}
 	}
 	info.smallOffReuseOk = (info.smallOffCount > 0u);
+	if (info.smallOffReuseOk) info.redraw = ReplayRedraw::None;
+}
+
+void D3D11Executor::NoteReplayRedraw(const MainTargetInfo &info)
+{
+	if (!m_replayRedrawLog.ShouldLog(info.redraw, info.redrawW, info.redrawH, GetTickCount64())) return;
+	LogInfo("REPLAY_REDRAW: offscreen=%s why=%s target=%ux%u kept=%u", info.redraw == ReplayRedraw::None ? "kept" : "again",
+	        ReplayRedrawName(info.redraw), info.redrawW, info.redrawH, info.smallOffReuseOk ? info.smallOffCount : 0u);
 }
 
 bool D3D11Executor::RecordSmallOffSnap(uint32_t cmdOff, ID3D11Resource *origRes)

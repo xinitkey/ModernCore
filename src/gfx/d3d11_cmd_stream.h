@@ -9,6 +9,7 @@
 #include "retained_gpu.h"
 #include "world_text_gpu.h"
 #include "world2d_reproj.h"
+#include "small_off_policy.h"
 
 #include <atomic>
 #include <d3d9.h>
@@ -669,6 +670,7 @@ private:
 		uint32_t         liveStretchOffs[16] = {}, liveStretchCount = 0; // 0xFFFFFFFFu = overflow
 		uint32_t         deadStretchOffs[16] = {}, deadStretchCount = 0;
 		ID3D11Resource  *smallOffRes[8] = {}; uint32_t smallOffCount = 0u;
+		ReplayRedraw     redraw = ReplayRedraw::None; uint32_t redrawW = 0u, redrawH = 0u;
 		HudCacheSpan     hudSpans[2]{}; uint32_t hudSpanCount = 0u;
 		ColourFilterFold cfFold{};
 	};
@@ -935,6 +937,8 @@ private:
 	SmallOffSnapSlot m_smallOffSnaps[kMaxSmallOffSnaps]{}; SmallOffSnapEv m_smallOffEvs[kMaxSmallOffSnaps]{};
 	uint32_t m_smallOffEvCnt = 0u, m_smallOffSnapUsed = 0u;
 	DeadStretchEnt m_deadStretch[16]{}; uint32_t m_deadStretchCnt = 0u, m_lastSeenRbCnt = 0u;
+	void NoteReplayRedraw(const MainTargetInfo &info);
+	ReplayRedrawLog m_replayRedrawLog;
 	void FinalizeSmallOffTargets(MainTargetInfo &info, ID3D11RenderTargetView *const *rtvs, const uint32_t *ws, const uint32_t *hs, uint32_t cnt, uint32_t mainW, uint32_t mainH);
 	bool RecordSmallOffSnap(uint32_t cmdOff, ID3D11Resource *origRes);
 	void ReleaseSmallOffSnaps();
