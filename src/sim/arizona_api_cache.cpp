@@ -1,5 +1,6 @@
 // Copyright (c) 2026 Softik Inquisitor (https://t.me/softik_inquisitor). SPDX-License-Identifier: CC-BY-NC-SA-4.0 (see LICENSE).
 #include "arizona_api_cache.h"
+#include "hotpatch_head.h"
 
 #include "../core/config.h"
 #include "../core/log.h"
@@ -232,7 +233,8 @@ bool InstallHotpatch(uint8_t *fn, const void *hookFn, void **outOrig)
 {
 	if (!fn || !hookFn || !outOrig || !IsReadableRange(fn - 5, 10))
 		return false;
-	if (fn[0] != 0x8Bu || fn[1] != 0xFFu || fn[2] != 0x55u || fn[3] != 0x8Bu || fn[4] != 0xECu)
+	const uint16_t head = HotpatchHead(fn);
+	if (head == 0u)
 		return false;
 
 	bool hasPad = true;
@@ -255,10 +257,10 @@ bool InstallHotpatch(uint8_t *fn, const void *hookFn, void **outOrig)
 			memcpy(fn - 5, jmp5, 5);
 			FlushInstructionCache(GetCurrentProcess(), fn - 5, 5);
 			const short prev = _InterlockedCompareExchange16(
-				reinterpret_cast<volatile short *>(fn), static_cast<short>(0xF9EB), static_cast<short>(0xFF8B));
+				reinterpret_cast<volatile short *>(fn), static_cast<short>(0xF9EB), static_cast<short>(head));
 			VirtualProtect(fn - 5, 7, oldProt, &oldProt);
 			FlushInstructionCache(GetCurrentProcess(), fn - 5, 7);
-			return prev == static_cast<short>(0xFF8B);
+			return prev == static_cast<short>(head);
 		}
 
 		auto *tramp = static_cast<uint8_t *>(VirtualAlloc(nullptr, 64, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE));
