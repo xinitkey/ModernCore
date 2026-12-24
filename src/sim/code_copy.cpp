@@ -24,6 +24,7 @@ struct CodeCopy {
 	uint32_t      ran = 0u, ranOriginal = 0u, noted = 0u;
 	bool          hasOther = false;
 	SettledChange change{};
+	InsertRoom    room{};
 	uint8_t       taken[kMaxCodeSize]{}; // what was copied, with the head from before our jump
 	uint8_t       other[kMaxCodeSize]{}; // the code at the last mismatch
 
@@ -37,6 +38,12 @@ CodeCopy g_copies[] = {
 	{ "CClouds::RenderSkyPolys", 0x00714650u, 0xE5Du, kNoSoftCall, { 0xA1u, 0x3Cu, 0xF0u } },
 };
 
+const uint8_t *ReadCode(uint32_t va, uint32_t bytes)
+{
+	const auto *code = reinterpret_cast<const uint8_t *>(static_cast<uintptr_t>(va));
+	return IsReadableRange(code, bytes) ? code : nullptr;
+}
+
 uint32_t Va(const void *p) { return static_cast<uint32_t>(reinterpret_cast<uintptr_t>(p)); }
 
 bool Build(CodeCopy &c, const uint8_t *from)
@@ -44,11 +51,15 @@ bool Build(CodeCopy &c, const uint8_t *from)
 	const uint32_t range = g_codeCopyRangeCount.load(std::memory_order_relaxed);
 	if (range >= kMaxCodeCopyRanges) return false;
 	const uint32_t stubAt = (c.size + 15u) & ~15u;
-	const uint32_t room   = stubAt + kThunkRoom;
+	const uint32_t insertAt = stubAt + kThunkRoom, room = insertAt + kMaxInserts * kMaxInsertSize;
 	auto *mem = static_cast<uint8_t *>(VirtualAlloc(nullptr, room, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
 	if (!mem) return false;
 	memset(mem, 0xCC, room);
-	const CopyReport r = CopyCode(from, c.start, c.size, c.soft, mem, Va(mem), Va(mem + stubAt));
+	InsertRoom inserts;
+	inserts.read  = &ReadCode;
+	inserts.dst   = mem + insertAt;
+	inserts.dstVa = Va(mem + insertAt);
+	const CopyReport r = CopyCode(from, c.start, c.size, c.soft, mem, Va(mem), Va(mem + stubAt), &inserts);
 	if (r.result != CopyResult::Ok) {
 		LogWarn("CODE_COPY: %s cannot be moved (reason %u at +0x%X)", c.name, static_cast<unsigned>(r.result), r.offset);
 		VirtualFree(mem, 0u, MEM_RELEASE);
@@ -62,10 +73,13 @@ bool Build(CodeCopy &c, const uint8_t *from)
 	}
 	FlushInstructionCache(GetCurrentProcess(), mem, room);
 	memcpy(c.taken, from, c.size);
+	c.room = inserts;
 	g_codeCopyRanges[range] = { Va(mem), c.size, c.start };
 	g_codeCopyRangeCount.store(range + 1u, std::memory_order_release);
 	c.code = mem; // an earlier copy stays: a call may still be inside it
-	LogInfo("CODE_COPY: %s runs from a copy (%u instructions, %u calls moved)", c.name, r.instructions, r.moved);
+	LogInfo("CODE_COPY: %s runs from a copy (%u instructions, %u calls moved, %u inserts of other modules)", c.name, r.instructions,
+	        r.moved, inserts.count);
+	if (r.leaves) LogInfo("CODE_COPY: %s leaves the copy at 0x%08X", c.name, r.leaves);
 	return true;
 }
 
@@ -105,8 +119,21 @@ void *UseOriginal(CodeCopy &c)
 	return c.original;
 }
 
+bool AreInsertsSame(const InsertRoom &room)
+{
+	for (uint32_t i = 0u; i < room.count; ++i) {
+		const CodeInsert &insert = room.inserts[i];
+		if (memcmp(reinterpret_cast<const void *>(static_cast<uintptr_t>(insert.from)), insert.taken, insert.size) != 0) return false;
+	}
+	return true;
+}
+
 void *__cdecl PickCode(CodeCopy *c)
 {
+	if (!AreInsertsSame(c->room)) {
+		++c->ranOriginal;
+		return c->original;
+	}
 	if (!IsSameCode(c->Live(), c->taken, c->size, c->head, c->soft)) return UseOriginal(*c);
 	c->change.Matched();
 	++c->ran;

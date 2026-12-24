@@ -112,15 +112,99 @@ struct CopyReport {
 	uint32_t   offset       = 0u; // where it stopped, or the end of the last instruction reached
 	uint32_t   instructions = 0u;
 	uint32_t   moved        = 0u; // calls and jumps that had to be pointed again
+	uint32_t   leaves       = 0u; // address of a jump out of the function that was left as it is, the last one
 };
 
 inline int32_t ReadRel32(const uint8_t *p) { int32_t v; memcpy(&v, p, 4u); return v; }
 inline void    WriteRel32(uint8_t *p, uint32_t from, uint32_t to) { const uint32_t v = to - from; memcpy(p, &v, 4u); }
 
+inline constexpr uint32_t kMaxInsertSize = 128u;
+inline constexpr uint32_t kMaxInserts    = 4u;
+
+// Code of another module that a jump in the function leads to and that comes back into the function, as the limit adjuster
+// does with "push address; ret". Left where it is it would return to the original and the rest would run there.
+struct CodeInsert {
+	uint32_t from = 0u, size = 0u;
+	uint8_t  taken[kMaxInsertSize]{};
+};
+
+struct InsertRoom {
+	const uint8_t *(*read)(uint32_t va, uint32_t bytes) = nullptr; // nullptr when that much cannot be read there
+	uint8_t       *dst   = nullptr; // room for kMaxInserts of kMaxInsertSize bytes each
+	uint32_t       dstVa = 0u, count = 0u;
+	CodeInsert     inserts[kMaxInserts]{};
+};
+
+// Copies one insert. comesBack(offset) is told every place of the function it returns to. False: leave it where it is.
+template <class ComesBack>
+inline bool CopyInsert(const uint8_t *src, uint32_t srcVa, uint32_t funcVa, uint32_t funcSize, uint32_t funcDstVa,
+                       uint8_t *dst, uint32_t dstVa, uint32_t &size, const ComesBack &comesBack)
+{
+	bool     seen[kMaxInsertSize] = {}, inside[kMaxInsertSize] = {}, returns = false;
+	uint32_t open[16], openCount = 0u, end = 0u;
+	open[openCount++] = 0u;
+	memcpy(dst, src, kMaxInsertSize);
+	while (openCount) {
+		uint32_t at = open[--openCount];
+		for (;;) {
+			if (at >= kMaxInsertSize) return false;
+			if (seen[at]) break;
+			const Instruction ins = DecodeInstruction(src + at, kMaxInsertSize - at);
+			if (!ins.length) return false;
+			for (uint32_t i = 0u; i < ins.length; ++i) {
+				if (inside[at + i]) return false;
+				inside[at + i] = true;
+			}
+			seen[at] = true;
+			const uint32_t next = at + ins.length;
+			if (next > end) end = next;
+			const uint8_t op = ins.opcode;
+			if (!ins.twoByte && op == 0x68u && ins.length == kCallSize && next < kMaxInsertSize && src[next] == 0xC3u) {
+				const uint32_t back = static_cast<uint32_t>(ReadRel32(src + at + 1u)) - funcVa;
+				if (back >= funcSize || inside[next]) return false;
+				dst[at] = 0xE9u;
+				WriteRel32(dst + at + 1u, dstVa + next, funcDstVa + back);
+				seen[next] = inside[next] = returns = true;
+				if (next + 1u > end) end = next + 1u;
+				if (!comesBack(back)) return false;
+				break;
+			}
+			const bool jcc32 = ins.twoByte && op >= 0x80u && op <= 0x8Fu;
+			const bool rel32 = jcc32 || (!ins.twoByte && (op == 0xE8u || op == 0xE9u));
+			const bool rel8  = !ins.twoByte && ((op >= 0x70u && op <= 0x7Fu) || (op >= 0xE0u && op <= 0xE3u) || op == 0xEBu);
+			if (rel32 || rel8) {
+				const uint32_t target = next + static_cast<uint32_t>(rel32 ? ReadRel32(src + next - 4u) : static_cast<int8_t>(src[next - 1u]));
+				const uint32_t back   = srcVa + target - funcVa;
+				if (op == 0xE8u && !ins.twoByte) {
+					WriteRel32(dst + next - 4u, dstVa + next, srcVa + target);
+				} else if (target < kMaxInsertSize) {
+					if (openCount == sizeof(open) / sizeof(open[0])) return false;
+					open[openCount++] = target;
+				} else if (rel8) {
+					return false;
+				} else if (back < funcSize) {
+					WriteRel32(dst + next - 4u, dstVa + next, funcDstVa + back);
+					returns = true;
+					if (!comesBack(back)) return false;
+				} else {
+					WriteRel32(dst + next - 4u, dstVa + next, srcVa + target);
+				}
+			}
+			// A jump through a variable may come back anywhere, a plain return ends the function as it did before.
+			if (!ins.twoByte && op == 0xFFu && ((ins.modRm >> 3u) & 6u) == 4u) return false;
+			if (!ins.twoByte && (op == 0xE9u || op == 0xEBu || op == 0xC3u || op == 0xC2u || op == 0xCCu)) break;
+			at = next;
+		}
+	}
+	size = end;
+	return returns;
+}
+
 // Copies the function at src (running at srcVa) so that it runs at dstVa. Follows the branches from the entry instead of
 // reading straight on: a jump that a mod wrote over half of an instruction leaves bytes behind that are not code.
 // The call at `soft` goes to softStub, which decides at run time.
-inline CopyReport CopyCode(const uint8_t *src, uint32_t srcVa, uint32_t size, uint32_t soft, uint8_t *dst, uint32_t dstVa, uint32_t softStub)
+inline CopyReport CopyCode(const uint8_t *src, uint32_t srcVa, uint32_t size, uint32_t soft, uint8_t *dst, uint32_t dstVa, uint32_t softStub,
+                           InsertRoom *room = nullptr)
 {
 	CopyReport report;
 	if (!src || !dst || !size || size > kMaxCodeSize || (soft != kNoSoftCall && soft + kCallSize > size)) return report;
@@ -131,6 +215,30 @@ inline CopyReport CopyCode(const uint8_t *src, uint32_t srcVa, uint32_t size, ui
 	open[openCount++] = 0u;
 	memcpy(dst, src, size);
 	const auto stop = [&](CopyResult r, uint32_t at) { report.result = r; report.offset = at; return report; };
+	const auto takeInsert = [&](uint32_t va) -> uint32_t {
+		if (!room || !room->read || room->count == kMaxInserts) return 0u;
+		const uint8_t *code = room->read(va, kMaxInsertSize);
+		for (uint32_t hops = 0u; code && code[0] == 0xE9u && hops < 4u; ++hops) {
+			va += kCallSize + static_cast<uint32_t>(ReadRel32(code + 1u));
+			code = room->read(va, kMaxInsertSize);
+		}
+		if (!code) return 0u;
+		const uint32_t openBefore = openCount, at = room->count * kMaxInsertSize;
+		CodeInsert    &insert     = room->inserts[room->count];
+		const auto     comesBack  = [&](uint32_t offset) {
+			if (openCount == sizeof(open) / sizeof(open[0])) return false;
+			open[openCount++] = static_cast<uint16_t>(offset);
+			return true;
+		};
+		if (!CopyInsert(code, va, srcVa, size, dstVa, room->dst + at, room->dstVa + at, insert.size, comesBack)) {
+			openCount = openBefore;
+			return 0u;
+		}
+		insert.from = va;
+		memcpy(insert.taken, code, insert.size);
+		++room->count;
+		return room->dstVa + at;
+	};
 	while (openCount) {
 		uint32_t at = open[--openCount];
 		for (;;) {
@@ -168,7 +276,13 @@ inline CopyReport CopyCode(const uint8_t *src, uint32_t srcVa, uint32_t size, ui
 				} else if (rel8) {
 					return stop(CopyResult::ShortJumpOut, at);
 				} else {
-					WriteRel32(dst + next - 4u, dstVa + next, srcVa + target);
+					uint32_t to = srcVa + target;
+					if (op == 0xE9u && !ins.twoByte) {
+						const uint32_t insert = takeInsert(to);
+						if (insert) to = insert;
+						else report.leaves = srcVa + at;
+					}
+					WriteRel32(dst + next - 4u, dstVa + next, to);
 					++report.moved;
 				}
 			}

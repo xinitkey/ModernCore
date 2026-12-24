@@ -8,6 +8,7 @@
 #include <windows.h>
 #include <cstdio>
 #include <cstring>
+#include <initializer_list>
 
 using namespace mc::sim;
 
@@ -142,6 +143,69 @@ static void TestRunning()
 	VirtualFree(mem, 0u, MEM_RELEASE);
 }
 
+// The limit adjuster replaces a compare inside the function with a jump to its own code, which comes back with "push address; ret".
+static const uint8_t *ReadAnything(uint32_t va, uint32_t) { return reinterpret_cast<const uint8_t *>(static_cast<uintptr_t>(va)); }
+
+enum class Return { Push, Jump, PushAfterHop, Variable };
+
+static void TestInsert(Return kind)
+{
+	using Fn = int(__fastcall *)(int *);
+	constexpr uint32_t kJumpAt = 3u, kSmall = 8u, kBig = 11u, kFuncSize = 15u;
+	auto *mem = static_cast<uint8_t *>(VirtualAlloc(nullptr, 0x4000u, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE));
+	if (!mem) { Check(false, "memory"); return; }
+	uint8_t *const live = mem, *const hop = mem + 0x1000, *const insert = mem + 0x1100, *const copy = mem + 0x2000, *const room = mem + 0x3000;
+	const uint8_t body[kFuncSize] = {
+		0x53, 0x8B, 0xD9,       // push ebx; mov ebx, ecx
+		0xE9, 0, 0, 0, 0,       // jmp insert
+		0x83, 0x03, 0x0A,       // add dword ptr [ebx], 10
+		0x8B, 0x03, 0x5B, 0xC3, // mov eax, [ebx]; pop ebx; ret
+	};
+	memcpy(live, body, kFuncSize);
+	WriteRel32(live + kJumpAt + 1u, Va(live + kSmall), Va(kind == Return::PushAfterHop ? hop : insert));
+	hop[0] = 0xE9u;
+	WriteRel32(hop + 1u, Va(hop + 5u), Va(insert));
+	uint32_t n = 0u;
+	const auto put  = [&](std::initializer_list<uint8_t> bytes) { for (const uint8_t b : bytes) insert[n++] = b; };
+	const auto back = [&](uint32_t offset) {
+		const uint32_t to = Va(live + offset);
+		if (kind == Return::Jump) { put({ 0xE9u, 0, 0, 0, 0, 0x90u }); WriteRel32(insert + n - 5u, Va(insert + n - 1u), to); return; }
+		put({ 0x68u, 0, 0, 0, 0, 0xC3u });
+		memcpy(insert + n - 5u, &to, 4u);
+	};
+	put({ 0x83u, 0x3Bu, 0x05u, 0x7Du, 0x06u }); // cmp dword ptr [ebx], 5; jge +6
+	back(kSmall);
+	if (kind == Return::Variable) {
+		const uint32_t to = Va(live + kBig), at = Va(mem + 0x1200);
+		memcpy(mem + 0x1200, &to, 4u);
+		put({ 0xFFu, 0x25u, 0, 0, 0, 0 }); // jmp dword ptr [at]
+		memcpy(insert + n - 4u, &at, 4u);
+	} else {
+		back(kBig);
+	}
+
+	InsertRoom inserts;
+	inserts.read  = &ReadAnything;
+	inserts.dst   = room;
+	inserts.dstVa = Va(room);
+	const CopyReport r = CopyCode(live, Va(live), kFuncSize, kNoSoftCall, copy, Va(copy), 0u, &inserts);
+	Check(r.result == CopyResult::Ok, "a function with an insert is copied");
+	int small = 1, big = 7;
+	if (kind == Return::Variable) {
+		Check(inserts.count == 0u && r.leaves == Va(live + kJumpAt), "an insert that may return anywhere stays where it is");
+		Check(reinterpret_cast<Fn>(copy)(&small) == 11 && reinterpret_cast<Fn>(copy)(&big) == 7, "and still works");
+	} else {
+		Check(inserts.count == 1u && r.leaves == 0u, "the insert comes along");
+		Check(inserts.inserts[0].from == Va(insert) && inserts.inserts[0].size >= 16u && inserts.inserts[0].size <= n, "its place and size are known");
+		live[kSmall + 2u] = 100u; // whoever still ran the original after the insert would add this
+		FlushInstructionCache(GetCurrentProcess(), mem, 0x4000u);
+		Check(reinterpret_cast<Fn>(copy)(&small) == 11 && reinterpret_cast<Fn>(copy)(&big) == 7, "it returns into the copy");
+		int again = 1;
+		Check(reinterpret_cast<Fn>(live)(&again) == 101, "the original is untouched");
+	}
+	VirtualFree(mem, 0u, MEM_RELEASE);
+}
+
 static void TestAddresses()
 {
 	g_codeCopyRanges[0] = { 0x20000000u, 0x861u, 0x005E8CD0u };
@@ -158,6 +222,7 @@ int main()
 	TestSettling();
 	TestRunning();
 	TestAddresses();
+	for (const Return kind : { Return::Push, Return::Jump, Return::PushAfterHop, Return::Variable }) TestInsert(kind);
 	if (g_failed) std::printf("code copy: %d failed\n", g_failed);
 	else std::printf("code copy: OK\n");
 	return g_failed ? 1 : 0;
