@@ -62,9 +62,9 @@ bool RetainedGpuRenderer::InitSkinnedAndIm3DResources()
 	// eliminates Intel UHD partial-box UpdateSubresource hazards and avoids staging copies on UMA iGPUs).
 	D3D11_BUFFER_DESC bbd{};
 	bbd.ByteWidth           = kMaxBoneFloat4s * 16u;
-	bbd.Usage               = m_useDefaultSrvRing ? D3D11_USAGE_DEFAULT : D3D11_USAGE_DYNAMIC;
+	bbd.Usage               = m_updateUploads ? D3D11_USAGE_DEFAULT : D3D11_USAGE_DYNAMIC;
 	bbd.BindFlags           = D3D11_BIND_SHADER_RESOURCE;
-	bbd.CPUAccessFlags      = m_useDefaultSrvRing ? 0u : D3D11_CPU_ACCESS_WRITE;
+	bbd.CPUAccessFlags      = m_updateUploads ? 0u : D3D11_CPU_ACCESS_WRITE;
 	bbd.MiscFlags           = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
 	bbd.StructureByteStride = 16u;
 	D3D11_SHADER_RESOURCE_VIEW_DESC bsrv{};
@@ -72,8 +72,7 @@ bool RetainedGpuRenderer::InitSkinnedAndIm3DResources()
 	bsrv.ViewDimension      = D3D11_SRV_DIMENSION_BUFFER;
 	bsrv.Buffer.NumElements = kMaxBoneFloat4s;
 	for (uint32_t s = 0; s < m_ringCount; ++s) {
-		if (FAILED(m_dev->CreateBuffer(&bbd, nullptr, &m_boneBuf[s]))) return false;
-		if (FAILED(m_dev->CreateShaderResourceView(m_boneBuf[s], &bsrv, &m_boneSrv[s]))) return false;
+		if (!CreateRingSlot(bbd, &bsrv, s, m_boneBuf, m_boneSrv)) return false;
 	}
 
 	// Dedicated 3 KB local-ped live-pose buffers (MAP_WRITE_DISCARD touches ONLY the local ped, never other peds).
@@ -110,17 +109,16 @@ bool RetainedGpuRenderer::InitSkinnedAndIm3DResources()
 	const uint32_t nImSlots = m_ringCount;
 	D3D11_BUFFER_DESC ivd{};
 	ivd.ByteWidth      = Im3DVbMaxVerts() * sizeof(WorldIm3DVertex);
-	ivd.Usage          = m_useDefaultSrvRing ? D3D11_USAGE_DEFAULT : D3D11_USAGE_DYNAMIC;
+	ivd.Usage          = m_updateUploads ? D3D11_USAGE_DEFAULT : D3D11_USAGE_DYNAMIC;
 	ivd.BindFlags      = D3D11_BIND_VERTEX_BUFFER;
-	ivd.CPUAccessFlags = m_useDefaultSrvRing ? 0u : D3D11_CPU_ACCESS_WRITE;
+	ivd.CPUAccessFlags = m_updateUploads ? 0u : D3D11_CPU_ACCESS_WRITE;
 	D3D11_BUFFER_DESC iid{};
 	iid.ByteWidth      = Im3DIbMaxIndices() * sizeof(uint32_t);
-	iid.Usage          = m_useDefaultSrvRing ? D3D11_USAGE_DEFAULT : D3D11_USAGE_DYNAMIC;
+	iid.Usage          = m_updateUploads ? D3D11_USAGE_DEFAULT : D3D11_USAGE_DYNAMIC;
 	iid.BindFlags      = D3D11_BIND_INDEX_BUFFER;
-	iid.CPUAccessFlags = m_useDefaultSrvRing ? 0u : D3D11_CPU_ACCESS_WRITE;
+	iid.CPUAccessFlags = m_updateUploads ? 0u : D3D11_CPU_ACCESS_WRITE;
 	for (uint32_t s = 0; s < nImSlots; ++s) {
-		if (FAILED(m_dev->CreateBuffer(&ivd, nullptr, &m_im3dVb[s]))) return false;
-		if (FAILED(m_dev->CreateBuffer(&iid, nullptr, &m_im3dIb[s]))) return false;
+		if (!CreateRingSlot(ivd, nullptr, s, m_im3dVb, nullptr) || !CreateRingSlot(iid, nullptr, s, m_im3dIb, nullptr)) return false;
 	}
 
 	D3D11_BLEND_DESC badd{};
@@ -476,21 +474,22 @@ void RetainedGpuRenderer::ExecuteSkinnedBatch(const RetainedFrameEnv &env, const
 	uint32_t boneF4Base = 0;
 	uint32_t drawBase   = 0;
 	const uint32_t alignedBoneCursor = ((m_frameBoneCursor + 2u) / 3u) * 3u;
-	if (!isReplay && alignedBoneCursor + nF4 <= kMaxBoneFloat4s && m_frameDrawCursor + nItems <= FrameMaxDraws()) {
+	if ((!isReplay || m_sharedRing) && alignedBoneCursor + nF4 <= kMaxBoneFloat4s && m_frameDrawCursor + nItems <= FrameMaxDraws()) {
 		boneF4Base = alignedBoneCursor;
 		drawBase   = m_frameDrawCursor;
 		m_frameBoneCursor = alignedBoneCursor + nF4;
 		m_frameDrawCursor += nItems;
 	} else {
 		m_frameCacheValid = false;
+		if (m_sharedRing) { m_frameBoneCursor = nF4; m_frameDrawCursor = nItems; }
 	}
 	const uint32_t boneIdxBase = boneF4Base / 3u;
 
-	if (m_useDefaultSrvRing) {
+	if (m_updateUploads) {
 		const UINT b0 = boneF4Base * 16u;
 		const D3D11_BOX bx{ b0, 0u, 0u, b0 + nF4 * 16u, 1u, 1u };
 		m_ctx->UpdateSubresource(m_boneBuf[m_ringIdx], 0, &bx, boneFloat4s, 0, 0);
-	} else if (m_prepSkipDraw) {
+	} else if (m_prepSkipDraw && !m_useDefaultSrvRing) {
 		const uint32_t endF4 = boneF4Base + nF4;
 		if (m_boneCpu.size() < endF4 * 4u) m_boneCpu.resize(endF4 * 4u);
 		memcpy(m_boneCpu.data() + boneF4Base * 4u, boneFloat4s, nF4 * 16u);
@@ -833,7 +832,7 @@ void RetainedGpuRenderer::ExecuteIm3DBatch(const RetainedFrameEnv &env, const Wo
 	// Streaming NO_OVERWRITE append across Sim frames (DISCARD only on half-buffer wrap in BeginFrame or overflow).
 	uint32_t baseV = 0, baseI = 0, drawBase = 0;
 	bool discardV = true, discardI = true;
-	if (!isReplay && m_im3dVertCursor + nV <= maxV &&
+	if ((!isReplay || m_sharedRing) && m_im3dVertCursor + nV <= maxV &&
 	    m_im3dIdxCursor + nI <= maxI &&
 	    m_frameDrawCursor + nRuns <= FrameMaxDraws()) {
 		baseV    = m_im3dVertCursor;
@@ -852,19 +851,20 @@ void RetainedGpuRenderer::ExecuteIm3DBatch(const RetainedFrameEnv &env, const Wo
 		m_im3dVbNeedDiscard = false;
 		m_im3dIbNeedDiscard = false;
 		m_frameCacheValid   = false;
+		if (m_sharedRing) m_frameDrawCursor = nRuns;
 	}
 	b.baseVert = baseV;
 	b.baseIdx  = baseI;
 	b.drawBase = drawBase;
 
-	if (m_useDefaultSrvRing) {
+	if (m_updateUploads) {
 		const UINT vb0 = baseV * static_cast<UINT>(sizeof(WorldIm3DVertex));
 		const D3D11_BOX vbx{ vb0, 0u, 0u, vb0 + nV * static_cast<UINT>(sizeof(WorldIm3DVertex)), 1u, 1u };
 		m_ctx->UpdateSubresource(m_im3dVb[ms], 0, &vbx, verts, 0, 0);
 		const UINT ib0 = baseI * static_cast<UINT>(sizeof(uint32_t));
 		const D3D11_BOX ibx{ ib0, 0u, 0u, ib0 + nI * static_cast<UINT>(sizeof(uint32_t)), 1u, 1u };
 		m_ctx->UpdateSubresource(m_im3dIb[ms], 0, &ibx, indices, 0, 0);
-	} else if (m_prepSkipDraw) {
+	} else if (m_prepSkipDraw && !m_useDefaultSrvRing) {
 		if (m_im3dVbCpu.size() < baseV + nV) m_im3dVbCpu.resize(baseV + nV);
 		memcpy(m_im3dVbCpu.data() + baseV, verts, nV * sizeof(WorldIm3DVertex));
 		if (baseV + nV > m_im3dVbCpuEnd) m_im3dVbCpuEnd = baseV + nV;

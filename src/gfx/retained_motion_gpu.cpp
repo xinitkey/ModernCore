@@ -16,9 +16,9 @@ bool RetainedGpuRenderer::InitMotionResources()
 	if (!m_dev) return false;
 	D3D11_BUFFER_DESC bd{};
 	bd.ByteWidth           = kMaxMotionEntities * sizeof(GpuMotionDelta);
-	bd.Usage               = m_useDefaultSrvRing ? D3D11_USAGE_DEFAULT : D3D11_USAGE_DYNAMIC;
+	bd.Usage               = m_updateUploads ? D3D11_USAGE_DEFAULT : D3D11_USAGE_DYNAMIC;
 	bd.BindFlags           = D3D11_BIND_SHADER_RESOURCE;
-	bd.CPUAccessFlags      = m_useDefaultSrvRing ? 0u : D3D11_CPU_ACCESS_WRITE;
+	bd.CPUAccessFlags      = m_updateUploads ? 0u : D3D11_CPU_ACCESS_WRITE;
 	bd.MiscFlags           = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
 	bd.StructureByteStride = sizeof(GpuMotionDelta);
 
@@ -33,7 +33,7 @@ bool RetainedGpuRenderer::InitMotionResources()
 	ResetMotionDeltas();
 
 	for (uint32_t i = 0; i < m_ringCount; ++i) {
-		m_motionUseDefault[i] = m_useDefaultSrvRing;
+		m_motionUseDefault[i] = m_updateUploads;
 		if (FAILED(m_dev->CreateBuffer(&bd, nullptr, &m_motionBuf[i])) || !m_motionBuf[i] ||
 		    FAILED(m_dev->CreateShaderResourceView(m_motionBuf[i], &sd, &m_motionSrv[i])) || !m_motionSrv[i]) {
 			LogWarn("RetainedGpu: MotionDelta buffer creation failed (slot=%u)", i);
@@ -41,7 +41,7 @@ bool RetainedGpuRenderer::InitMotionResources()
 			return false;
 		}
 		if (m_ctx) {
-			if (m_useDefaultSrvRing) {
+			if (m_updateUploads) {
 				const D3D11_BOX bx{ 0u, 0u, 0u, static_cast<UINT>(sizeof(ident)), 1u, 1u };
 				m_ctx->UpdateSubresource(m_motionBuf[i], 0, &bx, &ident, 0, 0);
 			} else {

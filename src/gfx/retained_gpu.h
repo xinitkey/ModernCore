@@ -226,6 +226,9 @@ public:
 
 	bool                      CanBuildMippedCopy() const { return m_texPool.CanBuildMippedCopy(); }
 	ID3D11ShaderResourceView *BuildMippedCopy(ID3D11ShaderResourceView *src, uint32_t w, uint32_t h) { return m_texPool.BuildMippedCopy(src, w, h); }
+	// Before Init. On a tile GPU (Apple) every UpdateSubresource between two draws ends the render pass: the tiles go to memory and back.
+	// Measured with DXMT, 50 uploads in a frame of 1500 draws: 7.5-8.1 ms on the GPU, 4.0-4.5 ms when they are mapped.
+	void SetMapUploads(bool on) { m_mapUploads = on; }
 	bool Init(ID3D11Device *dev, ID3D11DeviceContext *ctx, bool isVirtualGpu = false,
 	          bool isLowEndIgpu = false, bool compactTexPool = false);
 	void SetMipGenPipeline(ID3D11VertexShader *vs, ID3D11PixelShader *ps, ID3D11SamplerState *smp, ID3D11BlendState *bs, ID3D11DepthStencilState *ds, ID3D11RasterizerState *rs) { m_texPool.SetMipGenPipeline(vs, ps, smp, bs, ds, rs); }
@@ -521,6 +524,8 @@ private:
 	                            bool opaqueEarlyZ, RigidBindState &st, bool bindPipeline);
 	bool TryCompileSuperBuckets(CompiledRigidBatch &b, const RetainedDrawSubmit *items, uint32_t count,
 	                            bool canCache, const RetainedFrameEnv &env);
+	bool CreateRingSlot(const D3D11_BUFFER_DESC &desc, const D3D11_SHADER_RESOURCE_VIEW_DESC *view, uint32_t slot,
+	                    ID3D11Buffer **bufs, ID3D11ShaderResourceView **srvs);
 	void RunSuperBucketCullAndDraw(uint32_t phase, uint32_t drawBase, uint32_t drawCount,
 	                               uint32_t sbArgBase, uint32_t p0ArgBase, uint32_t mergedPassBase,
 	                               const std::vector<SuperBucket> &sbs,
@@ -652,6 +657,10 @@ private:
 	uint32_t                    m_ringIdx                 = 0;
 	uint32_t                    m_ringCount               = kRingCount;
 	bool                        m_useDefaultSrvRing       = false;
+	bool                        m_mapUploads              = false; // Asked for by SetMapUploads
+	bool                        m_updateUploads           = false; // Batches reach the GPU through UpdateSubresource instead of Map
+	bool                        m_sharedRing              = false; // All ring slots are one mapped buffer: DISCARD already gives fresh memory,
+	                                                               // and a 32-bit process has none to spare for four copies
 	bool                        m_mapNoOverwriteSrv       = false;
 	bool                        m_drawBufDiscarded        = false;
 	bool                        m_boneBufDiscarded        = false;

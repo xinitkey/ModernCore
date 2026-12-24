@@ -221,7 +221,7 @@ bool D3D11Executor::Init(ID3D11Device *dev, ID3D11DeviceContext *ctx, HybridChec
 	}
 
 	ResetDefaultState();
-	// On virtual WDDM GPUs (Parallels/VMware) and Apple Metal (DXMT), use safe 2-slot D3D11_USAGE_DEFAULT SRV rings;
+	// On virtual WDDM GPUs (Parallels/VMware) and Apple Metal (DXMT), use safe D3D11_USAGE_DEFAULT SRV rings (Apple maps its batches, see SetMapUploads);
 	// on Wine's legacy OpenGL wined3d.dll or legacy Intel HD FL 11.0 <=64MB (0x887A0020 TDR on 227MB Mega-VB/CS UAV),
 	// skip RetainedGpu while leaving discrete FL 11.0 hardware GPUs untouched.
 	const bool modernIntelGfx = (adVid == 0x8086u) && (m_dev->GetFeatureLevel() >= D3D_FEATURE_LEVEL_11_1) &&
@@ -233,6 +233,7 @@ bool D3D11Executor::Init(ID3D11Device *dev, ID3D11DeviceContext *ctx, HybridChec
 	// every non-discrete <=256 MB iGPU without disabling RetainedGpu or touching discrete FL 11.0 hardware GPUs.
 	const bool compactTexPool = m_isLowEndIgpu || (!m_isDiscreteGpu && adVramMb <= 256u);
 	const bool skipRetainedLegacyIntel = (adVid == 0x8086u && m_dev->GetFeatureLevel() < D3D_FEATURE_LEVEL_11_1 && adVramMb <= 64u);
+	m_retained.SetMapUploads(m_isAppleMetal);
 	m_retainedReady = !IsD3d11UsingWineD3d() && !skipRetainedLegacyIntel &&
 	                  m_retained.Init(m_dev, m_ctx, m_isVirtualGpu || m_isAppleMetal, m_isLowEndIgpu, compactTexPool);
 	if (m_retainedReady) m_retained.SetMipGenPipeline(m_shaders.vsBlit, m_shaders.psBlit, m_blitPointSmp, m_blitBlend, m_blitDs, m_blitRast); m_worldText.Init(m_dev, m_isVirtualGpu || m_isAppleMetal);

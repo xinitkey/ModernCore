@@ -150,11 +150,11 @@ bool RetainedGpuRenderer::InitMegaDrawResources()
 
 	D3D11_BUFFER_DESC sbi{};
 	sbi.ByteWidth      = kMaxSuperBuckets * sizeof(SbIndirectArgs);
-	sbi.Usage          = m_useDefaultSrvRing ? D3D11_USAGE_DEFAULT : D3D11_USAGE_DYNAMIC;
+	sbi.Usage          = m_updateUploads ? D3D11_USAGE_DEFAULT : D3D11_USAGE_DYNAMIC;
 	sbi.BindFlags      = D3D11_BIND_SHADER_RESOURCE;
-	sbi.CPUAccessFlags = m_useDefaultSrvRing ? 0u : D3D11_CPU_ACCESS_WRITE;
+	sbi.CPUAccessFlags = m_updateUploads ? 0u : D3D11_CPU_ACCESS_WRITE;
 	for (uint32_t r = 0; r < m_ringCount; ++r) {
-		if (FAILED(m_dev->CreateBuffer(&sbi, nullptr, &m_sbInitArgsBuf[r]))) {
+		if (!CreateRingSlot(sbi, nullptr, r, m_sbInitArgsBuf, nullptr)) {
 			ShutdownMegaDrawResources();
 			return false;
 		}

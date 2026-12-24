@@ -25,6 +25,8 @@ bool RetainedGpuRenderer::Init(ID3D11Device *dev, ID3D11DeviceContext *ctx, bool
 	m_mapNoOverwriteSrv = SUCCEEDED(m_dev->CheckFeatureSupport(D3D11_FEATURE_D3D11_OPTIONS, &opts, sizeof(opts))) &&
 	                      (opts.MapNoOverwriteOnDynamicBufferSRV != FALSE);
 	m_useDefaultSrvRing = isVirtualGpu || !m_mapNoOverwriteSrv;
+	m_sharedRing        = m_useDefaultSrvRing && m_mapUploads && m_mapNoOverwriteSrv;
+	m_updateUploads     = m_useDefaultSrvRing && !m_sharedRing;
 	m_ringCount         = m_useDefaultSrvRing ? 4u : kRingCount;
 	m_isLowEndIgpu      = isLowEndIgpu;
 	if (isVirtualGpu || isLowEndIgpu) m_anisoTier = 0u;
@@ -73,9 +75,9 @@ bool RetainedGpuRenderer::Init(ID3D11Device *dev, ID3D11DeviceContext *ctx, bool
 	const uint32_t maxFrameDraws = FrameMaxDraws();
 	D3D11_BUFFER_DESC dbd{};
 	dbd.ByteWidth           = maxFrameDraws * sizeof(GpuDrawItem);
-	dbd.Usage               = m_useDefaultSrvRing ? D3D11_USAGE_DEFAULT : D3D11_USAGE_DYNAMIC;
+	dbd.Usage               = m_updateUploads ? D3D11_USAGE_DEFAULT : D3D11_USAGE_DYNAMIC;
 	dbd.BindFlags           = D3D11_BIND_SHADER_RESOURCE;
-	dbd.CPUAccessFlags      = m_useDefaultSrvRing ? 0u : D3D11_CPU_ACCESS_WRITE;
+	dbd.CPUAccessFlags      = m_updateUploads ? 0u : D3D11_CPU_ACCESS_WRITE;
 	dbd.MiscFlags           = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
 	dbd.StructureByteStride = sizeof(GpuDrawItem);
 	D3D11_SHADER_RESOURCE_VIEW_DESC dsrv{};
@@ -83,8 +85,7 @@ bool RetainedGpuRenderer::Init(ID3D11Device *dev, ID3D11DeviceContext *ctx, bool
 	dsrv.ViewDimension        = D3D11_SRV_DIMENSION_BUFFER;
 	dsrv.Buffer.NumElements   = maxFrameDraws;
 	for (uint32_t r = 0; r < m_ringCount; ++r) {
-		if (FAILED(m_dev->CreateBuffer(&dbd, nullptr, &m_drawBuf[r]))) { Shutdown(); return false; }
-		if (FAILED(m_dev->CreateShaderResourceView(m_drawBuf[r], &dsrv, &m_drawSrv[r]))) { Shutdown(); return false; }
+		if (!CreateRingSlot(dbd, &dsrv, r, m_drawBuf, m_drawSrv)) { Shutdown(); return false; }
 	}
 
 	// Persistent temporal visibility buffer (typed R32_UINT so ClearUnorderedAccessViewUint is 100% D3D11-spec valid).
@@ -155,11 +156,11 @@ bool RetainedGpuRenderer::Init(ID3D11Device *dev, ID3D11DeviceContext *ctx, bool
 	// Prebuilt zero-count IndirectArgs 6-slot DYNAMIC ring (CopySubresourceRegion resets m_indirectBuf).
 	D3D11_BUFFER_DESC initAd{};
 	initAd.ByteWidth      = kFrameMaxInitArgs * sizeof(IndirectArgs);
-	initAd.Usage          = m_useDefaultSrvRing ? D3D11_USAGE_DEFAULT : D3D11_USAGE_DYNAMIC;
+	initAd.Usage          = m_updateUploads ? D3D11_USAGE_DEFAULT : D3D11_USAGE_DYNAMIC;
 	initAd.BindFlags      = D3D11_BIND_SHADER_RESOURCE;
-	initAd.CPUAccessFlags = m_useDefaultSrvRing ? 0u : D3D11_CPU_ACCESS_WRITE;
+	initAd.CPUAccessFlags = m_updateUploads ? 0u : D3D11_CPU_ACCESS_WRITE;
 	for (uint32_t r = 0; r < m_ringCount; ++r) {
-		if (FAILED(m_dev->CreateBuffer(&initAd, nullptr, &m_initArgsBuf[r]))) { Shutdown(); return false; }
+		if (!CreateRingSlot(initAd, nullptr, r, m_initArgsBuf, nullptr)) { Shutdown(); return false; }
 	}
 
 	// Static pipeline states
@@ -327,11 +328,24 @@ void RetainedGpuRenderer::InvalidateCache()
 	m_cfMul[0] = m_cfMul[1] = m_cfMul[2] = 1.0f;
 }
 
+bool RetainedGpuRenderer::CreateRingSlot(const D3D11_BUFFER_DESC &desc, const D3D11_SHADER_RESOURCE_VIEW_DESC *view, uint32_t slot,
+                                         ID3D11Buffer **bufs, ID3D11ShaderResourceView **srvs)
+{
+	if (m_sharedRing && slot > 0u) {
+		bufs[slot] = bufs[0];
+		bufs[slot]->AddRef();
+		if (srvs) { srvs[slot] = srvs[0]; srvs[slot]->AddRef(); }
+		return true;
+	}
+	return SUCCEEDED(m_dev->CreateBuffer(&desc, nullptr, &bufs[slot])) &&
+	       (!srvs || SUCCEEDED(m_dev->CreateShaderResourceView(bufs[slot], view, &srvs[slot])));
+}
+
 void RetainedGpuRenderer::UploadDrawItems(uint32_t drawBase, const GpuDrawItem *src, uint32_t count)
 {
 	if (m_recordingReplayCl) { AbortCl("retUp"); return; }
 	if (!m_ctx || !m_drawBuf[m_ringIdx] || !src || count == 0 || drawBase + count > FrameMaxDraws()) return;
-	if (m_useDefaultSrvRing) {
+	if (m_updateUploads) {
 		const UINT b0 = drawBase * static_cast<UINT>(sizeof(GpuDrawItem));
 		const D3D11_BOX bx{ b0, 0u, 0u, b0 + count * static_cast<UINT>(sizeof(GpuDrawItem)), 1u, 1u };
 		m_ctx->UpdateSubresource(m_drawBuf[m_ringIdx], 0, &bx, src, 0, 0);
@@ -354,7 +368,7 @@ void RetainedGpuRenderer::UploadInitArgs(uint32_t argsBase, const IndirectArgs *
 {
 	if (m_recordingReplayCl) { AbortCl("retUp"); return; }
 	if (!m_ctx || !m_initArgsBuf[m_ringIdx] || !src || count == 0 || argsBase + count > kFrameMaxInitArgs) return;
-	if (m_useDefaultSrvRing) {
+	if (m_updateUploads) {
 		const UINT b0 = argsBase * static_cast<UINT>(sizeof(IndirectArgs));
 		const D3D11_BOX bx{ b0, 0u, 0u, b0 + count * static_cast<UINT>(sizeof(IndirectArgs)), 1u, 1u };
 		m_ctx->UpdateSubresource(m_initArgsBuf[m_ringIdx], 0, &bx, src, 0, 0);
@@ -371,7 +385,7 @@ void RetainedGpuRenderer::UploadSbInitArgs(uint32_t sbBase, const SbIndirectArgs
 {
 	if (m_recordingReplayCl) { AbortCl("retUp"); return; }
 	if (!m_ctx || !m_sbInitArgsBuf[m_ringIdx] || !src || count == 0 || sbBase + count > kMaxSuperBuckets) return;
-	if (m_useDefaultSrvRing) {
+	if (m_updateUploads) {
 		const UINT b0 = sbBase * static_cast<UINT>(sizeof(SbIndirectArgs));
 		const D3D11_BOX bx{ b0, 0u, 0u, b0 + count * static_cast<UINT>(sizeof(SbIndirectArgs)), 1u, 1u };
 		m_ctx->UpdateSubresource(m_sbInitArgsBuf[m_ringIdx], 0, &bx, src, 0, 0);
@@ -818,7 +832,7 @@ void RetainedGpuRenderer::ExecuteBatch(const RetainedFrameEnv &env, const Retain
 
 		uint32_t drawCursor = 0;
 		uint32_t argsCursor = 0;
-		if (!isReplay && m_frameDrawCursor + needDraws <= FrameMaxDraws() &&
+		if ((!isReplay || m_sharedRing) && m_frameDrawCursor + needDraws <= FrameMaxDraws() &&
 		    m_frameArgsCursor + needArgs <= kFrameMaxInitArgs) {
 			drawCursor = m_frameDrawCursor;
 			argsCursor = m_frameArgsCursor;
@@ -826,6 +840,7 @@ void RetainedGpuRenderer::ExecuteBatch(const RetainedFrameEnv &env, const Retain
 			m_frameArgsCursor += needArgs;
 		} else {
 			m_frameCacheValid = false; // Arena overflow fallback: safe offset-0 upload
+			if (m_sharedRing) { m_frameDrawCursor = needDraws; m_frameArgsCursor = needArgs; } // The next batch follows this one
 		}
 
 		const uint32_t passN[3] = { n0, n1, n2 };
