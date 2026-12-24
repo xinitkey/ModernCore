@@ -220,11 +220,12 @@ void __cdecl hkCmdMc(const char *arg)
 	}
 	const bool isAzShadows = _strnicmp(arg, "shadows", 7) == 0 && (arg[7] == ' ' || arg[7] == '\t' || arg[7] == '\0');
 	const bool isAzHdr     = _strnicmp(arg, "hdr", 3) == 0 && (arg[3] == ' ' || arg[3] == '\t' || arg[3] == '\0');
-	if (isAzShadows || isAzHdr) {
-		const char *name = isAzShadows ? "shadows" : "hdr";
-		const char *sub  = arg + (isAzShadows ? 7 : 3);
+	const bool isKeep      = _strnicmp(arg, "keep", 4) == 0 && (arg[4] == ' ' || arg[4] == '\t' || arg[4] == '\0');
+	if (isAzShadows || isAzHdr || isKeep) {
+		const char *name = isAzShadows ? "shadows" : isAzHdr ? "hdr" : "keep";
+		const char *sub  = arg + strlen(name);
 		while (*sub == ' ' || *sub == '\t') ++sub;
-		bool &setting = isAzShadows ? g_cfg.arizonaShadows : g_cfg.arizonaHdr;
+		bool &setting = isAzShadows ? g_cfg.arizonaShadows : isAzHdr ? g_cfg.arizonaHdr : g_cfg.replayKeepTargets;
 		const bool turnOn = _stricmp(sub, "on") == 0 || strcmp(sub, "1") == 0;
 		char msg[224]{};
 		if (*sub && !turnOn && _stricmp(sub, "off") != 0 && strcmp(sub, "0") != 0) {
@@ -236,7 +237,12 @@ void __cdecl hkCmdMc(const char *arg)
 			setting = turnOn;
 			SaveConfig();
 			sim::RequestArizonaGraphicsUpdate();
-			LogInfo("Overlay: user set %s=%d via /mc %s", isAzShadows ? "ArizonaShadows" : "ArizonaHdr", turnOn ? 1 : 0, name);
+			LogInfo("Overlay: user set %s=%d via /mc %s", isAzShadows ? "ArizonaShadows" : isAzHdr ? "ArizonaHdr" : "ReplayKeepTargets", turnOn ? 1 : 0, name);
+		}
+		if (isKeep) {
+			_snprintf_s(msg, sizeof(msg), _TRUNCATE, "{FF6EC7}<ModernCore> {FFFFFF}Keep shadows and reflections between ticks: {A8FFB0}%s", setting ? "ON" : "OFF");
+			SendMcChatInfo(msg);
+			return;
 		}
 		_snprintf_s(msg, sizeof(msg), _TRUNCATE, "{FF6EC7}<ModernCore> {FFFFFF}Arizona %s: {A8FFB0}%s%s", name,
 		            setting ? "as set in the game" : "OFF",

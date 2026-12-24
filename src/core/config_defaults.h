@@ -35,6 +35,7 @@ inline void ApplyConfigDefaults(Config &dst, const Config &def)
 	dst.arizonaCpuOpt       = def.arizonaCpuOpt;
 	dst.arizonaShadows      = def.arizonaShadows;
 	dst.arizonaHdr          = def.arizonaHdr;
+	dst.replayKeepTargets   = def.replayKeepTargets;
 	dst.hudEnabled          = def.hudEnabled;
 	dst.hudToggleVk         = def.hudToggleVk;
 	dst.hudToggleVkCount    = def.hudToggleVkCount;

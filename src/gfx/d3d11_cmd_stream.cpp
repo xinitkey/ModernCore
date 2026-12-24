@@ -249,6 +249,10 @@ bool D3D11Executor::Execute(const FrameCmdBuffer &buf, bool isReplay,
 		NoteReplayRedraw(mtInfo);
 	};
 
+	const bool leaveSome = isReplay && effReusesOff && mtInfo.keptCount > 0u;
+	ID3D11RenderTargetView *leaveCheckedRtv = nullptr;
+	bool leaveCurrent = false;
+
 	while (p + sizeof(CmdHeader) <= end) {
 		if ((++cmdLoopIter & 255u) == 0u)
 			g_stallProgress.RenderBeat(static_cast<uint32_t>(GetTickCount64()));
@@ -314,7 +318,8 @@ bool D3D11Executor::Execute(const FrameCmdBuffer &buf, bool isReplay,
 				}
 			}
 		}
-		const bool skipOffscreen = !effReusesOff && isReplay && mainRtv && (m_curRtv != activeMainRtv);
+		if (leaveSome && m_curRtv != leaveCheckedRtv) { leaveCheckedRtv = m_curRtv; leaveCurrent = mtInfo.KeepsTarget(m_curRtv); }
+		const bool skipOffscreen = isReplay && mainRtv && (m_curRtv != activeMainRtv) && (!effReusesOff || leaveCurrent);
 		const bool skipDraw      = skipOffscreen || hudSkipping;
 
 		switch (hdr->op) {
@@ -377,7 +382,7 @@ bool D3D11Executor::Execute(const FrameCmdBuffer &buf, bool isReplay,
 				              static_cast<void *>(c.dsv), c.rtW, c.rtH);
 			}
 			const bool isMainTarget    = (mainRtv && c.rtv == mainRtv);
-			const bool replayOffTarget = !effReusesOff && isReplay && mainRtv && !isMainTarget;
+			const bool replayOffTarget = isReplay && mainRtv && !isMainTarget && (!effReusesOff || (leaveSome && mtInfo.KeepsTarget(c.rtv)));
 			ID3D11RenderTargetView *const boundRtv = ((directToBb || msaa2dActive) && isMainTarget) ? activeMainRtv : c.rtv;
 			ID3D11DepthStencilView *const boundDsv = (isMainTarget && msaa2dActive) ? nullptr : c.dsv;
 			if (m_curRtv != boundRtv) {
@@ -442,7 +447,7 @@ bool D3D11Executor::Execute(const FrameCmdBuffer &buf, bool isReplay,
 			const auto &c = *static_cast<const CmdClear *>(pay);
 			flushSimDynPrimBatch(); m_canCoalesceDynPrim = false;
 			const bool targetsMain = c.rtv ? (c.rtv == mainRtv) : (m_curRtv == activeMainRtv);
-			if (!effReusesOff && isReplay && mainRtv && !targetsMain) break;
+			if (isReplay && mainRtv && !targetsMain && (!effReusesOff || (leaveSome && mtInfo.KeepsTarget(c.rtv ? c.rtv : m_curRtv)))) break;
 			if (targetsMain) mainCopiedToSrc = false;
 			if (m_prepSkipDraw && targetsMain) {
 				if ((c.flags & D3DCLEAR_TARGET) || ((directToBb || (isReplay && mtInfo.overwritesMainFirst)) && !mtInfo.clearsColorFirst)) didDirectColorClear = true;

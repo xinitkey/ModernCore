@@ -364,11 +364,14 @@ D3D11Executor::MainTargetInfo D3D11Executor::AnalyzeMainTarget(const FrameCmdBuf
 			cfShaderRejectReason  = (scanPs && scanPs->Compiled().ps) ? "customPs" : "nonLinearBlend";
 		}
 	};
+	ReplayTargetScan keepScan;
+	keepScan.SetMain(mainColorRes);
 	auto markBoundStretchLive = [&]() {
 		if (scanOff && scanCwe) scanOff->copiesBeforeWrite = static_cast<uint8_t>(scanStretchCnt);
 		for (int s = 0; s < scanSlotCount; ++s) {
 			if (!scanTexRes[s]) continue;
 			if (scanOnMain && mainColorRes && scanTexRes[s] == mainColorRes) info.replayBindsMainAsSrv = true;
+			if (scanOff) keepScan.Read(scanTexRes[s]);
 			for (int j = static_cast<int>(scanStretchCnt) - 1; j >= 0; --j) {
 				if (scanStretches[j].dstTex == scanTexRes[s]) { scanStretches[j].liveAny = true; if (scanOnMain) scanStretches[j].live = true; break; }
 			}
@@ -502,7 +505,7 @@ D3D11Executor::MainTargetInfo D3D11Executor::AnalyzeMainTarget(const FrameCmdBuf
 		switch (hdr->op) {
 		case CmdOp::ResetState:
 			flushHudSpan(); lastActiveCmdOff = cmdOff;
-			scanOnMain = false; scanOff = nullptr; scanRtW = 0u; scanRtH = 0u;
+			scanOnMain = false; scanOff = nullptr; scanRtW = 0u; scanRtH = 0u; keepScan.Unbind();
 			scanRadarMode = 0u; scanPassMotionId = 0u; sawRhwZMask = false;
 			scanZEnable = true; scanZWrite = true; scanZFunc = D3DCMP_LESSEQUAL; scanStencilEn = false; scanAlphaBlend = false;
 			scanSrcBlend = D3DBLEND_ONE; scanDestBlend = D3DBLEND_ZERO; scanBlendOp = D3DBLENDOP_ADD;
@@ -625,6 +628,12 @@ D3D11Executor::MainTargetInfo D3D11Executor::AnalyzeMainTarget(const FrameCmdBuf
 			scanRtW = c.rtW; scanRtH = c.rtH;
 			if (!scanOnMain) noteMainWriteForCf();
 			scanOff = nullptr;
+			{
+				ID3D11Resource *targetRes = nullptr;
+				if (!scanOnMain && c.rtv && !keepScan.Knows(c.rtv)) c.rtv->GetResource(&targetRes);
+				keepScan.Bind(c.rtv, targetRes, c.dsv, scanOnMain);
+				if (targetRes) targetRes->Release();
+			}
 			if (mainRtv && c.rtv) {
 				if (!scanOnMain) scanOff = bindOffTarget(c.rtv, c.rtW, c.rtH);
 				else for (uint32_t oi = 0; oi < offTrackCnt; ++oi) if (offTracks[oi].phase == 1u) offTracks[oi].phase = 2u;
@@ -644,6 +653,7 @@ D3D11Executor::MainTargetInfo D3D11Executor::AnalyzeMainTarget(const FrameCmdBuf
 			flushHudSpan(); lastActiveCmdOff = cmdOff;
 			const auto &c = *static_cast<const CmdClear *>(pay);
 			const bool targetsMain = c.rtv ? (c.rtv == mainRtv) : scanOnMain;
+			if (c.rtv && c.rtv != mainRtv) keepScan.ClearOutside(c.rtv);
 			if (scanOff && (!c.rtv || c.rtv == scanOff->rtv) && (c.flags & D3DCLEAR_TARGET))
 				scanOff->copiesBeforeWrite = static_cast<uint8_t>(scanStretchCnt);
 			if (targetsMain) {
@@ -687,6 +697,7 @@ D3D11Executor::MainTargetInfo D3D11Executor::AnalyzeMainTarget(const FrameCmdBuf
 				cfShaderEligibleSoFar = false; noteMainWriteForCf();
 				if (!decidedFirst) decidedFirst = true;
 			}
+			keepScan.Copy(c.srcTex, c.dstTex);
 			bool dstOpaqueAlpha = false;
 			if (mainColorRes && c.srcTex == mainColorRes && c.dstTex) {
 				D3D11_TEXTURE2D_DESC dd{};
@@ -1068,6 +1079,9 @@ D3D11Executor::MainTargetInfo D3D11Executor::AnalyzeMainTarget(const FrameCmdBuf
 			if (replayFilteredCopy) info.reusesOffscreenRt = true;
 		}
 	}
+	if (info.reusesOffscreenRt && g_cfg.replayKeepTargets && !stretchOverflow && !offOverflow)
+		info.keptCount = keepScan.SelectKept(info.keptTargets);
+	info.offTargetCount = keepScan.Count();
 	if (info.reusesOffscreenRt)
 		info.redraw = stretchOverflow ? ReplayRedraw::CopyList : replayFilteredCopy ? ReplayRedraw::FilteredCopy :
 		              offOverflow ? ReplayRedraw::TooManyTargets : ReplayRedraw::MainAsSource;

@@ -768,8 +768,9 @@ void D3D11Executor::FinalizeSmallOffTargets(MainTargetInfo &info, ID3D11RenderTa
 void D3D11Executor::NoteReplayRedraw(const MainTargetInfo &info)
 {
 	if (!m_replayRedrawLog.ShouldLog(info.redraw, info.redrawW, info.redrawH, GetTickCount64())) return;
-	LogInfo("REPLAY_REDRAW: offscreen=%s why=%s target=%ux%u kept=%u", info.redraw == ReplayRedraw::None ? "kept" : "again",
-	        ReplayRedrawName(info.redraw), info.redrawW, info.redrawH, info.smallOffReuseOk ? info.smallOffCount : 0u);
+	LogInfo("REPLAY_REDRAW: offscreen=%s why=%s target=%ux%u copied=%u left-alone=%u of %u", info.redraw == ReplayRedraw::None ? "kept" : "again",
+	        ReplayRedrawName(info.redraw), info.redrawW, info.redrawH, info.smallOffReuseOk ? info.smallOffCount : 0u,
+	        info.keptCount, info.offTargetCount);
 }
 
 bool D3D11Executor::RecordSmallOffSnap(uint32_t cmdOff, ID3D11Resource *origRes)

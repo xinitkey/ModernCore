@@ -1,6 +1,7 @@
 // ModernCore by Softik Inquisitor (https://github.com/xKumorio/ModernCore), modified in the xinitkey/ModernCore fork.
 // SPDX-License-Identifier: CC-BY-NC-SA-4.0 (see LICENSE).
 #include "gfx/readback_policy.h"
+#include "gfx/replay_keep_policy.h"
 #include "gfx/small_off_policy.h"
 #include "sim/arizona_graphics_policy.h"
 #include "sim/hotpatch_head.h"
@@ -83,6 +84,41 @@ int main()
 	Check(redraw.ShouldLog(ReplayRedraw::TargetSize, 2048, 2048, 100) && !redraw.ShouldLog(ReplayRedraw::TargetSize, 2048, 2048, 9000),
 	      "the same reason is logged once");
 	Check(!redraw.ShouldLog(ReplayRedraw::None, 0, 0, 1000) && redraw.ShouldLog(ReplayRedraw::None, 0, 0, 2100), "at most one line in two seconds");
+
+	{
+		// Any distinct addresses do: 0..9 targets, 10..19 their textures, 20..29 depth buffers, 30 the main texture, 31.. copies.
+		int id[40] = {};
+		const auto kept = [](ReplayTargetScan &scan, const void *rtv) {
+			const void *out[ReplayTargetScan::kMaxTargets] = {};
+			const uint32_t n = scan.SelectKept(out);
+			for (uint32_t i = 0; i < n; ++i) if (out[i] == rtv) return true;
+			return false;
+		};
+		const auto pass = [&id](ReplayTargetScan &scan, int t, int depth) { scan.Bind(&id[t], &id[10 + t], &id[20 + depth], false); };
+		const auto mainPass = [&id](ReplayTargetScan &scan) { scan.Bind(&id[9], &id[30], &id[29], true); };
+
+		ReplayTargetScan a; a.SetMain(&id[30]);
+		pass(a, 0, 0); pass(a, 0, 0); pass(a, 1, 1); mainPass(a); pass(a, 2, 2); mainPass(a); pass(a, 2, 2); mainPass(a);
+		Check(kept(a, &id[0]) && kept(a, &id[1]) && !kept(a, &id[2]), "shadow maps stay while a target used twice is drawn again");
+
+		ReplayTargetScan b; b.SetMain(&id[30]);
+		pass(b, 0, 0); pass(b, 1, 0); pass(b, 2, 2); pass(b, 3, 2); mainPass(b); pass(b, 1, 1); pass(b, 4, 9); mainPass(b);
+		Check(!kept(b, &id[0]) && kept(b, &id[2]) && kept(b, &id[3]) && !kept(b, &id[4]), "a depth buffer shared with a redrawn target or the main view");
+
+		ReplayTargetScan c; c.SetMain(&id[30]);
+		c.Copy(&id[30], &id[31]); pass(c, 0, 0); c.Read(&id[31]); pass(c, 1, 1); c.Read(&id[10]); pass(c, 2, 2); c.Read(&id[32]); mainPass(c);
+		Check(!kept(c, &id[0]) && !kept(c, &id[1]) && kept(c, &id[2]), "whatever is made from the main view is drawn again");
+
+		ReplayTargetScan d;
+		pass(d, 0, 0); pass(d, 1, 1); d.ClearOutside(&id[0]); d.ClearOutside(&id[1]); pass(d, 2, 2); d.Copy(&id[33], &id[12]); pass(d, 3, 3); mainPass(d);
+		Check(!kept(d, &id[0]) && kept(d, &id[1]) && !kept(d, &id[2]) && kept(d, &id[3]), "outside clears and copies into a target");
+
+		ReplayTargetScan e;
+		pass(e, 0, 0); e.Bind(&id[1], &id[10], &id[21], false); mainPass(e);
+		Check(!kept(e, &id[0]) && !kept(e, &id[1]), "two views of one texture");
+		pass(e, 2, 2); e.ClearOutside(&id[7]);
+		Check(!kept(e, &id[2]), "a clear of an unknown target keeps nothing");
+	}
 
 	TickAverage avg;
 	avg.Add(0, 100, 600, 1600, 1700, 0.01, 2.0f);

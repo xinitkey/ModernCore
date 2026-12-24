@@ -9,6 +9,7 @@
 #include "retained_gpu.h"
 #include "world_text_gpu.h"
 #include "world2d_reproj.h"
+#include "replay_keep_policy.h"
 #include "small_off_policy.h"
 
 #include <atomic>
@@ -671,6 +672,13 @@ private:
 		uint32_t         deadStretchOffs[16] = {}, deadStretchCount = 0;
 		ID3D11Resource  *smallOffRes[8] = {}; uint32_t smallOffCount = 0u;
 		ReplayRedraw     redraw = ReplayRedraw::None; uint32_t redrawW = 0u, redrawH = 0u;
+		// Off-screen targets that in-between frames leave alone while others are drawn again. Compared, never used.
+		const void      *keptTargets[ReplayTargetScan::kMaxTargets] = {}; uint32_t keptCount = 0u, offTargetCount = 0u;
+		bool KeepsTarget(const void *rtv) const
+		{
+			for (uint32_t i = 0; rtv && i < keptCount; ++i) if (keptTargets[i] == rtv) return true;
+			return false;
+		}
 		HudCacheSpan     hudSpans[2]{}; uint32_t hudSpanCount = 0u;
 		ColourFilterFold cfFold{};
 	};

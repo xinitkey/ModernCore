@@ -156,6 +156,9 @@ void WriteIniUtf8(bool onlyIfMissing)
 			"ArizonaShadows=%u\r\n"
 			"ArizonaHdr=%u\r\n"
 			"\r\n"
+			"; [GPU] ReplayKeepTargets: 1 = in-between frames leave finished shadow maps and reflections alone, 0 = draw them again (/mc keep)\r\n"
+			"ReplayKeepTargets=%u\r\n"
+			"\r\n"
 			"; Show built-in ModernCore telemetry HUD on startup (first option inside F12 menu, or /mc hud)\r\n"
 			"HudEnabled=%u\r\n"
 			"\r\n"
@@ -217,6 +220,7 @@ void WriteIniUtf8(bool onlyIfMissing)
 			g_cfg.arizonaCpuOpt ? 1u : 0u,
 			g_cfg.arizonaShadows ? 1u : 0u,
 			g_cfg.arizonaHdr ? 1u : 0u,
+			g_cfg.replayKeepTargets ? 1u : 0u,
 			g_cfg.hudEnabled ? 1u : 0u,
 			g_cfg.hudToggleKeyName,
 			g_cfg.chatCommandName,
@@ -311,6 +315,9 @@ void WriteIniUtf8(bool onlyIfMissing)
 			"ArizonaShadows=%u\r\n"
 			"ArizonaHdr=%u\r\n"
 			"\r\n"
+			"; [GPU] ReplayKeepTargets: 1 = промежуточные кадры не рисуют готовые тени и отражения заново, 0 = рисуют (/mc keep)\r\n"
+			"ReplayKeepTargets=%u\r\n"
+			"\r\n"
 			"; Встроенный HUD телеметрии ModernCore при запуске (первая настройка в меню F12 или /mc hud)\r\n"
 			"HudEnabled=%u\r\n"
 			"\r\n"
@@ -372,6 +379,7 @@ void WriteIniUtf8(bool onlyIfMissing)
 			g_cfg.arizonaCpuOpt ? 1u : 0u,
 			g_cfg.arizonaShadows ? 1u : 0u,
 			g_cfg.arizonaHdr ? 1u : 0u,
+			g_cfg.replayKeepTargets ? 1u : 0u,
 			g_cfg.hudEnabled ? 1u : 0u,
 			g_cfg.hudToggleKeyName,
 			g_cfg.chatCommandName,
@@ -615,6 +623,7 @@ void LoadConfig()
 	g_cfg.arizonaCpuOpt     = getBool(L"ArizonaCpuOpt", "ArizonaCpuOpt", 1);
 	g_cfg.arizonaShadows    = getBool(L"ArizonaShadows", "ArizonaShadows", 1);
 	g_cfg.arizonaHdr        = getBool(L"ArizonaHdr", "ArizonaHdr", 1);
+	g_cfg.replayKeepTargets = getBool(L"ReplayKeepTargets", "ReplayKeepTargets", 1);
 	g_cfg.hudEnabled        = getBool(L"HudEnabled", "HudEnabled", 1);
 	{
 		char keyBuf[64]{};

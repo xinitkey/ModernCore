@@ -42,6 +42,7 @@ void MakeNonDefault(Config &c)
 	c.arizonaCpuOpt = !c.arizonaCpuOpt;
 	c.arizonaShadows = !c.arizonaShadows;
 	c.arizonaHdr = !c.arizonaHdr;
+	c.replayKeepTargets = !c.replayKeepTargets;
 	c.hudEnabled = !c.hudEnabled;
 	c.hudToggleVk = c.hudToggleVk + 1u;
 	c.hudToggleKeyName[0] = 'X';
@@ -84,7 +85,7 @@ int main()
 	      custom.refPoolFix == defaults.refPoolFix && custom.staticShadowCache == defaults.staticShadowCache &&
 	      custom.occlusionOff == defaults.occlusionOff && custom.mathSse2 == defaults.mathSse2 &&
 	      custom.arizonaCpuOpt == defaults.arizonaCpuOpt && custom.arizonaShadows == defaults.arizonaShadows &&
-	      custom.arizonaHdr == defaults.arizonaHdr && custom.hudEnabled == defaults.hudEnabled &&
+	      custom.arizonaHdr == defaults.arizonaHdr && custom.replayKeepTargets == defaults.replayKeepTargets && custom.hudEnabled == defaults.hudEnabled &&
 	      custom.hudToggleVk == defaults.hudToggleVk && custom.logEnabled == before.logEnabled &&
 	      custom.startupDiagnostics == defaults.startupDiagnostics && custom.telemetry == before.telemetry &&
 	      custom.maxFps == defaults.maxFps && custom.simHz == defaults.simHz &&
