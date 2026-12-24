@@ -1088,7 +1088,7 @@ D3D11Executor::MainTargetInfo D3D11Executor::AnalyzeMainTarget(const FrameCmdBuf
 	if (info.reusesOffscreenRt && !replayFilteredCopy && !offOverflow && !stretchOverflow && !info.replayBindsMainAsSrv && mainW >= 128u && mainH >= 128u) {
 		ID3D11RenderTargetView *rRtvs[32]{}; uint32_t rWs[32]{}, rHs[32]{}, rCnt = 0u;
 		for (uint32_t i = 0; i < offTrackCnt; ++i) if (offTracks[i].reused) { rRtvs[rCnt] = offTracks[i].rtv; rWs[rCnt] = offTracks[i].w; rHs[rCnt++] = offTracks[i].h; }
-		if (rCnt > 0u) FinalizeSmallOffTargets(info, rRtvs, rWs, rHs, rCnt, mainW, mainH);
+		if (rCnt > 0u) FinalizeSmallOffTargets(info, rRtvs, rWs, rHs, rCnt, mainW, mainH, keepScan);
 	}
 	if (info.mainIsMsaa && (info.overwritesMainFirst || sawMain3d) && msaa2dCand != UINT32_MAX) {
 		uint32_t startOff = msaa2dCand; bool straddles = false;

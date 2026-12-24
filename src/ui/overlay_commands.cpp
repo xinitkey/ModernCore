@@ -40,6 +40,7 @@ void SendMcCommandList()
 		SendMcChatInfo("{FF6EC7}/mc ao {FFFFFF}<0|1|2> {CCCCCC}- Ambient Occlusion HBAO+ (0=off, 1=med, 2=high)");
 		SendMcChatInfo("{FF6EC7}/mc cam {FFFFFF}[0|1] {CCCCCC}- 0ms RawInput camera + GPU motion interp | {FF6EC7}/mc fse {FFFFFF}[0|1] {CCCCCC}- Exclusive Fullscreen");
 		SendMcChatInfo("{FF6EC7}/mc shadows {FFFFFF}<on|off>{CCCCCC}, {FF6EC7}/mc hdr {FFFFFF}<on|off> {CCCCCC}- Arizona effects; both off = fast buildings");
+		SendMcChatInfo("{FF6EC7}/mc keep {FFFFFF}<on|off> {CCCCCC}- do not redraw finished shadows and reflections between ticks");
 		SendMcChatInfo("{FF6EC7}/mc rescue {FFFFFF}<on|off|auto> {CCCCCC}- extra player & car tick after a slow one (auto = off under Wine)");
 		SendMcChatInfo("{FF6EC7}/mc debug {FFFFFF}[rage] [sec] [note] {CCCCCC}- save a report in ModernCore.log, rage adds frame history");
 		SendSampChatInfo("{FF6EC7}=== ModernCore 1.4 beta Commands {CCCCCC}(tg @softik_inquisitor) {FF6EC7}===");
@@ -53,6 +54,7 @@ void SendMcCommandList()
 		SendMcChatInfo("{FF6EC7}/mc ao {FFFFFF}<0|1|2> {CCCCCC}- Ambient Occlusion HBAO+ (0=выкл, 1=средний, 2=высокий)");
 		SendMcChatInfo("{FF6EC7}/mc cam {FFFFFF}[0|1] {CCCCCC}- 0ms камера + GPU интерполяция | {FF6EC7}/mc fse {FFFFFF}[0|1] {CCCCCC}- Exclusive Fullscreen");
 		SendMcChatInfo("{FF6EC7}/mc shadows {FFFFFF}<on|off>{CCCCCC}, {FF6EC7}/mc hdr {FFFFFF}<on|off> {CCCCCC}- эффекты Arizona; оба off = быстрые здания");
+		SendMcChatInfo("{FF6EC7}/mc keep {FFFFFF}<on|off> {CCCCCC}- не рисовать готовые тени и отражения заново между тиками");
 		SendMcChatInfo("{FF6EC7}/mc rescue {FFFFFF}<on|off|auto> {CCCCCC}- лишний такт персонажа/авто после медленного (auto = выкл в Wine)");
 		SendMcChatInfo("{FF6EC7}/mc debug {FFFFFF}[rage] [сек] [описание] {CCCCCC}- сохранить отчёт в ModernCore.log, rage добавит кадры");
 		SendSampChatInfo("{FF6EC7}=== Команды ModernCore 1.4 beta {CCCCCC}(tg @softik_inquisitor) {FF6EC7}===");

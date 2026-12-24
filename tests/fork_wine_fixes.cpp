@@ -76,9 +76,10 @@ int main()
 	Check(ReadMayInterleaveReplay(1470, 956) && ReadMayInterleaveReplay(1024, 512), "a big read may show a frame meanwhile");
 
 	using namespace mc::gfx;
-	Check(SmallOffTargetFits(512, 512, 1470, 956) && SmallOffTargetFits(1024, 1024, 1470, 956), "512 and 1024 targets are kept on a small screen");
-	Check(SmallOffTargetFits(960, 540, 1920, 1080) && SmallOffTargetFits(1920, 1080, 3840, 2160), "half of the screen is still kept");
-	Check(!SmallOffTargetFits(1470, 956, 1470, 956) && !SmallOffTargetFits(2048, 2048, 1470, 956) && !SmallOffTargetFits(0, 64, 1470, 956),
+	Check(SmallOffTargetFits(512, 512, 1470, 956, true) && SmallOffTargetFits(1024, 1024, 1470, 956, true), "512 and 1024 targets are kept on a small screen");
+	Check(!SmallOffTargetFits(512, 512, 1470, 956, false) && SmallOffTargetFits(400, 400, 1470, 956, false), "post-processing keeps the old limit");
+	Check(SmallOffTargetFits(960, 540, 1920, 1080, false) && SmallOffTargetFits(1920, 1080, 3840, 2160, false), "half of the screen is still kept");
+	Check(!SmallOffTargetFits(1470, 956, 1470, 956, true) && !SmallOffTargetFits(2048, 2048, 1470, 956, true) && !SmallOffTargetFits(0, 64, 1470, 956, true),
 	      "full-screen, 2048 and empty targets are not");
 	ReplayRedrawLog redraw;
 	Check(redraw.ShouldLog(ReplayRedraw::TargetSize, 2048, 2048, 100) && !redraw.ShouldLog(ReplayRedraw::TargetSize, 2048, 2048, 9000),
@@ -107,10 +108,12 @@ int main()
 
 		ReplayTargetScan c; c.SetMain(&id[30]);
 		c.Copy(&id[30], &id[31]); pass(c, 0, 0); c.Read(&id[31]); pass(c, 1, 1); c.Read(&id[10]); pass(c, 2, 2); c.Read(&id[32]); mainPass(c);
+		Check(!c.OwnPicture(&id[0]) && !c.OwnPicture(&id[1]) && c.OwnPicture(&id[2]) && !c.OwnPicture(&id[5]), "pictures of their own");
 		Check(!kept(c, &id[0]) && !kept(c, &id[1]) && kept(c, &id[2]), "whatever is made from the main view is drawn again");
 
 		ReplayTargetScan d;
 		pass(d, 0, 0); pass(d, 1, 1); d.ClearOutside(&id[0]); d.ClearOutside(&id[1]); pass(d, 2, 2); d.Copy(&id[33], &id[12]); pass(d, 3, 3); mainPass(d);
+		Check(!d.OwnPicture(&id[2]) && d.OwnPicture(&id[3]), "a copied target is not a picture of its own");
 		Check(!kept(d, &id[0]) && kept(d, &id[1]) && !kept(d, &id[2]) && kept(d, &id[3]), "outside clears and copies into a target");
 
 		ReplayTargetScan e;

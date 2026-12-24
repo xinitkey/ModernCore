@@ -89,6 +89,15 @@ public:
 
 	uint32_t Count() const { return m_count; }
 
+	// False for a target filled by a copy or showing something taken from the main view.
+	bool OwnPicture(const void *rtv) const
+	{
+		const int i = Find(rtv);
+		if (i < 0 || m_overflow || m_targets[i].fromMain || IsTainted(m_targets[i].res)) return false;
+		for (uint32_t c = 0; c < m_copyCount; ++c) if (m_copyDst[c] == m_targets[i].res) return false;
+		return true;
+	}
+
 private:
 	struct Target {
 		const void *rtv = nullptr, *res = nullptr;

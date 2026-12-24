@@ -728,14 +728,15 @@ void D3D11Executor::UploadTex2DZeroStall(const CmdUploadTex2D &c, const uint8_t 
 
 void D3D11Executor::FinalizeSmallOffTargets(MainTargetInfo &info, ID3D11RenderTargetView *const *rtvs,
                                             const uint32_t *ws, const uint32_t *hs, uint32_t cnt,
-                                            uint32_t mainW, uint32_t mainH)
+                                            uint32_t mainW, uint32_t mainH, const ReplayTargetScan &scan)
 {
 	info.smallOffReuseOk = false;
 	info.smallOffCount   = 0u;
 	if (!rtvs || cnt == 0u || mainW < 128u || mainH < 128u) return;
 	for (uint32_t i = 0; i < cnt; ++i) {
 		info.redraw = ReplayRedraw::TargetSize; info.redrawW = ws[i]; info.redrawH = hs[i];
-		if (!rtvs[i] || !SmallOffTargetFits(ws[i], hs[i], mainW, mainH))
+		const bool ownPicture = scan.OwnPicture(rtvs[i]);
+		if (!rtvs[i] || !SmallOffTargetFits(ws[i], hs[i], mainW, mainH, ownPicture))
 			return;
 		info.redraw = ReplayRedraw::TargetFormat;
 		ID3D11Resource *res = nullptr;
@@ -747,7 +748,7 @@ void D3D11Executor::FinalizeSmallOffTargets(MainTargetInfo &info, ID3D11RenderTa
 		if (okQi) {
 			D3D11_TEXTURE2D_DESC td{}; t2d->GetDesc(&td);
 			texOk = (td.SampleDesc.Count == 1u && td.MipLevels == 1u && td.ArraySize == 1u &&
-			         SmallOffTargetFits(td.Width, td.Height, mainW, mainH));
+			         SmallOffTargetFits(td.Width, td.Height, mainW, mainH, ownPicture));
 			t2d->Release();
 		}
 		res->Release();

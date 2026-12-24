@@ -947,7 +947,7 @@ private:
 	DeadStretchEnt m_deadStretch[16]{}; uint32_t m_deadStretchCnt = 0u, m_lastSeenRbCnt = 0u;
 	void NoteReplayRedraw(const MainTargetInfo &info);
 	ReplayRedrawLog m_replayRedrawLog;
-	void FinalizeSmallOffTargets(MainTargetInfo &info, ID3D11RenderTargetView *const *rtvs, const uint32_t *ws, const uint32_t *hs, uint32_t cnt, uint32_t mainW, uint32_t mainH);
+	void FinalizeSmallOffTargets(MainTargetInfo &info, ID3D11RenderTargetView *const *rtvs, const uint32_t *ws, const uint32_t *hs, uint32_t cnt, uint32_t mainW, uint32_t mainH, const ReplayTargetScan &scan);
 	bool RecordSmallOffSnap(uint32_t cmdOff, ID3D11Resource *origRes);
 	void ReleaseSmallOffSnaps();
 	void AdvanceSmallOffRemap(uint32_t cmdOff, uint32_t &evCur, SmallOffMapEnt map[8], uint32_t &mapCnt);

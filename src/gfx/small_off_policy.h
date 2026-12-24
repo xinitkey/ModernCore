@@ -8,12 +8,13 @@ namespace mc::gfx {
 
 // An off-screen target that the game draws more than once per frame has to be copied at each use, otherwise every
 // in-between frame draws all off-screen passes again. Half of the main target alone refuses 512x512 on a 956-line
-// screen, so targets up to 1024x1024 (4 MB, less than half of a 4K screen) are always worth the copy.
-inline bool SmallOffTargetFits(uint32_t w, uint32_t h, uint32_t mainW, uint32_t mainH)
+// screen, so targets up to 1024x1024 (4 MB, less than half of a 4K screen) are worth the copy too. That holds only for
+// a picture of its own: one filled by a copy or from the main view is post-processing and has to follow the live frame.
+inline bool SmallOffTargetFits(uint32_t w, uint32_t h, uint32_t mainW, uint32_t mainH, bool ownPicture)
 {
-	constexpr uint32_t kAlwaysOk = 1024u;
+	constexpr uint32_t kOwnPictureOk = 1024u;
 	if (w == 0u || h == 0u) return false;
-	return (w <= kAlwaysOk && h <= kAlwaysOk) || (w <= mainW / 2u && h <= mainH / 2u);
+	return (w <= mainW / 2u && h <= mainH / 2u) || (ownPicture && w <= kOwnPictureOk && h <= kOwnPictureOk);
 }
 
 // Why in-between frames draw the off-screen passes again.
