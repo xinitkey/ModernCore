@@ -59,6 +59,8 @@ void LogError(const char *fmt, ...)
 	fprintf(stderr, "  [LogError] "); vfprintf(stderr, fmt, ap); fprintf(stderr, "\n");
 	va_end(ap);
 }
+void AppendModForAddr(char *, size_t, uintptr_t) {}
+uint32_t SentinelQueryFreeVaMB() { return 0u; }
 DiagCounters &Diag() { static DiagCounters d{}; return d; }
 
 bool ShouldLogAnomaly(std::atomic<uint32_t> &, uint32_t) { return false; }
