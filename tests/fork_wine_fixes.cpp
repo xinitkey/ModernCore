@@ -1,5 +1,6 @@
 // ModernCore by Softik Inquisitor (https://github.com/xKumorio/ModernCore), modified in the xinitkey/ModernCore fork.
 // SPDX-License-Identifier: CC-BY-NC-SA-4.0 (see LICENSE).
+#include "gfx/readback_policy.h"
 #include "sim/hotpatch_head.h"
 #include "sim/subtick_policy.h"
 
@@ -65,6 +66,10 @@ int main()
 	Check(HotpatchHead(win) == 0xFF8Bu, "Windows prologue");
 	Check(HotpatchHead(wine) == 0x9066u, "Wine prologue");
 	Check(!HotpatchHead(stub) && !HotpatchHead(mixed) && !HotpatchHead(hooked), "anything else is refused");
+
+	using mc::gfx::ReadMayInterleaveReplay;
+	Check(!ReadMayInterleaveReplay(512, 512) && !ReadMayInterleaveReplay(256, 128), "a number plate read does not wait for an extra frame");
+	Check(ReadMayInterleaveReplay(1470, 956) && ReadMayInterleaveReplay(1024, 512), "a big read may show a frame meanwhile");
 
 	if (g_failures) { std::printf("fork_wine_fixes: %d failure(s)\n", g_failures); return 1; }
 	std::printf("fork_wine_fixes: OK\n");

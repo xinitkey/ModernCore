@@ -8,6 +8,7 @@
 #include "../core/stall_progress.h"
 #include "../core/debug_diag.h"
 #include "../core/debug_cpu_profiler.h"
+#include "readback_policy.h"
 #include "../core/debug_session.h"
 #include "../core/issue_reporter.h"
 #include "../core/log.h"
@@ -636,7 +637,7 @@ bool D3D11Presenter::ExecuteReadbackNow(ID3D11Device *dev, ID3D11DeviceContext *
 	const bool inReadbackBurst = (m_lastReadbackDoneQpc > 0) &&
 	                             ((rbT0.QuadPart - m_lastReadbackDoneQpc) < (m_qpcFreq * 5LL) / 1000LL) &&
 	                             ((rbT0.QuadPart - m_lastPresentQpc) < (m_qpcFreq * 16LL) / 1000LL);
-	const bool canInterleave = allowInterleave && !inReadbackBurst && (m_lastGpuMs <= 12.0f) &&
+	const bool canInterleave = allowInterleave && ReadMayInterleaveReplay(w, h) && !inReadbackBurst && (m_lastGpuMs <= 12.0f) &&
 	                           (m_replaySlot >= 0) && m_cachedFocused && g_cfg.decoupledTick &&
 	                           g_cfg.cameraInterp && (GetMaxFps() == 0u || GetMaxFps() > g_cfg.simHz) &&
 	                           SentinelLevel() >= DegradeLevel::kL4UniversalUltra &&

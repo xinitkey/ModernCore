@@ -1,6 +1,6 @@
 > **Modified fork.** Based on [ModernCore by Softik Inquisitor](https://github.com/xKumorio/ModernCore), licensed under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). Not an official build: please do not send its bugs to the author.
 >
-> Aimed at Arizona RP on macOS through Wine. Changes: `PedTickRescue` / `/mc rescue` (the second game tick after a slow one is off under Wine), the Arizona file and module cache also works with Wine's kernelbase, and the plugin never uploads reports.
+> Aimed at Arizona RP on macOS through Wine. Changes: `PedTickRescue` / `/mc rescue` (the second game tick after a slow one is off under Wine), the Arizona file and module cache also works with Wine's kernelbase, reads of small pictures (number plates) no longer wait for an extra frame, and the plugin never uploads reports.
 
 <div align="center">
 

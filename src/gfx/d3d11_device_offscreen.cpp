@@ -195,8 +195,7 @@ bool ProxyD3D11Device9::TryReadbackFromOffscreenIso(D11Surface9 *surf, uint32_t 
 		m_offscreenCmd, m_mainColor ? m_mainColor->Rtv() : nullptr,
 		[](void *u, ID3D11Device *dev, ID3D11DeviceContext *dctx) {
 			auto *c = static_cast<OffRbCtx *>(u);
-			const bool allowInterleave = (static_cast<uint64_t>(c->w) * static_cast<uint64_t>(c->h)) > 262144ull;
-			c->ok = c->pres->ExecuteReadbackNow(dev, dctx, c->tex, c->subres, c->w, c->h, c->dst, c->dstPitch, c->times, allowInterleave);
+			c->ok = c->pres->ExecuteReadbackNow(dev, dctx, c->tex, c->subres, c->w, c->h, c->dst, c->dstPitch, c->times);
 		}, &rctx);
 	m_offscreenCmd.Reset(0x80000000u | (++m_offscreenSeq));
 	m_offscreenDirty = false;
