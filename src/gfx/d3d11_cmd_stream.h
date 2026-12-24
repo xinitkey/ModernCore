@@ -9,6 +9,7 @@
 #include "retained_gpu.h"
 #include "world_text_gpu.h"
 #include "world2d_reproj.h"
+#include "render_fault_policy.h"
 #include "replay_keep_policy.h"
 #include "small_off_policy.h"
 
@@ -88,6 +89,7 @@ public:
 
 	void Reset(uint32_t newSeq);
 	void ReleaseRetained();
+	void AbandonRetained(); // forgets the references without releasing them
 
 	template <typename T>
 	void Retain(T *obj)
@@ -571,6 +573,8 @@ struct alignas(16) FfpVsDrawCB {
 static_assert(sizeof(FfpVsDrawCB) <= 256u, "FfpVsDrawCB exceeds 256B CB");
 
 // Dedicated [RenderThread] D3D11 state-cached command stream executor.
+struct RenderFault;
+
 class D3D11Executor {
 public:
 	using HybridCheckFn = bool (*)(void *user, LUID renderLuid, bool isVirtualGpu,
@@ -593,6 +597,7 @@ public:
 	void ClearBoundTargets();
 	void ResetOnDeviceReset();
 	void MarkBindCacheDirty() { m_needBindReset = true; }
+	bool InFrame() const { return m_inFrame; }
 	void SetAnisoTier(uint8_t tier);
 	void UpdateAdaptiveAniso(float gpuMs);
 	void UpdateGammaLut(const D3DGAMMARAMP &ramp);
@@ -947,6 +952,20 @@ private:
 	DeadStretchEnt m_deadStretch[16]{}; uint32_t m_deadStretchCnt = 0u, m_lastSeenRbCnt = 0u;
 	void NoteReplayRedraw(const MainTargetInfo &info);
 	ReplayRedrawLog m_replayRedrawLog;
+
+	// [RenderThread] A command that fails is left out and the frame is drawn without it (d3d11_exec_fault.cpp).
+	bool ExecuteFrame(const FrameCmdBuffer &buf, bool isReplay, const D3DMATRIX *liveViewOverride,
+	                  ID3D11RenderTargetView *mainRtv, ID3D11RenderTargetView *overrideMainRtv, ID3D11Texture2D *overrideMainTex,
+	                  float subTickAlpha, bool preserveReplay, float projScale, float radarDYaw, bool prepareOnly, bool willPinReplay);
+	bool LeaveOutOnRetry(CmdOp op, uint32_t cmdOff, bool isReplay) const;
+	int  FilterFrameFault(const EXCEPTION_POINTERS *ep, RenderFault &fault, uint32_t attempt);
+	void PrepareRetry(const RenderFault &fault, const FrameCmdBuffer &buf, bool isReplay, bool preserveReplay,
+	                  ID3D11DeviceContext *immCtx, ID3D11DeviceContext1 *immCtx1);
+	SkippedCommands m_skippedCmds;
+	FaultBudget     m_faultBudget;
+	uint32_t        m_execCmdOff = kNoCommand, m_doneUpTo = 0u;
+	CmdOp           m_execOp{};
+	bool            m_inFrame = false;
 	void FinalizeSmallOffTargets(MainTargetInfo &info, ID3D11RenderTargetView *const *rtvs, const uint32_t *ws, const uint32_t *hs, uint32_t cnt, uint32_t mainW, uint32_t mainH, const ReplayTargetScan &scan);
 	bool RecordSmallOffSnap(uint32_t cmdOff, ID3D11Resource *origRes);
 	void ReleaseSmallOffSnaps();

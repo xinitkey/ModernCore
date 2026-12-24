@@ -34,10 +34,10 @@ void D3D11Executor::ExecuteIsolatedOffscreen(const FrameCmdBuffer &buf, ID3D11Re
 	m_needBindReset = true;
 }
 
-bool D3D11Executor::Execute(const FrameCmdBuffer &buf, bool isReplay,
-                            const D3DMATRIX *liveViewOverride, ID3D11RenderTargetView *mainRtv,
-                            ID3D11RenderTargetView *overrideMainRtv, ID3D11Texture2D *overrideMainTex,
-                            float subTickAlpha, bool preserveReplay, float projScale, float radarDYaw, bool prepareOnly, bool willPinReplay)
+bool D3D11Executor::ExecuteFrame(const FrameCmdBuffer &buf, bool isReplay,
+                                 const D3DMATRIX *liveViewOverride, ID3D11RenderTargetView *mainRtv,
+                                 ID3D11RenderTargetView *overrideMainRtv, ID3D11Texture2D *overrideMainTex,
+                                 float subTickAlpha, bool preserveReplay, float projScale, float radarDYaw, bool prepareOnly, bool willPinReplay)
 {
 	const bool dumping = DebugDumpBeginRenderExec(buf.FrameSeq(), isReplay);
 	const bool manual = g_manualTrace.load(std::memory_order_relaxed);
@@ -253,6 +253,7 @@ bool D3D11Executor::Execute(const FrameCmdBuffer &buf, bool isReplay,
 	ID3D11RenderTargetView *leaveCheckedRtv = nullptr;
 	bool leaveCurrent = false;
 
+	const bool retrying = m_skippedCmds.Active(&buf, buf.FrameSeq());
 	while (p + sizeof(CmdHeader) <= end) {
 		if ((++cmdLoopIter & 255u) == 0u)
 			g_stallProgress.RenderBeat(static_cast<uint32_t>(GetTickCount64()));
@@ -261,6 +262,7 @@ bool D3D11Executor::Execute(const FrameCmdBuffer &buf, bool isReplay,
 			break;
 		const void *pay = hdr + 1;
 		const uint32_t cmdOff = static_cast<uint32_t>(p - cmdStart);
+		m_execCmdOff = cmdOff; m_execOp = hdr->op;
 		if (isReplay && mtInfo.smallOffReuseOk && smallOffEvCur < m_smallOffEvCnt && m_smallOffEvs[smallOffEvCur].cmdOff <= cmdOff)
 			AdvanceSmallOffRemap(cmdOff, smallOffEvCur, smallOffMap, smallOffMapCnt);
 		if (!keepReplay && mtInfo.cfFold.valid) {
@@ -322,7 +324,7 @@ bool D3D11Executor::Execute(const FrameCmdBuffer &buf, bool isReplay,
 		const bool skipOffscreen = isReplay && mainRtv && (m_curRtv != activeMainRtv) && (!effReusesOff || leaveCurrent);
 		const bool skipDraw      = skipOffscreen || hudSkipping;
 
-		switch (hdr->op) {
+		if (!retrying || !LeaveOutOnRetry(hdr->op, cmdOff, isReplay)) switch (hdr->op) {
 		case CmdOp::UploadBuffer: {
 			const auto &c = *static_cast<const CmdUploadBuffer *>(pay);
 			HandleUploadBuffer(buf, c, isReplay, keepReplay, profExec, qUpBuf, cUpBuf);
@@ -983,6 +985,7 @@ bool D3D11Executor::Execute(const FrameCmdBuffer &buf, bool isReplay,
 		}
 		p += hdr->size;
 	}
+	m_execCmdOff = kNoCommand;
 	if (wantRecordCl) {
 		const bool clOk = FinishReplayClRecordCtx(buf, mtInfo, savedImmCtx, savedImmCtx1, effectiveMainRtv, directToBb,
 		                                          msaa2dActive, liveViewOverride, projScale, radarDYaw, passDrawCnt,

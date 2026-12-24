@@ -319,6 +319,13 @@ void FrameCmdBuffer::Reset(uint32_t newSeq)
 	} else { m_arenaSmallStreak = 0; }
 }
 
+void FrameCmdBuffer::AbandonRetained()
+{
+	for (auto &vs : m_pendingVs) vs = nullptr;
+	m_retained.clear();
+	m_pooled.clear();
+}
+
 void FrameCmdBuffer::ReleaseRetained()
 {
 	for (auto &vs : m_pendingVs) vs = nullptr;

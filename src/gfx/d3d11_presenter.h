@@ -170,6 +170,8 @@ private:
 	static DWORD WINAPI ThreadEntry(LPVOID param);
 	void ThreadLoop();
 	void OnRenderThreadCrash(DWORD exCode);
+	bool ResumeAfterFault(const RenderFault &fault);
+	void AbandonSlot(int slot);
 	void RenderHeartbeat();
 	bool CreateSwapChainAndBackbuffer(UINT w, UINT h, HRESULT *outHr = nullptr);
 	void ReleaseBackbuffer();
@@ -258,6 +260,9 @@ private:
 
 	SRWLOCK                 m_queueLock = SRWLOCK_INIT;
 	WorkItem                m_pendingWork[kNumSlots]{};
+	WorkItem                m_running{};            // [RenderThread] The frame being drawn, for ResumeAfterFault
+	bool                    m_runningSync = false;  // [RenderThread]
+	FaultBudget             m_threadFaults;         // [RenderThread]
 	int                     m_qHead = 0;
 	int                     m_qTail = 0;
 	int                     m_qCount = 0;

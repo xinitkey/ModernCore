@@ -1,6 +1,7 @@
 // ModernCore by Softik Inquisitor (https://github.com/xKumorio/ModernCore), modified in the xinitkey/ModernCore fork.
 // SPDX-License-Identifier: CC-BY-NC-SA-4.0 (see LICENSE).
 #include "gfx/readback_policy.h"
+#include "gfx/render_fault_policy.h"
 #include "gfx/replay_keep_policy.h"
 #include "gfx/small_off_policy.h"
 #include "sim/arizona_graphics_policy.h"
@@ -54,8 +55,34 @@ double WorldHz(int64_t logicUs, int64_t restUs, bool rescue)
 }
 } // namespace
 
+void TestRenderFaults()
+{
+	using namespace mc::gfx;
+	constexpr uint32_t av = 0xC0000005u;
+	Check(MaySkipFaultyCommand(av, FaultOwner::ModernCore, 64u, 0u), "a bad pointer in our code is skipped");
+	Check(MaySkipFaultyCommand(av, FaultOwner::MetalDriver, 64u, 3u), "a bad pointer inside DXMT is skipped");
+	Check(!MaySkipFaultyCommand(av, FaultOwner::Other, 64u, 0u), "a fault in the heap or another module is not");
+	Check(!MaySkipFaultyCommand(av, FaultOwner::ModernCore, kNoCommand, 0u), "nothing to skip outside of a command");
+	Check(!MaySkipFaultyCommand(av, FaultOwner::ModernCore, 64u, 4u), "a frame is not started over forever");
+	Check(!MaySkipFaultyCommand(0xC00000FDu, FaultOwner::ModernCore, 64u, 0u), "a full stack is not skipped");
+
+	FaultBudget budget;
+	uint32_t taken = 0u;
+	while (taken < 100u && budget.Take(1000ull)) ++taken;
+	Check(taken == FaultBudget::kMaxPerWindow, "the limit per minute");
+	Check(!budget.Take(1000ull + FaultBudget::kWindowMs - 1u) && budget.Take(1000ull + FaultBudget::kWindowMs), "a new minute");
+
+	SkippedCommands skipped;
+	int a = 0, b = 0;
+	Check(!skipped.Active(&a, 1u) && skipped.Add(&a, 1u, 64u) && skipped.Add(&a, 1u, 64u), "one command");
+	Check(skipped.Active(&a, 1u) && skipped.Has(64u) && !skipped.Has(68u), "only that command");
+	Check(!skipped.Active(&a, 2u) && !skipped.Active(&b, 1u), "only that frame");
+	Check(skipped.Add(&a, 2u, 8u) && !skipped.Has(64u), "a new frame starts clean");
+}
+
 int main()
 {
+	TestRenderFaults();
 	using namespace mc::sim;
 	Check(!PedTickRescueEnabled(-1, true) && PedTickRescueEnabled(-1, false), "auto: off under Wine, on in Windows");
 	Check(!PedTickRescueEnabled(0, false) && PedTickRescueEnabled(1, true), "an explicit choice wins");

@@ -750,43 +750,6 @@ bool D3D11Presenter::CheckHeartbeatStalled() const
 	return (GetTickCount64() - hb) > kStallLimitMs;
 }
 
-void D3D11Presenter::OnRenderThreadCrash(DWORD exCode)
-{
-	LogError("D3D11Presenter: RenderThread exception 0x%08lX -> marking device lost and unblocking SimThread",
-	         static_cast<unsigned long>(exCode));
-	m_stop.store(true, std::memory_order_release);
-	m_deviceRemoved.store(true, std::memory_order_release);
-	m_hasPendingWork.store(false, std::memory_order_release);
-	AcquireSRWLockExclusive(&m_queueLock);
-	for (int i = 0; i < kNumSlots; ++i) {
-		m_slotFree[i].store(true, std::memory_order_release);
-		if (m_slotEvents.free[i]) SetEvent(m_slotEvents.free[i]);
-		if (m_slotEvents.executed[i]) SetEvent(m_slotEvents.executed[i]);
-	}
-	while (m_qCount > 0) {
-		m_slotEvents.Complete(m_pendingWork[m_qHead].executed);
-		m_qHead = (m_qHead + 1) % kNumSlots;
-		--m_qCount;
-	}
-	m_syncFn = nullptr;
-	m_syncUser = nullptr;
-	ReleaseSRWLockExclusive(&m_queueLock);
-	if (m_evSyncDone)   SetEvent(m_evSyncDone);
-	if (m_evMainPaused) SetEvent(m_evMainPaused);
-	SentinelOnTdr();
-}
-
-DWORD WINAPI D3D11Presenter::ThreadEntry(LPVOID param)
-{
-	auto *self = static_cast<D3D11Presenter *>(param);
-	__try {
-		self->ThreadLoop();
-	} __except (EXCEPTION_EXECUTE_HANDLER) {
-		self->OnRenderThreadCrash(GetExceptionCode());
-	}
-	return 0;
-}
-
 void D3D11Presenter::SetCursorImage(ID3D11ShaderResourceView *srv, UINT w, UINT h, int hotX, int hotY)
 {
 	if (srv) srv->AddRef();
@@ -1346,9 +1309,11 @@ void D3D11Presenter::ThreadLoop()
 				if (!ExecuteDecoupledReplay(true, true)) break;
 				RenderHeartbeat();
 			}
+			m_running = wi;
 			DrainStaticTexUploads(0, !syncWaiting);
 			ExecutePresent(wi);
 			m_slotEvents.Complete(wi.executed);
+			m_running = {};
 			// During heavy streaming bursts (preserveReplay), interleave a live Replay frame
 			// whenever >=2 ms elapsed since last Present (unless SimThread is waiting on a sync readback).
 			if (wi.preserveReplay && !syncWaiting && m_replaySlot >= 0 && m_cachedFocused && g_cfg.decoupledTick &&
@@ -1364,7 +1329,9 @@ void D3D11Presenter::ThreadLoop()
 		if (sFn) {
 			DrainStaticTexUploads(0);
 			if (!sPreserveReplay) ReleaseReplaySlot();
+			m_runningSync = true;
 			sFn(sUser, m_dev, m_ctx);
+			m_runningSync = false;
 			if (m_readbackSubmit.queued) m_readbackSubmit = {};
 			SetEvent(m_evSyncDone);
 			continue;
