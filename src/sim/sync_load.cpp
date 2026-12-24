@@ -19,14 +19,14 @@ struct ModuleRange { uint32_t begin = 0u, size = 0u; };
 QueueLayout    g_layout;
 uint32_t       g_thread = 0u;
 SyncLoadCounts g_counts;
-ModuleRange    g_callers[2];
+ModuleRange    g_callers[3];
 uint16_t       g_ids[kMaxAskedFor];
 uint32_t       g_idCount = 0u;
 bool           g_trimmed = false;
 LONGLONG       g_startedAt = 0;
 double         g_msPerTick = 0.0;
 
-constexpr const wchar_t *kCallers[] = { L"samp.dll", L"vorbisFile.dll" }; // both ask for their models with flags
+constexpr const wchar_t *kCallers[] = { L"samp.dll", L"vorbisFile.dll", L"core.asi" }; // all ask for their models with flags
 
 LONGLONG Now()
 {

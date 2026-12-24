@@ -22,6 +22,10 @@ void RefreshBuildingDnExternalMod();
 // Replaces GTA:SA's O(N) CModelInfo::GetModelInfo linear scans (0x4C5A20, 0x4C59B0) with an O(1) FLA-safe hash index.
 bool InstallModelInfoHashOpt();
 
+// Names that were not found and how often the table was made anew, since the last call. [SimThread]
+struct ModelNameCounts { uint32_t misses = 0u, rebuilds = 0u; };
+ModelNameCounts TakeModelNameCounts();
+
 // Caches Windows DSOUND.dll's uncached HKLM\SOFTWARE\Microsoft\APL RegOpenKeyExA check (~0.70ms/tick saved in crowds).
 bool InstallDsoundAplCache();
 

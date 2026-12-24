@@ -1,5 +1,6 @@
 // Copyright (c) 2026 Softik Inquisitor (https://t.me/softik_inquisitor). SPDX-License-Identifier: CC-BY-NC-SA-4.0 (see LICENSE).
 #include "cpu_opt_gta.h"
+#include "model_name_index.h"
 
 #include "../core/config.h"
 #include "../core/debug_session.h"
@@ -414,28 +415,9 @@ constexpr uintptr_t kGetUppercaseKeyAddr         = 0x0053CF30u;
 using GetUppercaseKeyFn = uint32_t(__cdecl *)(const char *);
 
 struct ModelInfoHashIndex {
-	static constexpr uint32_t kHashSize = 65536u;
-	static constexpr uint32_t kHashMask = kHashSize - 1u;
-	static constexpr int32_t  kEmpty    = -1;
-
-	void *const *ptrs  = nullptr;
-	int32_t      limit = 20000;
-	bool         built = false;
-	std::vector<int32_t> head;       // [kHashSize] -> first model index in bucket
-	std::vector<int32_t> nextInBkt;  // [limit] -> next model index in bucket
-
-	static inline uint32_t ReadKey(const void *mi)
-	{
-		return *reinterpret_cast<const uint32_t *>(static_cast<const uint8_t *>(mi) + 4u);
-	}
-
-	static inline uint32_t HashKey(uint32_t k)
-	{
-		k ^= k >> 16u;
-		k *= 0x85EBCA6Bu;
-		k ^= k >> 13u;
-		return k & kHashMask;
-	}
+	void *const   *ptrs  = nullptr;
+	int32_t        limit = 20000;
+	ModelNameIndex names;
 
 	void SyncLiveTableMeta()
 	{
@@ -443,77 +425,41 @@ struct ModelInfoHashIndex {
 		if (pGet[0] == 0x8Bu && pGet[1] == 0x04u && pGet[2] == 0x85u) {
 			uintptr_t arrAddr = 0; memcpy(&arrAddr, pGet + 3, 4);
 			if (arrAddr >= 0x10000u && reinterpret_cast<void *const *>(arrAddr) != ptrs) {
-				ptrs = reinterpret_cast<void *const *>(arrAddr); built = false;
+				ptrs = reinterpret_cast<void *const *>(arrAddr);
 			}
 		} else {
 			const auto *pMov = reinterpret_cast<const uint8_t *>(0x004C5A40u);
 			if (pMov[0] == 0x8Bu && pMov[1] == 0x04u && pMov[2] == 0x8Du) {
 				uintptr_t arrAddr = 0; memcpy(&arrAddr, pMov + 3, 4);
 				if (arrAddr >= 0x10000u && reinterpret_cast<void *const *>(arrAddr) != ptrs) {
-					ptrs = reinterpret_cast<void *const *>(arrAddr); built = false;
+					ptrs = reinterpret_cast<void *const *>(arrAddr);
 				}
 			}
 		}
 		const auto *pCmp = reinterpret_cast<const uint8_t *>(0x004C59D1u);
 		if (pCmp[0] == 0x81u && pCmp[1] == 0xF9u) {
 			int32_t lim = 0; memcpy(&lim, pCmp + 2, 4);
-			if (lim >= 20000 && lim <= 524288 && lim != limit) { limit = lim; built = false; }
+			if (lim >= 20000 && lim <= 524288 && lim != limit) { limit = lim; }
 		}
-	}
-
-	void Rebuild()
-	{
-		SyncLiveTableMeta();
-		const int32_t cap = limit;
-		if (!ptrs || cap <= 0 || cap > 524288) return;
-		head.assign(kHashSize, kEmpty);
-		nextInBkt.assign(static_cast<size_t>(cap), kEmpty);
-		for (int32_t i = cap - 1; i >= 0; --i) {
-			const void *mi = ptrs[i];
-			if (reinterpret_cast<uintptr_t>(mi) < 0x10000u) continue;
-			const uint32_t b = HashKey(ReadKey(mi));
-			nextInBkt[static_cast<size_t>(i)] = head[b];
-			head[b] = i;
-		}
-		built = true;
 	}
 
 	void *LookupRange(uint32_t key, int32_t minIdx, int32_t maxIdx, int32_t *outIdx)
 	{
 		SyncLiveTableMeta();
-		if (!built) Rebuild();
-		if (!ptrs || limit <= 0) return nullptr;
-		if (minIdx < 0) minIdx = 0;
-		const int32_t hi = (std::min)(maxIdx, limit - 1);
-		if (minIdx > hi) return nullptr;
-		if (built && static_cast<int32_t>(nextInBkt.size()) >= limit) {
-			for (int32_t idx = head[HashKey(key)]; idx != kEmpty; idx = nextInBkt[static_cast<size_t>(idx)]) {
-				if (idx >= minIdx && idx <= hi) {
-					void *mi = ptrs[idx];
-					if (reinterpret_cast<uintptr_t>(mi) >= 0x10000u && ReadKey(mi) == key) { if (outIdx) *outIdx = idx; return mi; }
-				}
-				if (idx > hi) break;
-			}
-		}
-		// Exact coherent fallback on hash miss (zero blind window for dynamically added/replaced models).
-		SyncLiveTableMeta();
-		const int32_t liveHi = (std::min)(maxIdx, limit - 1);
-		for (int32_t i = minIdx; i <= liveHi; ++i) {
-			void *mi = ptrs[i];
-			if (reinterpret_cast<uintptr_t>(mi) >= 0x10000u && ReadKey(mi) == key) { Rebuild(); if (outIdx) *outIdx = i; return mi; }
-		}
-		return nullptr;
+		return names.Find(ptrs, limit, key, minIdx, maxIdx, GetTickCount(), outIdx);
 	}
 };
 
 ModelInfoHashIndex g_miIndex{};
 bool               g_miHashInstalled = false;
+const uint32_t    *g_keyTable        = nullptr;
 
 void *__cdecl HkGetModelInfoRange(const char *name, int32_t minIndex, int32_t maxIndex)
 {
 	if (!name || !g_miIndex.ptrs)
 		return nullptr;
-	const uint32_t key = reinterpret_cast<GetUppercaseKeyFn>(kGetUppercaseKeyAddr)(name);
+	uint32_t key = 0u;
+	if (!g_keyTable || !ModelNameKey(g_keyTable, name, key)) key = reinterpret_cast<GetUppercaseKeyFn>(kGetUppercaseKeyAddr)(name);
 	return g_miIndex.LookupRange(key, minIndex, maxIndex, nullptr);
 }
 
@@ -525,6 +471,13 @@ void *__cdecl HkGetModelInfoFromHashKey(uint32_t key, int32_t *outIndex)
 }
 
 } // namespace
+
+ModelNameCounts TakeModelNameCounts()
+{
+	const ModelNameCounts counts{ g_miIndex.names.misses, g_miIndex.names.rebuilds };
+	g_miIndex.names.misses = g_miIndex.names.rebuilds = 0u;
+	return counts;
+}
 
 bool InstallModelInfoHashOpt()
 {
@@ -565,6 +518,14 @@ bool InstallModelInfoHashOpt()
 
 	g_miIndex.ptrs  = reinterpret_cast<void *const *>(arrAddr);
 	g_miIndex.limit = modelLimit;
+
+	// 0x53CF50: mov ecx, [key table + eax*4]
+	const auto *pKey = reinterpret_cast<const uint8_t *>(kGetUppercaseKeyAddr + 0x20u);
+	if (IsReadableRange(pKey, 7u) && pKey[0] == 0x8Bu && pKey[1] == 0x0Cu && pKey[2] == 0x85u) {
+		uintptr_t table = 0;
+		memcpy(&table, pKey + 3, 4);
+		if (IsReadableRange(reinterpret_cast<const void *>(table), 1024u)) g_keyTable = reinterpret_cast<const uint32_t *>(table);
+	}
 
 	uint8_t jmp[5] = { 0xE9u, 0, 0, 0, 0 };
 	int32_t rel = Rel32(pRange, reinterpret_cast<const void *>(&HkGetModelInfoRange));

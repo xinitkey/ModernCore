@@ -1,5 +1,6 @@
 // Copyright (c) 2026 Softik Inquisitor (https://t.me/softik_inquisitor). SPDX-License-Identifier: CC-BY-NC-SA-4.0 (see LICENSE).
 #include "d3d11_cmd_stream.h"
+#include "tex_upload_policy.h"
 #include "../core/local_live_pose_iface.h"
 #include "../input/camera_1000hz.h"
 #include "mapped_upload.h"
@@ -671,12 +672,12 @@ void D3D11Executor::UploadTex2DZeroStall(const CmdUploadTex2D &c, const uint8_t 
 	};
 	// Zero-stall lazy 6-slot STAGING ring for BGRA8 textures >=64 KB (CEF layers, 256x256/512x128 & partial OnPaint rects):
 	// grows on demand (only 1-2 slots on vanilla SA-MP; up to 6 on Amazing CEF bursts) so Map(DO_NOT_WAIT) avoids blocking stalls.
-	if (!isBC && isBgra8 && !m_isVirtualGpu && m_dev && bytes >= 64ull * 1024ull && c.w <= 4096u && c.h <= 4096u) {
+	if (!isBC && isBgra8 && bytes >= 64ull * 1024ull && !UploadSourceFits(reinterpret_cast<uintptr_t>(src), c.rowPitch, c.w * 4u, c.h)) {
+		LogWarn("D3D11: invalid BGRA upload source (%ux%u pitch=%u)", c.w, c.h, c.rowPitch);
+		return;
+	}
+	if (m_dev && UploadThroughStaging(isBC, isBgra8, m_isVirtualGpu, m_isAppleMetal, bytes, c.w, c.h)) {
 		const uint32_t rowBytes = c.w * 4u;
-		if (c.rowPitch < rowBytes || bytes - c.rowPitch + rowBytes - 1u > UINTPTR_MAX - reinterpret_cast<uintptr_t>(src)) {
-			LogWarn("D3D11: invalid BGRA upload source (%ux%u pitch=%u)", c.w, c.h, c.rowPitch);
-			return;
-		}
 		if (c.w > m_texUpStgW || c.h > m_texUpStgH) {
 			const uint32_t nw = (c.w > m_texUpStgW) ? c.w : m_texUpStgW;
 			const uint32_t nh = (c.h > m_texUpStgH) ? c.h : m_texUpStgH;

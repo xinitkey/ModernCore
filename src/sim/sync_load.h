@@ -6,7 +6,7 @@
 
 namespace mc::sim {
 
-// When SA-MP or the client's own module has the game load the whole queue, only what they asked for is waited for.
+// When SA-MP or one of the client's own modules has the game load the whole queue, only what they asked for is waited for.
 // [SimThread]
 void InstallSyncLoad();
 

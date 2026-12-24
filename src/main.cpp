@@ -311,6 +311,8 @@ void PublishSimViewToCamera(const D3DMATRIX &simView, const D3DMATRIX &simProj, 
 			            static_cast<float>(skins.callbacks) / ticks, static_cast<float>(skins.shaders) / ticks);
 			if (const auto texts = mc::sim::TakeArizonaTextCopyCounts(); texts.gpu + texts.cpu > 0u)
 				mc::LogInfo("TEXT_COPY: gpu=%u cpu=%u", texts.gpu, texts.cpu);
+			if (const auto names = mc::sim::TakeModelNameCounts(); names.misses > 0u)
+				mc::LogInfo("MODEL_NAMES: not found=%u, table made anew=%u", names.misses, names.rebuilds);
 			if (const auto load = mc::sim::TakeSyncLoadCounts(); load.calls > 0u)
 				mc::LogInfo("SYNC_LOAD: calls=%u (%.1fms, flush=%.1f, max=%.1f) trimmed=%u waited for=%u left=%u again=%u other callers=%u",
 				            load.calls, load.ms, load.flushMs, load.maxMs, load.trimmed, load.asked, load.left, load.again, load.others);
