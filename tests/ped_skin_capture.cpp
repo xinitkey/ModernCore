@@ -98,7 +98,8 @@ int main()
 		// Arizona's fog wrapper around the begin callback, as arizona.asi has it at 0x1003C980.
 		const uint8_t fog[12] = { 0xE8u, 0xDBu, 0xFDu, 0xFFu, 0xFFu, 0xB8u, 0x90u, 0xB1u, 0x7Cu, 0x00u, 0xFFu, 0xE0u };
 		CHECK(SkinBeginWrapperCall(0x1003C980u, fog) == 0x1003C760u);
-		for (int i : { 0, 5, 6, 9, 10, 11 }) {
+		static constexpr int kFixedBytes[] = { 0, 5, 6, 9, 10, 11 };
+		for (const int i : kFixedBytes) {
 			uint8_t otherCode[12];
 			for (int k = 0; k < 12; ++k) otherCode[k] = static_cast<uint8_t>(fog[k] ^ (k == i ? 1u : 0u));
 			CHECK(SkinBeginWrapperCall(0x1003C980u, otherCode) == 0u);
