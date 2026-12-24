@@ -40,6 +40,7 @@ inline void ApplyConfigDefaults(Config &dst, const Config &def)
 	dst.maxFps              = def.maxFps;
 	dst.simHz               = def.simHz;
 	dst.pedTickHz           = def.pedTickHz;
+	dst.pedTickRescue       = def.pedTickRescue;
 	dst.serverFps           = def.serverFps;
 	dst.autoDumpFrame       = def.autoDumpFrame;
 	dst.startupDiagnostics  = def.startupDiagnostics;

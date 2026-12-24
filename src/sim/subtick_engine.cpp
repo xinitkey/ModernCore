@@ -15,6 +15,7 @@
 #include "../core/patch.h"
 #include "../core/sentinel.h"
 #include "../core/subtick_state.h"
+#include "../core/wine_env.h"
 #include "../core/rw_types.h"
 #include "../core/samp_detect.h"
 #include "../input/camera_1000hz.h"
@@ -1106,8 +1107,9 @@ void __cdecl HookedIdle(void *param)
 	const bool streamGrace = CheckTeleportOrAreaStreamGrace(now0);
 	const bool canSubDown  = wantDown && !streamGrace && CanRunSubtickNow(false);
 	const bool canSubPed   = !streamGrace && CanRunSubtickNow(true);
-	if (!canSubPed || simHz == 0u) g_cpuPedLatch.Reset();
-	const bool cpuBoundPed = (simHz > 0u) && canSubPed && g_cpuPedLatch.Update(
+	const bool rescue = PedTickRescueEnabled(g_cfg.pedTickRescue, mc::IsRunningUnderWine());
+	if (!canSubPed || simHz == 0u || !rescue) g_cpuPedLatch.Reset();
+	const bool cpuBoundPed = rescue && (simHz > 0u) && canSubPed && g_cpuPedLatch.Update(
 		now0, g_qpcFreq, g_lastFullIdleDurQpc, effBaseHz, effPedHz, measHz, WasWorldBudgetClampedRecently());
 	const SubtickModePlan mode = ResolveSubtickMode({
 		simHz, capFps, effPedHz, g_cfg.decoupledTick, g_cfg.cameraInterp,

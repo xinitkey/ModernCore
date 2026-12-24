@@ -39,6 +39,7 @@ struct Config {
 	char     chatCommandName[32]  = "mc";
 	uint32_t maxFps               = 0;     // 0 = uncapped
 	uint32_t simHz                = 100;   // 100 Hz default (0 = uncapped 1:1 true FPS, or 20-1000 Hz)
+	int32_t  pedTickRescue        = -1;    // Second CGame::Process after a slow tick: -1 = auto (off under Wine), 0 = off, 1 = on (/mc rescue)
 	uint32_t pedTickHz            = 100;   // Local player physics tickrate (running/jumping/+C/driving): 100 default, 0 = off, or 20-1000 Hz (/mc pedtick)
 	int32_t  serverFps            = 0;     // INI-only SA-MP DrunkLevel FPS reporter: 0 = SimHz (vanilla) [default], -1 = real RenderFPS (<=250), 1..10000 = custom FPS
 	uint32_t autoDumpFrame        = 0;     // optional INI developer key: auto-trigger 1-frame dump at frame N

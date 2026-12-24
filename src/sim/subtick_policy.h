@@ -173,6 +173,14 @@ inline bool AdvanceSubtickAfterFullIdle(bool modePedTick, uint32_t targetSimHz, 
 // (targetSimHz <= effBaseHz). Prevents every-second HUD/mode flapping and mid-stall aborts
 // from lagged 500 ms MeasuredSimHz windows by combining per-frame full-idle duration with a
 // minimum dwell hold after each slow observation.
+// The CPU-bound rescue runs CGame::Process a second time after a slow full tick. That smooths the local player
+// when the tick is slow because of rendering, but on a machine that is already short of CPU it makes every tick
+// slower still. setting: -1 = auto (off under Wine), 0 = off, 1 = on.
+inline bool PedTickRescueEnabled(int32_t setting, bool underWine)
+{
+	return setting > 0 || (setting < 0 && !underWine);
+}
+
 struct CpuBoundPedLatch {
 	bool    active       = false;
 	uint8_t slowStreak   = 0u;

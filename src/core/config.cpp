@@ -71,7 +71,7 @@ void WriteIniUtf8(bool onlyIfMissing)
 	if (onlyIfMissing && GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES)
 		return;
 
-	char buf[8192]{};
+	char buf[12288]{};
 	int n = 0;
 	const Config ini = PersistentConfig();
 	if (g_cfg.language != 0u) {
@@ -171,6 +171,9 @@ void WriteIniUtf8(bool onlyIfMissing)
 			"; Keeps your character & car responsive at PedTick Hz even when world SimHz is lower or CPU-bound\r\n"
 			"PedTick=%u\r\n"
 			"\r\n"
+			"; Extra player & car tick after a slow world tick: -1 = auto (off under Wine), 0 = off, 1 = on (/mc rescue)\r\n"
+			"PedTickRescue=%d\r\n"
+			"\r\n"
 			"; FPS reported to SA-MP server via DrunkLevel (INI-only): 0 = SimHz (vanilla) [default], -1 = real RenderFPS (up to 250), 1-10000 = custom FPS\r\n"
 			"ServerFps=%d\r\n"
 			"\r\n"
@@ -214,6 +217,7 @@ void WriteIniUtf8(bool onlyIfMissing)
 			GetMaxFps(),
 			g_cfg.simHz,
 			g_cfg.pedTickHz,
+			g_cfg.pedTickRescue,
 			g_cfg.serverFps,
 			g_cfg.logEnabled ? 1u : 0u,
 			g_cfg.startupDiagnostics ? 1u : 0u,
@@ -316,6 +320,9 @@ void WriteIniUtf8(bool onlyIfMissing)
 			"; Держит твоего персонажа и авто на PedTick Гц даже если мир просел или стоит низкий SimHz\r\n"
 			"PedTick=%u\r\n"
 			"\r\n"
+			"; Лишний такт персонажа и авто после медленного такта мира: -1 = авто (в Wine выключен), 0 = выкл, 1 = вкл (/mc rescue)\r\n"
+			"PedTickRescue=%d\r\n"
+			"\r\n"
 			"; FPS, отправляемый на сервер SA-MP через DrunkLevel (только в INI): 0 = по тику SimHz [по умолчанию], -1 = реальный RenderFPS (до 250), 1-10000 = свой FPS\r\n"
 			"ServerFps=%d\r\n"
 			"\r\n"
@@ -359,6 +366,7 @@ void WriteIniUtf8(bool onlyIfMissing)
 			GetMaxFps(),
 			g_cfg.simHz,
 			g_cfg.pedTickHz,
+			g_cfg.pedTickRescue,
 			g_cfg.serverFps,
 			g_cfg.logEnabled ? 1u : 0u,
 			g_cfg.startupDiagnostics ? 1u : 0u,
@@ -615,6 +623,13 @@ void LoadConfig()
 	g_cfg.maxFps = readRate(L"MaxFps", "MaxFps", 10, 10000, 0);
 	g_cfg.simHz = readRate(L"SimHz", "SimHz", 20, 1000, defaultSimHz);
 	const uint32_t legacyTick = readRate(L"CbugTicks", "CbugTicks", 20, 1000, 100);
+	{
+		// GetPrivateProfileInt turns negative numbers into 0, so read it as text like ServerFps.
+		char text[32]{};
+		readIniStr(L"PedTickRescue", "PedTickRescue", L"-1", "-1", text, sizeof(text));
+		const long rescue = strtol(text, nullptr, 10);
+		g_cfg.pedTickRescue = (rescue < 0) ? -1 : (rescue > 0 ? 1 : 0);
+	}
 	g_cfg.pedTickHz = readRate(L"PedTick", "PedTick", 20, 1000, 100, legacyTick ? legacyTick : 100u);
 	{
 		char sfBuf[32]{};

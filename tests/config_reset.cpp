@@ -48,6 +48,7 @@ void MakeNonDefault(Config &c)
 	c.maxFps = 144u;
 	c.simHz = 240u;
 	c.pedTickHz = 240u;
+	c.pedTickRescue = 1;
 	c.serverFps = 77;
 	c.autoDumpFrame = 4242u;
 	c.logEnabled = !c.logEnabled;
@@ -84,7 +85,7 @@ int main()
 	      custom.hudToggleVk == defaults.hudToggleVk && custom.logEnabled == before.logEnabled &&
 	      custom.startupDiagnostics == defaults.startupDiagnostics && custom.telemetry == before.telemetry &&
 	      custom.maxFps == defaults.maxFps && custom.simHz == defaults.simHz &&
-	      custom.pedTickHz == defaults.pedTickHz && custom.serverFps == defaults.serverFps &&
+	      custom.pedTickHz == defaults.pedTickHz && custom.pedTickRescue == defaults.pedTickRescue && custom.serverFps == defaults.serverFps &&
 	      custom.autoDumpFrame == defaults.autoDumpFrame && custom.language == defaults.language,
 	      "every scalar field is restored");
 

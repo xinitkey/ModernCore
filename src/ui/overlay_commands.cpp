@@ -1,6 +1,8 @@
 // Copyright (c) 2026 Softik Inquisitor (https://t.me/softik_inquisitor). SPDX-License-Identifier: CC-BY-NC-SA-4.0 (see LICENSE).
 #include "overlay_controller.h"
 #include "overlay_model.h"
+#include "../core/wine_env.h"
+#include "../sim/subtick_policy.h"
 #include "../core/config.h"
 #include "../core/debug_session.h"
 #include "../core/log.h"
@@ -36,7 +38,8 @@ void SendMcCommandList()
 		SendMcChatInfo("{FF6EC7}/mc pedtick {FFFFFF}<0|20-1000> {CCCCCC}- Local player & car physics tickrate (100 default, 0 = off; alias: /mc cbug)");
 		SendMcChatInfo("{FF6EC7}/mc ao {FFFFFF}<0|1|2> {CCCCCC}- Ambient Occlusion HBAO+ (0=off, 1=med, 2=high)");
 		SendMcChatInfo("{FF6EC7}/mc cam {FFFFFF}[0|1] {CCCCCC}- 0ms RawInput camera + GPU motion interp | {FF6EC7}/mc fse {FFFFFF}[0|1] {CCCCCC}- Exclusive Fullscreen");
-		SendMcChatInfo("{FF6EC7}/mc debug {FFFFFF}[rage] [sec] [note] {CCCCCC}- report + upload, rage saves frame history in ModernCore.log");
+		SendMcChatInfo("{FF6EC7}/mc rescue {FFFFFF}<on|off|auto> {CCCCCC}- extra player & car tick after a slow one (auto = off under Wine)");
+		SendMcChatInfo("{FF6EC7}/mc debug {FFFFFF}[rage] [sec] [note] {CCCCCC}- save a report in ModernCore.log, rage adds frame history");
 		SendSampChatInfo("{FF6EC7}=== ModernCore 1.4 beta Commands {CCCCCC}(tg @softik_inquisitor) {FF6EC7}===");
 	} else {
 		SendSampChatInfo("{FF6EC7}=== Команды ModernCore 1.4 beta {CCCCCC}(tg @softik_inquisitor) {FF6EC7}===");
@@ -47,7 +50,8 @@ void SendMcCommandList()
 		SendMcChatInfo("{FF6EC7}/mc pedtick {FFFFFF}<0|20-1000> {CCCCCC}- тики физики персонажа/авто/стрельбы (100 дефолт, 0 = выкл; алиас: /mc cbug)");
 		SendMcChatInfo("{FF6EC7}/mc ao {FFFFFF}<0|1|2> {CCCCCC}- Ambient Occlusion HBAO+ (0=выкл, 1=средний, 2=высокий)");
 		SendMcChatInfo("{FF6EC7}/mc cam {FFFFFF}[0|1] {CCCCCC}- 0ms камера + GPU интерполяция | {FF6EC7}/mc fse {FFFFFF}[0|1] {CCCCCC}- Exclusive Fullscreen");
-		SendMcChatInfo("{FF6EC7}/mc debug {FFFFFF}[rage] [сек] [описание] {CCCCCC}- отправить отчёт, rage пишет кадры в ModernCore.log");
+		SendMcChatInfo("{FF6EC7}/mc rescue {FFFFFF}<on|off|auto> {CCCCCC}- лишний такт персонажа/авто после медленного (auto = выкл в Wine)");
+		SendMcChatInfo("{FF6EC7}/mc debug {FFFFFF}[rage] [сек] [описание] {CCCCCC}- сохранить отчёт в ModernCore.log, rage добавит кадры");
 		SendSampChatInfo("{FF6EC7}=== Команды ModernCore 1.4 beta {CCCCCC}(tg @softik_inquisitor) {FF6EC7}===");
 	}
 }
@@ -188,6 +192,27 @@ void __cdecl hkCmdMc(const char *arg)
 		else _snprintf_s(msg, sizeof(msg), _TRUNCATE, g_cfg.simHz < 60u ? "{FF6EC7}<ModernCore> {FFFFFF}Sim tick: {FFCC66}%u Hz {CCCCCC}(<60 Hz slows enemy anims; 60-100 Hz for PvP)" : "{FF6EC7}<ModernCore> {FFFFFF}Sim tick: {A8FFB0}%u Hz", g_cfg.simHz);
 		SendMcChatInfo(msg);
 		LogInfo("Overlay: user set SimHz=%u via /mc tick", g_cfg.simHz);
+		return;
+	}
+	if (_strnicmp(arg, "rescue", 6) == 0 && (arg[6] == ' ' || arg[6] == '\t' || arg[6] == '\0')) {
+		const char *sub = arg + 6;
+		while (*sub == ' ' || *sub == '\t') ++sub;
+		if (_stricmp(sub, "on") == 0 || strcmp(sub, "1") == 0) g_cfg.pedTickRescue = 1;
+		else if (_stricmp(sub, "off") == 0 || strcmp(sub, "0") == 0) g_cfg.pedTickRescue = 0;
+		else if (_stricmp(sub, "auto") == 0) g_cfg.pedTickRescue = -1;
+		else if (*sub) {
+			SendMcChatInfo("{FF6EC7}<ModernCore> {FFFFFF}Usage: {CCCCCC}/mc rescue <on | off | auto>");
+			return;
+		}
+		const bool on = sim::PedTickRescueEnabled(g_cfg.pedTickRescue, IsRunningUnderWine());
+		if (*sub) {
+			SaveConfig();
+			LogInfo("Overlay: user set PedTickRescue=%d via /mc rescue (now %s)", g_cfg.pedTickRescue, on ? "on" : "off");
+		}
+		char msg[224]{};
+		_snprintf_s(msg, sizeof(msg), _TRUNCATE, "{FF6EC7}<ModernCore> {FFFFFF}Extra tick after a slow one: {A8FFB0}%s%s {CCCCCC}(/mc rescue <on | off | auto>)",
+		            on ? "ON" : "OFF", g_cfg.pedTickRescue < 0 ? " (auto)" : "");
+		SendMcChatInfo(msg);
 		return;
 	}
 	const bool isPedTickCmd = (_strnicmp(arg, "pedtick", 7) == 0 && (arg[7] == ' ' || arg[7] == '\t' || arg[7] == '\0'));
