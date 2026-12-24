@@ -28,4 +28,18 @@ inline RemoveModelSite ReadRemoveModelSite(const uint8_t *code)
 	return site;
 }
 
+// The client has the game drop every model that is not in use each time the player has moved 50 metres. In a car that is
+// every second or two, and most of it is read from the disk again right away. The game drops the oldest models by itself
+// when its memory for models runs out, so the cleaning is only worth it when a good part of that memory is taken.
+constexpr bool IsCleaningWorthIt(uint32_t usedBytes, uint32_t limitBytes) { return usedBytes >= limitBytes / 2u; }
+
+// Target of a five-byte jump at `va`, 0 when there is none.
+inline uint32_t ReadJump(const uint8_t *code, uint32_t va)
+{
+	if (code[0] != 0xE9u) return 0u;
+	uint32_t rel = 0u;
+	memcpy(&rel, code + 1, 4);
+	return va + 5u + rel;
+}
+
 } // namespace mc::sim

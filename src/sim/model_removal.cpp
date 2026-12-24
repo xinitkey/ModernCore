@@ -29,6 +29,12 @@ uint32_t           g_nameCount = 0u;
 uint32_t           g_tries     = 0u;
 uint32_t           g_nextTryMs = 0u;
 
+uint32_t           g_cleaning  = 0u; // where the game's function goes on
+uint32_t           g_coreBegin = 0u;
+uint32_t           g_coreSize  = 0u;
+
+uint32_t ReadVar(uintptr_t address) { return *reinterpret_cast<const uint32_t *>(address); }
+
 // Naming a caller is slow, so it is tried twice a second at most and stops after a minute's worth of tries.
 void NameRemover(uint32_t id, uint32_t now, const void *stack)
 {
@@ -73,12 +79,57 @@ __declspec(naked) void HkRemoveModelState()
 	}
 }
 
+bool __cdecl IsCleaningSkipped(uint32_t returnsTo)
+{
+	if (__readfsdword(0x24u) != g_thread) return false;
+	if (g_coreSize == 0u) {
+		const uintptr_t core = reinterpret_cast<uintptr_t>(GetModuleHandleW(L"core.asi"));
+		if (core == 0u) return false;
+		g_coreBegin = static_cast<uint32_t>(core);
+		g_coreSize  = ReadVar(core + ReadVar(core + 0x3Cu) + 0x50u); // SizeOfImage
+	}
+	if (returnsTo - g_coreBegin >= g_coreSize) return false;
+	if (IsCleaningWorthIt(ReadVar(gta::kStreamingMemoryUsed), ReadVar(gta::kStreamingMemoryLimit))) {
+		++g_counts.cleaned;
+		return false;
+	}
+	++g_counts.skipped;
+	return true;
+}
+
+// Stands in front of CStreaming::RemoveAllUnusedModels, which takes nothing and returns nothing.
+__declspec(naked) void HkRemoveAllUnusedModels()
+{
+	__asm {
+		push dword ptr [esp]
+		call IsCleaningSkipped
+		add  esp, 4
+		test al, al
+		jnz  skip
+		jmp  g_cleaning
+	skip:
+		ret
+	}
+}
+
+void InstallCleaningSkip()
+{
+	uint8_t now[5], jump[5] = { 0xE9u };
+	if (!SafeReadBytes(reinterpret_cast<const void *>(gta::kRemoveAllUnusedModels), now, sizeof(now))) return;
+	g_cleaning = ReadJump(now, static_cast<uint32_t>(gta::kRemoveAllUnusedModels));
+	const uint32_t rel = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(&HkRemoveAllUnusedModels) - (gta::kRemoveAllUnusedModels + 5u));
+	memcpy(jump + 1, &rel, 4);
+	if (g_cleaning == 0u || !PatchBytes(gta::kRemoveAllUnusedModels, now, jump, sizeof(jump)))
+		LogInfo("MODEL_REMOVAL: the client's cleaning is left as it is");
+}
+
 } // namespace
 
 void InstallModelRemovalWatch()
 {
 	if (g_thread != 0u) return;
 	g_thread = __readfsdword(0x24u);
+	InstallCleaningSkip();
 	uint8_t code[0x190];
 	if (!SafeReadBytes(reinterpret_cast<const void *>(gta::kRemoveModel), code, sizeof(code))) return;
 	const RemoveModelSite site = ReadRemoveModelSite(code);
@@ -97,7 +148,8 @@ void InstallModelRemovalWatch()
 
 ModelRemovalCounts TakeModelRemovalCounts()
 {
-	const ModelRemovalCounts counts = g_counts;
+	ModelRemovalCounts counts = g_counts;
+	counts.usedMb = ReadVar(gta::kStreamingMemoryUsed) >> 20u;
 	g_counts = {};
 	return counts;
 }

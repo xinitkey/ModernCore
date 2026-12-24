@@ -42,6 +42,11 @@ int main()
 		bad[at] ^= 0x40u;
 		Check(ReadRemoveModelSite(bad.data()).stateTable == 0u, "changed code is refused");
 	}
+	Check(!IsCleaningWorthIt(300u << 20, 1024u << 20), "plenty of memory left, the client's cleaning is skipped");
+	Check(IsCleaningWorthIt(512u << 20, 1024u << 20) && IsCleaningWorthIt(900u << 20, 1024u << 20), "half of it taken, it is done");
+	Check(IsCleaningWorthIt(0u, 0u), "without a limit nothing is skipped");
+	const uint8_t jump[] = { 0xE9, 0x6B, 0x76, 0x15, 0x01 }, code[] = { 0x56, 0x57, 0xBE, 0x32, 0x00 };
+	Check(ReadJump(jump, 0x40CF80u) == 0x15645F0u && ReadJump(code, 0x40CF80u) == 0u, "the way into the game's function");
 	std::printf("model_removal failures=%d\n", g_failures);
 	return g_failures ? 1 : 0;
 }

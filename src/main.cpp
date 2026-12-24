@@ -34,6 +34,7 @@
 #include "sim/code_copy.h"
 #include "sim/hook_stub.h"
 #include "sim/model_removal.h"
+#include "sim/sync_load.h"
 #include "sim/engine_sound.h"
 #include "sim/script_sound_bank.h"
 #include "sim/tick_average.h"
@@ -131,6 +132,7 @@ void PublishSimViewToCamera(const D3DMATRIX &simView, const D3DMATRIX &simProj, 
 	mc::sim::TickArizonaGraphics();
 	mc::sim::TickArizonaTextCopy();
 	mc::sim::InstallModelRemovalWatch();
+	mc::sim::InstallSyncLoad();
 	mc::sim::TickHookStubs();
 	if ((frameId & 0x3Fu) == 1u) {
 		mc::sim::InstallDsoundAplCache();
@@ -309,8 +311,12 @@ void PublishSimViewToCamera(const D3DMATRIX &simView, const D3DMATRIX &simProj, 
 			            static_cast<float>(skins.callbacks) / ticks, static_cast<float>(skins.shaders) / ticks);
 			if (const auto texts = mc::sim::TakeArizonaTextCopyCounts(); texts.gpu + texts.cpu > 0u)
 				mc::LogInfo("TEXT_COPY: gpu=%u cpu=%u", texts.gpu, texts.cpu);
-			if (const auto gone = mc::sim::TakeModelRemovalCounts(); gone.removed > 0u)
-				mc::LogInfo("MODEL_REMOVAL: removed=%u, twice in 10 s: models=%u txds=%u", gone.removed, gone.models, gone.txds);
+			if (const auto load = mc::sim::TakeSyncLoadCounts(); load.calls > 0u)
+				mc::LogInfo("SYNC_LOAD: calls=%u (%.1fms, flush=%.1f, max=%.1f) trimmed=%u waited for=%u left=%u again=%u other callers=%u",
+				            load.calls, load.ms, load.flushMs, load.maxMs, load.trimmed, load.asked, load.left, load.again, load.others);
+			if (const auto gone = mc::sim::TakeModelRemovalCounts(); gone.removed + gone.skipped > 0u)
+				mc::LogInfo("MODEL_REMOVAL: removed=%u, twice in 10 s: models=%u txds=%u, client cleaning: done=%u skipped=%u, used=%uMB",
+				            gone.removed, gone.models, gone.txds, gone.cleaned, gone.skipped, gone.usedMb);
 			s_tickAverage = {};
 		}
 		if (char copies[256]; mc::sim::DescribeCodeCopies(copies, sizeof(copies))) mc::LogInfo("CODE_COPY: %s", copies);
