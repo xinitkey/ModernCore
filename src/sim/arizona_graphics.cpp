@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: CC-BY-NC-SA-4.0 (see LICENSE).
 #include "arizona_graphics.h"
 #include "arizona_graphics_policy.h"
+#include "module_code.h"
 #include "../core/config.h"
 #include "../core/gta_addrs.h"
 #include "../core/log.h"
@@ -25,24 +26,6 @@ uint32_t         g_tries = 0u;
 ULONGLONG        g_nextMs = 0u;
 ForcedOffEffect  g_shadows, g_hdr;
 ArizonaGfxState  g_state;
-
-bool FindModuleCode(HMODULE mod, const uint8_t *&code, size_t &codeSize, uintptr_t &end)
-{
-	const auto *base = reinterpret_cast<const uint8_t *>(mod);
-	const auto *dos  = reinterpret_cast<const IMAGE_DOS_HEADER *>(base);
-	if (dos->e_magic != IMAGE_DOS_SIGNATURE) return false;
-	const auto *nt = reinterpret_cast<const IMAGE_NT_HEADERS32 *>(base + dos->e_lfanew);
-	if (nt->Signature != IMAGE_NT_SIGNATURE) return false;
-	end = reinterpret_cast<uintptr_t>(base) + nt->OptionalHeader.SizeOfImage;
-	const IMAGE_SECTION_HEADER *sec = IMAGE_FIRST_SECTION(nt);
-	for (WORD i = 0; i < nt->FileHeader.NumberOfSections; ++i, ++sec) {
-		if ((sec->Characteristics & IMAGE_SCN_MEM_EXECUTE) == 0u) continue;
-		code     = base + sec->VirtualAddress;
-		codeSize = sec->Misc.VirtualSize;
-		return IsReadableRange(code, codeSize);
-	}
-	return false;
-}
 
 void Resolve()
 {

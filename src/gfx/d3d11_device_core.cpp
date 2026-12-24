@@ -1226,11 +1226,16 @@ HRESULT STDMETHODCALLTYPE ProxyD3D11Device9::StretchRect(IDirect3DSurface9 *src,
 {
 	if (auto *plain = static_cast<D11Surface9 *>(src); plain && dst && !plain->D3DTex())
 		return StretchPlainSurface(plain, srcR, static_cast<D11Surface9 *>(dst), dstR, filter);
+	return RecordStretchRect(static_cast<D11Surface9 *>(src), srcR, static_cast<D11Surface9 *>(dst), dstR, filter, false);
+}
+
+// `once`: the copy runs in the simulated frame only, not again in the frames drawn between two of them.
+HRESULT ProxyD3D11Device9::RecordStretchRect(D11Surface9 *s, const RECT *srcR, D11Surface9 *d, const RECT *dstR,
+                                             D3DTEXTUREFILTERTYPE filter, bool once)
+{
 	FlushRetainedIfPending(); FlushRwDirtyStatesIfPending();
 	if (!DrainAsyncUploads()) return D3DERR_OUTOFVIDEOMEMORY;
 	ApiLockGuard lock(&m_apiLock);
-	auto *s = static_cast<D11Surface9 *>(src);
-	auto *d = static_cast<D11Surface9 *>(dst);
 	if (!s || !d || !s->D3DTex() || !d->D3DTex())
 		return D3DERR_INVALIDCALL;
 	FrameCmdBuffer *pCmd = nullptr;
@@ -1268,6 +1273,7 @@ HRESULT STDMETHODCALLTYPE ProxyD3D11Device9::StretchRect(IDirect3DSurface9 *src,
 	c.hasDstRect = dstR ? 1u : 0u;
 	if (dstR) c.dstRect = *dstR;
 	c.linearFilter = (filter >= D3DTEXF_LINEAR) ? 1u : 0u;
+	c.preserveForUpload = once ? 1u : 0u;
 	cmd.Emit(CmdOp::StretchRect, c);
 	if (!cmd.CanReplay()) return D3DERR_OUTOFVIDEOMEMORY;
 	if (d->HasReadShadow() && !srcR && !dstR && !needBlit && s != m_mainColor &&

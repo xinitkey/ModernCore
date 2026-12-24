@@ -36,6 +36,7 @@ constexpr uintptr_t kRsGlobalMaxFps            = 0x00C1704Cu;
 constexpr uintptr_t kSceneCameraExtentLoadRva  = 0x1BD61Au;
 constexpr uintptr_t kSceneColorRasterCallRva   = 0x1BD643u;
 constexpr uintptr_t kSceneDepthRasterCallRva   = 0x1BD651u;
+constexpr uintptr_t kRwRasterLock              = 0x007FB2D0u; // RwRasterLock(raster, level, flags)
 constexpr uintptr_t kRwRasterCreateRva         = 0x3FB230u;
 
 constexpr uintptr_t kTimerUpdate               = 0x00561B10u;

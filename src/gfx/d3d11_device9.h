@@ -433,6 +433,7 @@ public:
 	void                 UnregisterLivePs(D11PixelShader9 *s)       { AcquireSRWLockExclusive(&m_liveResLock); m_livePs.erase(s);        ReleaseSRWLockExclusive(&m_liveResLock); }
 	const RetainedRenderStates &SnapshotRetainedRenderStates();
 	D11Texture9         *ValidateProxyTexture(IDirect3DTexture9 *tex);
+	bool                 CopyTargetToTexture(D11Texture9 *src, D11Texture9 *dst);
 	D11Texture9         *ResolveExternalTexture(IDirect3DTexture9 *rawTex, IDirect3DDevice9 *rwDev, bool &outSwapped,
 	                                            bool allowFrameCache = false);
 	void                 RestoreProxyTex0IfDirty();
@@ -556,6 +557,8 @@ public:
 
 private:
 	HRESULT CopyRenderTargetData(D11Surface9 *s, D11Surface9 *d, uintptr_t cpuCaller);
+	HRESULT RecordStretchRect(D11Surface9 *s, const RECT *srcR, D11Surface9 *d, const RECT *dstR,
+	                          D3DTEXTUREFILTERTYPE filter, bool once);
 	friend class D11VertexBuffer9;
 	friend class D11IndexBuffer9;
 	RecentBufferUploads m_recentUploads;

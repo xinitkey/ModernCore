@@ -29,6 +29,7 @@
 #include "retained/world_text_bridge.h"
 #include "sim/arizona_api_cache.h"
 #include "sim/arizona_graphics.h"
+#include "sim/arizona_text_copy.h"
 #include "sim/arizona_sjlj_fast.h"
 #include "sim/code_copy.h"
 #include "sim/engine_sound.h"
@@ -126,6 +127,7 @@ void PublishSimViewToCamera(const D3DMATRIX &simView, const D3DMATRIX &simProj, 
 	if (g_activeDev) mc::retained::TryActivateWorldTextL5(g_activeDev);
 	mc::sim::TickArizonaSjljFast();
 	mc::sim::TickArizonaGraphics();
+	mc::sim::TickArizonaTextCopy();
 	if ((frameId & 0x3Fu) == 1u) {
 		mc::sim::InstallDsoundAplCache();
 		mc::sim::InstallVirtualProtectRwxCache();
@@ -301,6 +303,8 @@ void PublishSimViewToCamera(const D3DMATRIX &simView, const D3DMATRIX &simProj, 
 			const float ticks = static_cast<float>(s_tickAverage.ticks);
 			mc::LogInfo("SKIN_PATH: per tick fast=%.1f native=%.1f (callbacks=%.1f shaders=%.1f)", static_cast<float>(skins.fast) / ticks, static_cast<float>(skins.native) / ticks,
 			            static_cast<float>(skins.callbacks) / ticks, static_cast<float>(skins.shaders) / ticks);
+			if (const auto texts = mc::sim::TakeArizonaTextCopyCounts(); texts.gpu + texts.cpu > 0u)
+				mc::LogInfo("TEXT_COPY: gpu=%u cpu=%u", texts.gpu, texts.cpu);
 			s_tickAverage = {};
 		}
 		if (char copies[256]; mc::sim::DescribeCodeCopies(copies, sizeof(copies))) mc::LogInfo("CODE_COPY: %s", copies);

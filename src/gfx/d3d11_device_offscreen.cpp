@@ -175,6 +175,34 @@ bool ProxyD3D11Device9::CheckOffscreenStretchRect(D11Surface9 *src, D11Surface9 
 	return false;
 }
 
+// Fills a texture from the top left corner of a render target without waiting for the graphics card.
+// False: nothing was recorded, the caller has to move the pixels itself.
+bool ProxyD3D11Device9::CopyTargetToTexture(D11Texture9 *src, D11Texture9 *dst)
+{
+	if (!src || !dst || src == dst || !m_curCmd || GetCurrentThreadId() != m_simThreadId) return false;
+	if (src->OwnerDevice() != this || dst->OwnerDevice() != this || !src->D3DTex() || !dst->D3DTex()) return false;
+	if ((src->Usage() & D3DUSAGE_RENDERTARGET) == 0u || src->Width() < dst->Width() || src->Height() < dst->Height())
+		return false;
+	D3D11_TEXTURE2D_DESC sd{}, dd{};
+	src->D3DTex()->GetDesc(&sd); dst->D3DTex()->GetDesc(&dd);
+	if (sd.Format != dd.Format || src->Format() != dst->Format() || sd.SampleDesc.Count != 1u || dd.SampleDesc.Count != 1u)
+		return false;
+	// Draws already recorded in this frame need the old pixels.
+	if (dst->m_lastRetainFrame == m_curCmd->FrameSeq()) return false;
+	IDirect3DSurface9 *from = nullptr, *to = nullptr;
+	src->GetSurfaceLevel(0u, &from);
+	dst->GetSurfaceLevel(0u, &to);
+	auto *s = static_cast<D11Surface9 *>(from), *d = static_cast<D11Surface9 *>(to);
+	bool ok = false;
+	if (s && d && !s->NeedsCpuConv() && !d->NeedsCpuConv() && !d->HasInflightUploads()) {
+		const RECT area{ 0, 0, static_cast<LONG>(dst->Width()), static_cast<LONG>(dst->Height()) };
+		ok = SUCCEEDED(RecordStretchRect(s, &area, d, nullptr, D3DTEXF_NONE, true));
+	}
+	if (from) from->Release();
+	if (to) to->Release();
+	return ok;
+}
+
 bool ProxyD3D11Device9::TryReadbackFromOffscreenIso(D11Surface9 *surf, uint32_t w, uint32_t h,
                                                     uint32_t rbPitch, uint8_t *rbDst, bool &outOk, ReadbackTimes *times)
 {
