@@ -30,6 +30,7 @@
 #include "sim/arizona_api_cache.h"
 #include "sim/arizona_graphics.h"
 #include "sim/arizona_sjlj_fast.h"
+#include "sim/code_copy.h"
 #include "sim/tick_average.h"
 #include "sim/cpu_opt_gta.h"
 #include "sim/decoupled_loop.h"
@@ -295,6 +296,7 @@ void PublishSimViewToCamera(const D3DMATRIX &simView, const D3DMATRIX &simProj, 
 			            pools.peds, pools.vehicles, pools.objects, pools.buildings);
 			s_tickAverage = {};
 		}
+		if (char copies[256]; mc::sim::DescribeCodeCopies(copies, sizeof(copies))) mc::LogInfo("CODE_COPY: %s", copies);
 		if (const auto az = mc::sim::GetArizonaGraphicsState(); az.present) {
 			uint32_t reached = 0u, captured = 0u;
 			mc::retained::TakeBuildingCaptureCounts(reached, captured);
@@ -424,6 +426,7 @@ void OnMainDeviceReady(mc::gfx::ProxyD3D11Device9 *dev)
 	mc::sim::InstallVirtualProtectRwxCache();
 	mc::sim::InstallVehEnvMapCoeffCache();
 	mc::sim::InstallBeatInfoAndFxOpt();
+	mc::sim::InstallCodeCopies();
 	mc::sim::InstallPedNoColLightFix();
 	mc::sim::InstallMathSse2();
 	mc::sim::InstallRendererOpt(dev->IsRetainedReady() && !dev->IsVirtualGpu());

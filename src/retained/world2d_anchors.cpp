@@ -9,6 +9,7 @@
 #include "../core/patch.h"
 #include "../core/rw_types.h"
 #include "../gfx/d3d11_device9.h"
+#include "../sim/code_copy.h"
 
 #include <intrin.h>
 #include <math.h>
@@ -34,7 +35,7 @@ bool __cdecl hkCalcScreenCoors(const rw::RwV3d *in, rw::RwV3d *out, float *w, fl
 	if (g_collectorActive && IsSubTickInterpActive() && ret && in && out &&
 	    isfinite(in->x) && isfinite(in->y) && isfinite(in->z) &&
 	    isfinite(out->x) && isfinite(out->y) && isfinite(out->z) && out->z > 0.01f) {
-		const uintptr_t retAddr = reinterpret_cast<uintptr_t>(_ReturnAddress());
+		const uintptr_t retAddr = sim::OriginalCodeAddress(reinterpret_cast<uintptr_t>(_ReturnAddress()));
 		if (retAddr == gta::kMoonProjectionReturn && capture::g_dev)
 			capture::g_dev->MarkMoonProjection(out->x, out->y);
 		// Skip vanilla gta_sa.exe internal callers (clouds, coronas, radar, birds, markers):

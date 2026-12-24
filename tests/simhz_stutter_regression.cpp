@@ -204,6 +204,8 @@ static void *AllocateFrameStorage(size_t bytes)
 #undef realloc
 #undef malloc
 #include "../src/gfx/d3d11_cmd_stream.cpp"
+#include "../src/gfx/d3d11_exec_fault.cpp"
+#include "../src/gfx/render_fault.cpp"
 #include "../src/gfx/d3d11_exec_init.cpp"
 #include "../src/gfx/d3d11_exec_bind.cpp"
 #include "../src/gfx/d3d11_exec_retained.cpp"

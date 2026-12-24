@@ -4,6 +4,7 @@
 #include "scene_profile.h"
 #include "gta_addrs.h"
 #include "patch.h"
+#include "../sim/code_copy.h"
 
 #include <windows.h>
 #include <tlhelp32.h>
@@ -294,7 +295,7 @@ DWORD WINAPI CpuSamplerProc(LPVOID)
 				s.qpc = stamp.QuadPart;
 				s.phase = g_simCpuPhase.load(std::memory_order_relaxed);
 				if (s.phase >= kSimPhaseCount) s.phase = kSimPhaseGame;
-				s.frames[0] = static_cast<uintptr_t>(ctx.Eip);
+				s.frames[0] = sim::OriginalCodeAddress(static_cast<uintptr_t>(ctx.Eip));
 				s.depth     = 1u;
 				const uintptr_t esp = static_cast<uintptr_t>(ctx.Esp);
 				if (esp < stackLo || esp >= stackHi) {

@@ -151,6 +151,8 @@ void HbaoPass::UpdateReplayClCbs(ID3D11DeviceContext *, float, bool, uint32_t *)
 #include "../src/gfx/d3d11_shader_transpile.cpp"
 #include "../src/gfx/d3d11_cmd_buffer.cpp"
 #include "../src/gfx/d3d11_cmd_stream.cpp"
+#include "../src/gfx/d3d11_exec_fault.cpp"
+#include "../src/gfx/render_fault.cpp"
 #include "../src/gfx/d3d11_exec_init.cpp"
 #include "../src/gfx/d3d11_exec_bind.cpp"
 #include "../src/gfx/d3d11_exec_retained.cpp"

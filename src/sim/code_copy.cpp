@@ -1,0 +1,169 @@
+// ModernCore by Softik Inquisitor (https://github.com/xKumorio/ModernCore), modified in the xinitkey/ModernCore fork.
+// SPDX-License-Identifier: CC-BY-NC-SA-4.0 (see LICENSE).
+#include "code_copy.h"
+#include "code_copy_policy.h"
+
+#include "../core/log.h"
+#include "../core/patch.h"
+
+#include <stdio.h>
+#include <windows.h>
+
+namespace mc::sim {
+
+namespace {
+
+struct CodeCopy {
+	const char *name;
+	uint32_t    start, size, soft;
+	uint8_t     first[3];
+
+	uint32_t      head     = 0u;
+	uint8_t      *original = nullptr; // runs the function in its own place
+	uint8_t      *code     = nullptr; // runs the copy
+	uint32_t      ran = 0u, ranOriginal = 0u, noted = 0u;
+	bool          hasOther = false;
+	SettledChange change{};
+	uint8_t       taken[kMaxCodeSize]{}; // what was copied, with the head from before our jump
+	uint8_t       other[kMaxCodeSize]{}; // the code at the last mismatch
+
+	const uint8_t *Live() const { return reinterpret_cast<const uint8_t *>(static_cast<uintptr_t>(start)); }
+};
+
+// Both cloud functions share a page that something in Arizona's set of add-ons writes to in every frame.
+CodeCopy g_copies[] = {
+	{ "CPed::ProcessControl", 0x005E8CD0u, 0x861u, 0x624u, { 0x83u, 0xECu, 0x14u } },
+	{ "CClouds::Render", 0x00713950u, 0xCF1u, kNoSoftCall, { 0x83u, 0xECu, 0x68u } },
+	{ "CClouds::RenderSkyPolys", 0x00714650u, 0xE5Du, kNoSoftCall, { 0xA1u, 0x3Cu, 0xF0u } },
+};
+
+uint32_t Va(const void *p) { return static_cast<uint32_t>(reinterpret_cast<uintptr_t>(p)); }
+
+bool Build(CodeCopy &c, const uint8_t *from)
+{
+	const uint32_t range = g_codeCopyRangeCount.load(std::memory_order_relaxed);
+	if (range >= kMaxCodeCopyRanges) return false;
+	const uint32_t stubAt = (c.size + 15u) & ~15u;
+	const uint32_t room   = stubAt + kThunkRoom;
+	auto *mem = static_cast<uint8_t *>(VirtualAlloc(nullptr, room, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
+	if (!mem) return false;
+	memset(mem, 0xCC, room);
+	const CopyReport r = CopyCode(from, c.start, c.size, c.soft, mem, Va(mem), Va(mem + stubAt));
+	if (r.result != CopyResult::Ok) {
+		LogWarn("CODE_COPY: %s cannot be moved (reason %u at +0x%X)", c.name, static_cast<unsigned>(r.result), r.offset);
+		VirtualFree(mem, 0u, MEM_RELEASE);
+		return false;
+	}
+	if (c.soft != kNoSoftCall) EmitSoftCall(mem + stubAt, c.start + c.soft);
+	DWORD old = 0u;
+	if (!VirtualProtect(mem, room, PAGE_EXECUTE_READ, &old)) {
+		VirtualFree(mem, 0u, MEM_RELEASE);
+		return false;
+	}
+	FlushInstructionCache(GetCurrentProcess(), mem, room);
+	memcpy(c.taken, from, c.size);
+	g_codeCopyRanges[range] = { Va(mem), c.size, c.start };
+	g_codeCopyRangeCount.store(range + 1u, std::memory_order_release);
+	c.code = mem; // an earlier copy stays: a call may still be inside it
+	LogInfo("CODE_COPY: %s runs from a copy (%u instructions, %u calls moved)", c.name, r.instructions, r.moved);
+	return true;
+}
+
+void NoteDifference(CodeCopy &c)
+{
+	if (c.noted >= 4u) return;
+	const uint8_t *live = c.Live();
+	for (uint32_t i = c.head; i < c.size; ++i) {
+		if (live[i] == c.taken[i] || (c.soft != kNoSoftCall && i >= c.soft && i < c.soft + kCallSize && IsSoftCallKnown(live + c.soft))) continue;
+		char           now[3u * 8u + 1u]{}, was[3u * 8u + 1u]{};
+		const uint32_t count = c.size - i < 8u ? c.size - i : 8u;
+		for (uint32_t k = 0u; k < count; ++k) {
+			snprintf(now + 3u * k, 4u, "%02X ", live[i + k]);
+			snprintf(was + 3u * k, 4u, "%02X ", c.taken[i + k]);
+		}
+		LogInfo("CODE_COPY: %s was changed at 0x%08X: %sinstead of %s", c.name, c.start + i, now, was);
+		++c.noted;
+		return;
+	}
+}
+
+void *UseOriginal(CodeCopy &c)
+{
+	const uint8_t *live = c.Live();
+	const bool     same = c.hasOther && IsSameCode(live, c.other, c.size, c.head, c.soft);
+	if (!same) {
+		NoteDifference(c);
+		memcpy(c.other, live, c.size);
+		memcpy(c.other, c.taken, c.head);
+		c.hasOther = true;
+	}
+	if (c.change.Differs(same) && (c.soft == kNoSoftCall || IsSoftCallKnown(live + c.soft)) && Build(c, c.other)) {
+		++c.ran;
+		return c.code;
+	}
+	++c.ranOriginal;
+	return c.original;
+}
+
+void *__cdecl PickCode(CodeCopy *c)
+{
+	if (!IsSameCode(c->Live(), c->taken, c->size, c->head, c->soft)) return UseOriginal(*c);
+	c->change.Matched();
+	++c->ran;
+	return c->code;
+}
+
+bool InstallOne(CodeCopy &c, uint8_t *entry, uint8_t *original)
+{
+	const uint8_t *live = c.Live();
+	if (!IsReadableRange(live, c.size) || memcmp(live, c.first, sizeof(c.first)) != 0) {
+		LogInfo("CODE_COPY: %s starts differently here, left alone", c.name);
+		return false;
+	}
+	c.head = RoomForJump(live, 32u);
+	if (!c.head || c.head > 12u || !Build(c, live)) return false;
+	EmitEntry(entry, Va(entry), Va(&c), static_cast<uint32_t>(reinterpret_cast<uintptr_t>(&PickCode)));
+	MoveHead(live, c.start, c.head, original, Va(original));
+	c.original = original;
+	FlushInstructionCache(GetCurrentProcess(), entry, 2u * kThunkRoom);
+	uint8_t jump[12];
+	memset(jump, 0x90, sizeof(jump));
+	jump[0] = 0xE9u;
+	WriteRel32(jump + 1u, c.start + kCallSize, Va(entry));
+	return PatchBytes(c.start, c.taken, jump, c.head);
+}
+
+} // namespace
+
+bool InstallCodeCopies()
+{
+	static bool s_done = false;
+	if (s_done || !IsGta10US()) return s_done;
+	constexpr uint32_t kCount = sizeof(g_copies) / sizeof(g_copies[0]);
+	auto *mem = static_cast<uint8_t *>(VirtualAlloc(nullptr, kCount * 2u * kThunkRoom, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE));
+	if (!mem) return false;
+	uint32_t installed = 0u;
+	for (uint32_t i = 0u; i < kCount; ++i)
+		if (InstallOne(g_copies[i], mem + 2u * i * kThunkRoom, mem + (2u * i + 1u) * kThunkRoom)) ++installed;
+	DWORD old = 0u;
+	VirtualProtect(mem, kCount * 2u * kThunkRoom, PAGE_EXECUTE_READ, &old);
+	s_done = installed != 0u;
+	return s_done;
+}
+
+bool DescribeCodeCopies(char *out, uint32_t size)
+{
+	uint32_t at = 0u;
+	if (!out || !size) return false;
+	out[0] = 0;
+	for (CodeCopy &c : g_copies) {
+		if (!c.ran && !c.ranOriginal) continue;
+		const int n = snprintf(out + at, size - at, "%s%s copy=%u original=%u", at ? ", " : "", c.name, c.ran, c.ranOriginal);
+		if (n < 0 || static_cast<uint32_t>(n) >= size - at) break;
+		at += static_cast<uint32_t>(n);
+		c.ran = c.ranOriginal = 0u;
+	}
+	return at != 0u;
+}
+
+} // namespace mc::sim

@@ -1,0 +1,164 @@
+// ModernCore by Softik Inquisitor (https://github.com/xKumorio/ModernCore), modified in the xinitkey/ModernCore fork.
+// SPDX-License-Identifier: CC-BY-NC-SA-4.0 (see LICENSE).
+// A function that another module keeps patching runs from a copy: same results as the original in every state of the patch,
+// and the original itself as soon as its bytes are not the copied ones.
+#include "sim/code_copy.h"
+#include "sim/code_copy_policy.h"
+
+#include <windows.h>
+#include <cstdio>
+#include <cstring>
+
+using namespace mc::sim;
+
+static int g_failed = 0;
+static void Check(bool ok, const char *what)
+{
+	if (ok) return;
+	++g_failed;
+	std::printf("FAILED: %s\n", what);
+}
+
+static uint32_t Va(const void *p) { return static_cast<uint32_t>(reinterpret_cast<uintptr_t>(p)); }
+
+static void TestLengths()
+{
+	struct Case { uint8_t bytes[12]; uint32_t length; };
+	static const Case kCases[] = {
+		{ { 0x55 }, 1 }, { { 0x8B, 0x44, 0x24, 0x08 }, 4 }, { { 0x8B, 0x04, 0x8D, 1, 2, 3, 4 }, 7 }, { { 0xD9, 0x05, 1, 2, 3, 4 }, 6 },
+		{ { 0xC7, 0x44, 0x24, 0x10, 1, 2, 3, 4 }, 8 }, { { 0x66, 0xC7, 0x00, 1, 2 }, 5 }, { { 0xF6, 0x46, 0x1C, 0x80 }, 4 },
+		{ { 0xF7, 0xD8 }, 2 }, { { 0xF7, 0x00, 1, 2, 3, 4 }, 6 }, { { 0x0F, 0x84, 1, 2, 3, 4 }, 6 }, { { 0x0F, 0xB6, 0x4E, 0x04 }, 4 },
+		{ { 0x64, 0xA1, 0, 0, 0, 0 }, 6 }, { { 0xE8, 1, 2, 3, 4 }, 5 }, { { 0xC2, 0x04, 0x00 }, 3 }, { { 0xDF, 0xE0 }, 2 },
+		{ { 0xF3, 0xA5 }, 2 }, { { 0x81, 0xEC, 1, 2, 3, 4 }, 6 }, { { 0x69, 0xC0, 1, 2, 3, 4 }, 6 },
+		{ { 0x0F, 0x38, 0x00 }, 0 }, { { 0x67, 0x8B, 0x00 }, 0 }, { { 0xF4 }, 0 },
+	};
+	for (const Case &c : kCases) {
+		if (DecodeInstruction(c.bytes, 12u).length == c.length) continue;
+		std::printf("%02X %02X: got %u, want %u\n", c.bytes[0], c.bytes[1], DecodeInstruction(c.bytes, 12u).length, c.length);
+		Check(false, "instruction length");
+	}
+	static const uint8_t kCut[] = { 0xE8, 1, 2 };
+	Check(DecodeInstruction(kCut, 3u).length == 0u, "an instruction cut off by the end is refused");
+}
+
+static void TestRefusals()
+{
+	uint8_t out[64];
+	const auto copy = [&](const uint8_t *code, uint32_t size) { return CopyCode(code, 0x1000u, size, kNoSoftCall, out, 0x9000u, 0u).result; };
+	static const uint8_t kShortOut[] = { 0x74, 0x40, 0xC3 }, kNoEnd[] = { 0x90, 0x90 }, kOverlap[] = { 0x74, 0x01, 0xB8, 0xC3, 0x90, 0x90, 0x90, 0xC3 };
+	static const uint8_t kFar[] = { 0xE9, 0xFB, 0x0F, 0x00, 0x00 };
+	Check(copy(kShortOut, 3u) == CopyResult::ShortJumpOut, "a short jump out of the function is refused");
+	Check(copy(kNoEnd, 2u) == CopyResult::RunsPastTheEnd, "a function that runs past its end is refused");
+	Check(copy(kOverlap, 8u) == CopyResult::OverlappingInstructions, "two readings of the same bytes are refused");
+	Check(copy(kFar, 5u) == CopyResult::Ok && 0x9005u + static_cast<uint32_t>(ReadRel32(out + 1)) == 0x2000u, "a jump out still reaches its target");
+	Check(CopyCode(kFar, 0u, 0u, kNoSoftCall, out, 0u, 0u).result == CopyResult::BadSize &&
+	      CopyCode(kFar, 0u, kMaxCodeSize + 1u, kNoSoftCall, out, 0u, 0u).result == CopyResult::BadSize, "bad sizes are refused");
+}
+
+static void TestSettling()
+{
+	SettledChange c;
+	int           rebuilds = 0;
+	for (uint32_t i = 0u; i < 5000u; ++i) { if (c.Differs(false)) ++rebuilds; }
+	Check(rebuilds == 0, "code that changes all the time is not copied again");
+	for (uint32_t i = 0u; i < 5000u; ++i) { if (c.Differs(true)) ++rebuilds; if (i % 100u == 0u) c.Matched(); }
+	Check(rebuilds == 0, "a patch that comes and goes is not copied");
+	for (uint32_t i = 0u; i < 5000u; ++i) { if (c.Differs(true)) ++rebuilds; }
+	Check(rebuilds == static_cast<int>(SettledChange::kMaxRebuilds), "a patch that stays is copied, a limited number of times");
+}
+
+// The function under test, thiscall with a pointer to an int.
+constexpr uint32_t kOuterAt = 6u, kSoftAt = 12u, kPlainAt = 19u;
+static const uint8_t kBody[] = {
+	0x53, 0x8B, 0xD9, 0x90, 0x90,       // push ebx; mov ebx, ecx; nop; nop
+	0xE8, 0, 0, 0, 0,                   // call Outer: += 2
+	0x8B, 0xCB,                         // mov ecx, ebx
+	0xE8, 0, 0, 0, 0,                   // call Soft: += 100
+	0x83, 0x3B, 0x05,                   // cmp dword ptr [ebx], 5
+	0x7D, 0x02,                         // jge +2
+	0xFF, 0x03,                         // inc dword ptr [ebx]
+	0xEB, 0x03,                         // jmp +3
+	0xE8, 0x12, 0x34,                   // left over from an instruction that a jump was written over
+	0x8B, 0x03, 0x5B, 0xC3,             // mov eax, [ebx]; pop ebx; ret
+};
+constexpr uint32_t kSize = sizeof(kBody);
+
+struct Picked { uint8_t *live, *copy, *original; const uint8_t *taken; int copies, originals; };
+static void *__cdecl Pick(Picked *p)
+{
+	const bool same = IsSameCode(p->live, p->taken, kSize, 5u, kSoftAt);
+	++(same ? p->copies : p->originals);
+	return same ? p->copy : p->original;
+}
+
+static void TestRunning()
+{
+	using Fn = int(__fastcall *)(int *);
+	auto *mem = static_cast<uint8_t *>(VirtualAlloc(nullptr, 0x4000u, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE));
+	if (!mem) { Check(false, "memory"); return; }
+	uint8_t *const live = mem, *const outer = mem + 0x1000, *const softFn = mem + 0x1010, *const other = mem + 0x1020;
+	uint8_t *const copy = mem + 0x2000, *const stub = mem + 0x2100, *const entry = mem + 0x3000, *const original = mem + 0x3040;
+	static const uint8_t kOuter[] = { 0x83, 0x01, 0x02, 0xC3 }, kSoft[] = { 0x83, 0x01, 0x64, 0xC3 }, kOther[] = { 0x83, 0x01, 0x0A, 0xC3 };
+	memcpy(live, kBody, kSize);
+	memcpy(outer, kOuter, 4u);
+	memcpy(softFn, kSoft, 4u);
+	memcpy(other, kOther, 4u);
+	WriteRel32(live + kOuterAt, Va(live + kOuterAt + 4u), Va(outer));
+	WriteRel32(live + kSoftAt + 1u, Va(live + kSoftAt + 5u), Va(softFn));
+	uint8_t taken[kSize];
+	memcpy(taken, live, kSize);
+	const auto run = [](void *code, int start) { int v = start; return reinterpret_cast<Fn>(code)(&v); };
+	Check(run(live, 0) == 102, "the function itself");
+
+	const CopyReport r = CopyCode(live, Va(live), kSize, kSoftAt, copy, Va(copy), Va(stub));
+	EmitSoftCall(stub, Va(live + kSoftAt));
+	Check(r.result == CopyResult::Ok && r.moved == 1u && r.offset == kSize, "the function can be copied");
+	Check(RoomForJump(live, kSize) == 5u, "room for the jump");
+	Check(run(copy, 0) == 102 && run(copy, -7) == 95, "the copy does what the function does");
+	uint8_t call[5];
+	memcpy(call, live + kSoftAt, 5u);
+	memset(live + kSoftAt, 0x90, 5u);
+	Check(run(live, 0) == 3 && run(copy, 0) == 3, "the copy skips the call while it is blanked out");
+	Check(IsSameCode(live, taken, kSize, 5u, kSoftAt), "a blanked out call is still the copied code");
+	memcpy(live + kSoftAt, call, 5u);
+	WriteRel32(live + kSoftAt + 1u, Va(live + kSoftAt + 5u), Va(other));
+	Check(run(live, 0) == 12 && run(copy, 0) == 12, "the copy follows the call when it is pointed elsewhere");
+	memcpy(live + kSoftAt, call, 5u);
+
+	Picked picked = { live, copy, original, taken, 0, 0 };
+	EmitEntry(entry, Va(entry), Va(&picked), static_cast<uint32_t>(reinterpret_cast<uintptr_t>(&Pick)));
+	MoveHead(live, Va(live), 5u, original, Va(original));
+	live[0] = 0xE9u;
+	WriteRel32(live + 1u, Va(live + 5u), Va(entry));
+	Check(run(live, 0) == 102 && picked.copies == 1 && picked.originals == 0, "calls reach the copy");
+	Check(run(original, 0) == 102, "the original still runs behind the jump");
+	live[kPlainAt] = 0x65; // compares with 101 now
+	Check(run(live, 0) == 102 && picked.originals == 1, "changed code runs in its own place");
+	Check(run(live, -5) == 98 && picked.originals == 2, "with the change in effect");
+	live[kPlainAt] = kBody[kPlainAt];
+	Check(run(live, 0) == 102 && picked.copies == 2, "and the copy again once it is back");
+	live[kSoftAt] = 0xE9u;
+	Check(!IsSameCode(live, taken, kSize, 5u, kSoftAt), "a jump in place of the soft call is left to the original");
+	VirtualFree(mem, 0u, MEM_RELEASE);
+}
+
+static void TestAddresses()
+{
+	g_codeCopyRanges[0] = { 0x20000000u, 0x861u, 0x005E8CD0u };
+	g_codeCopyRangeCount.store(1u);
+	Check(OriginalCodeAddress(0x20000000u) == 0x005E8CD0u && OriginalCodeAddress(0x20000860u) == 0x005E9530u, "an address in a copy");
+	Check(OriginalCodeAddress(0x20000861u) == 0x20000861u && OriginalCodeAddress(0x00713AC0u) == 0x00713AC0u, "any other address");
+	g_codeCopyRangeCount.store(0u);
+}
+
+int main()
+{
+	TestLengths();
+	TestRefusals();
+	TestSettling();
+	TestRunning();
+	TestAddresses();
+	if (g_failed) std::printf("code copy: %d failed\n", g_failed);
+	else std::printf("code copy: OK\n");
+	return g_failed ? 1 : 0;
+}
