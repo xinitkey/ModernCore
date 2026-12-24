@@ -190,16 +190,16 @@ static void TestInsert(Return kind)
 	inserts.dstVa = Va(room);
 	const CopyReport r = CopyCode(live, Va(live), kFuncSize, kNoSoftCall, copy, Va(copy), 0u, &inserts);
 	Check(r.result == CopyResult::Ok, "a function with an insert is copied");
-	int small = 1, big = 7;
+	int low = 1, high = 7;
 	if (kind == Return::Variable) {
 		Check(inserts.count == 0u && r.leaves == Va(live + kJumpAt), "an insert that may return anywhere stays where it is");
-		Check(reinterpret_cast<Fn>(copy)(&small) == 11 && reinterpret_cast<Fn>(copy)(&big) == 7, "and still works");
+		Check(reinterpret_cast<Fn>(copy)(&low) == 11 && reinterpret_cast<Fn>(copy)(&high) == 7, "and still works");
 	} else {
 		Check(inserts.count == 1u && r.leaves == 0u, "the insert comes along");
 		Check(inserts.inserts[0].from == Va(insert) && inserts.inserts[0].size >= 16u && inserts.inserts[0].size <= n, "its place and size are known");
 		live[kSmall + 2u] = 100u; // whoever still ran the original after the insert would add this
 		FlushInstructionCache(GetCurrentProcess(), mem, 0x4000u);
-		Check(reinterpret_cast<Fn>(copy)(&small) == 11 && reinterpret_cast<Fn>(copy)(&big) == 7, "it returns into the copy");
+		Check(reinterpret_cast<Fn>(copy)(&low) == 11 && reinterpret_cast<Fn>(copy)(&high) == 7, "it returns into the copy");
 		int again = 1;
 		Check(reinterpret_cast<Fn>(live)(&again) == 101, "the original is untouched");
 	}
