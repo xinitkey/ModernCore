@@ -317,6 +317,9 @@ void __cdecl hkCmdMc(const char *arg)
 			const bool next = !(g_cfg.retainedStatic || g_cfg.retainedDynamic || g_cfg.retainedIm3D);
 			for (auto field : { &Config::retainedStatic, &Config::retainedDynamic, &Config::retainedIm3D }) SetForSession(field, next);
 			_snprintf_s(msg, sizeof(msg), _TRUNCATE, "-> MC A/B retained(Static/Dyn/Im3D) = %s (live)", next ? "ON" : "OFF");
+		} else if (_stricmp(sub, "skin") == 0) {
+			SetForSession(&Config::retainedSkins, !g_cfg.retainedSkins);
+			_snprintf_s(msg, sizeof(msg), _TRUNCATE, "-> MC A/B characters drawn by = %s (live)", g_cfg.retainedSkins ? "ModernCore" : "the game");
 		} else if (_stricmp(sub, "hiz") == 0) {
 			SetForSession(&Config::hiZCulling, !g_cfg.hiZCulling);
 			_snprintf_s(msg, sizeof(msg), _TRUNCATE, "-> MC A/B hiZCulling = %s (live)", g_cfg.hiZCulling ? "ON" : "OFF");
@@ -328,7 +331,7 @@ void __cdecl hkCmdMc(const char *arg)
 			_snprintf_s(msg, sizeof(msg), _TRUNCATE, "-> MC A/B worldTextGpu = %s (live)", g_cfg.worldTextGpu ? "ON" : "OFF");
 		} else {
 			_snprintf_s(msg, sizeof(msg), _TRUNCATE,
-			            "-> MC A/B: font=%d replay=%d cam=%d ret=%d hiz=%d wt=%d mip=%d | /mc ab <font|replay|cam|ret|hiz|wt|mip>",
+			            "-> MC A/B: font=%d replay=%d cam=%d ret=%d hiz=%d wt=%d mip=%d | /mc ab <font|replay|cam|ret|skin|hiz|wt|mip>",
 			            g_cfg.fontAtlas ? 1 : 0, g_cfg.decoupledTick ? 1 : 0, g_cfg.cameraInterp ? 1 : 0,
 			            g_cfg.retainedStatic ? 1 : 0, g_cfg.hiZCulling ? 1 : 0, g_cfg.worldTextGpu ? 1 : 0, g_cfg.worldMips ? 1 : 0);
 		}

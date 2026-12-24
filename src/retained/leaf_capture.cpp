@@ -856,6 +856,27 @@ void *__cdecl hkRpClumpRender(void *clump)
 	++g_inClumpRender; void *ret = g_origClumpRender(clump); --g_inClumpRender; return ret;
 }
 
+SkinPathCounts g_skinPath{};
+
+// Does the work of a known wrapper around the begin callback of characters and returns the wrapper, 0 when there is none.
+uintptr_t RunSkinBeginWrapper(const uintptr_t *privData)
+{
+	static uintptr_t s_seen = 0u, s_call = 0u;
+	const uintptr_t begin = privData ? privData[kSkinBeginCallback] : 0u;
+	if (begin == 0u || (begin >= 0x00401000u && begin < 0x00857000u)) return 0u;
+	if (begin != s_seen) {
+		uint8_t code[12] = {};
+		s_call = SafeReadBytes(reinterpret_cast<const void *>(begin), code, sizeof(code)) ? SkinBeginWrapperCall(begin, code) : 0u;
+		s_seen = begin;
+		static int s_logged = 0;
+		if (++s_logged <= 4) LogInfo("SKIN_PATH: characters begin with 0x%08X, %s", static_cast<unsigned>(begin),
+		                             s_call ? "which sets the fog and goes on to the game's own: fast path" : "unknown code: drawn by the game");
+	}
+	if (s_call == 0u || !g_cfg.retainedSkins) return 0u;
+	reinterpret_cast<void(__cdecl *)()>(s_call)();
+	return begin;
+}
+
 bool TryCaptureSkinnedSeh(void *self, rw::RpAtomic *atomic)
 {
 	if (!g_dev || !g_skinBatch || !ShouldCaptureSkinnedPed(g_cfg.retainedDynamic, SentinelLevel()) || !atomic ||
@@ -864,15 +885,14 @@ bool TryCaptureSkinnedSeh(void *self, rw::RpAtomic *atomic)
 	__try {
 		// A ped sent to the native path moves by its root frame, which jumps ~0.9 m when a vehicle or climb
 		// animation starts or ends while the bones stay put: one tick of ghost body next to the real one.
+		const auto *privData = self ? *reinterpret_cast<const uintptr_t *const *>(static_cast<const uint8_t *>(self) + 0x14) : nullptr;
+		const uintptr_t knownBegin = RunSkinBeginWrapper(privData); // before the shader check: it may bind some
+		if (!AreSkinPipelineCallbacksStock(privData, knownBegin)) { ++g_skinPath.callbacks; return false; }
 		if (g_dev->HasCustomShadersBound() &&
 		    !AreBoundShadersRwLeftovers(g_dev->BoundVertexShader(), g_dev->BoundPixelShader(),
 		                                *reinterpret_cast<const uintptr_t *>(gta::kRwD3D9LastVertexShader),
 		                                *reinterpret_cast<const uintptr_t *>(gta::kRwD3D9LastPixelShader)))
-			return false;
-		if (self) {
-			const auto *privData = *reinterpret_cast<const uintptr_t *const *>(static_cast<const uint8_t *>(self) + 0x14);
-			if (!AreSkinPipelineCallbacksStock(privData)) return false;
-		}
+			{ ++g_skinPath.shaders; return false; }
 		if (!atomic->geometry) return false;
 		static int32_t s_atmOff = 0, s_geomOff = 0;
 		if (s_atmOff <= 0 || s_geomOff <= 0) {
@@ -1049,6 +1069,7 @@ int32_t __cdecl hkSkinD3D9AtomicAllInOneNode(void *self, const rw::RxPipelineNod
 	auto *atomic = (params && params->dataParam) ? static_cast<rw::RpAtomic *>(params->dataParam) : nullptr;
 	if (atomic) {
 		const bool captured = TryCaptureSkinnedSeh(self, atomic);
+		++(captured ? g_skinPath.fast : g_skinPath.native);
 		if (g_manualTrace.load(std::memory_order_relaxed) && g_dev) {
 			auto &stats = g_dev->SkinCaptureStats();
 			if (captured) ++stats.accepted;
@@ -1109,6 +1130,13 @@ void ReadLiveRwEnvLights(mc::gfx::RetainedFrameEnv &env)
 }
 
 } // namespace
+
+SkinPathCounts TakeSkinPathCounts()
+{
+	const SkinPathCounts c = g_skinPath;
+	g_skinPath = {};
+	return c;
+}
 
 void TakeBuildingCaptureCounts(uint32_t &reached, uint32_t &captured)
 {

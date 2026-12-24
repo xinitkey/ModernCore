@@ -71,12 +71,26 @@ inline void PackSkinVertexWeights(const float rawW[4], uint32_t rawIdx, uint32_t
 
 // Verifies RpSkinD3D9AtomicAllInOneNode privateData[0..6] (render, lighting, VS begin/light/mat/mesh/end)
 // belong to stock GTA:SA 1.0 US so custom skin shader pipelines fall back cleanly to native rendering.
-inline bool AreSkinPipelineCallbacksStock(const uintptr_t *privData) noexcept
+inline constexpr int       kSkinBeginCallback = 2;            // of the seven in the node's private data, set at 0x007CB25E
+inline constexpr uintptr_t kStockSkinBegin    = 0x007CB190u;
+
+// Arizona puts its own function in front of the stock begin callback of every character: it hands RenderWare's fog to Direct3D and
+// jumps on to the stock one (call fog; mov eax, 0x7CB190; jmp eax). Returns that fog function, or 0 for any other code.
+inline uintptr_t SkinBeginWrapperCall(uintptr_t wrapper, const uint8_t (&code)[12]) noexcept
+{
+	const auto u32 = [&code](int i) { return static_cast<uint32_t>(code[i]) | (static_cast<uint32_t>(code[i + 1]) << 8u) |
+	                                         (static_cast<uint32_t>(code[i + 2]) << 16u) | (static_cast<uint32_t>(code[i + 3]) << 24u); };
+	if (code[0] != 0xE8u || code[5] != 0xB8u || u32(6) != kStockSkinBegin || code[10] != 0xFFu || code[11] != 0xE0u) return 0u;
+	return static_cast<uint32_t>(static_cast<uint32_t>(wrapper) + 5u + u32(1));
+}
+
+// knownBegin: a wrapper whose work the caller has done already.
+inline bool AreSkinPipelineCallbacksStock(const uintptr_t *privData, uintptr_t knownBegin = 0u) noexcept
 {
 	if (!privData) return true;
 	for (int i = 0; i < 7; ++i) {
 		const uintptr_t p = privData[i];
-		if (p != 0u && (p < 0x00401000u || p >= 0x00857000u))
+		if (p != 0u && (p < 0x00401000u || p >= 0x00857000u) && !(i == kSkinBeginCallback && p == knownBegin))
 			return false;
 	}
 	return true;

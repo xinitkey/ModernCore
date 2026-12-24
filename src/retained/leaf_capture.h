@@ -23,4 +23,8 @@ bool IsBuildingDnRetainedActive();
 // [SimThread] Buildings that reached the stock callback since the last call, and how many of them were captured.
 void TakeBuildingCaptureCounts(uint32_t &reached, uint32_t &captured);
 
+// [SimThread] Characters drawn by the mod and by the game since the last call, and why the game had to.
+struct SkinPathCounts { uint32_t fast = 0u, native = 0u, callbacks = 0u, shaders = 0u; };
+SkinPathCounts TakeSkinPathCounts();
+
 } // namespace mc::retained

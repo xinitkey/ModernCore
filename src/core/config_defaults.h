@@ -21,6 +21,7 @@ inline void ApplyConfigDefaults(Config &dst, const Config &def)
 	dst.retainedStatic      = def.retainedStatic;
 	dst.retainedDynamic     = def.retainedDynamic;
 	dst.retainedIm3D        = def.retainedIm3D;
+	dst.retainedSkins       = def.retainedSkins;
 	dst.hiZCulling          = def.hiZCulling;
 	dst.ambientOcclusion    = def.ambientOcclusion;
 	dst.shaderFog           = def.shaderFog;

@@ -28,6 +28,7 @@ void MakeNonDefault(Config &c)
 	c.retainedStatic = !c.retainedStatic;
 	c.retainedDynamic = !c.retainedDynamic;
 	c.retainedIm3D = !c.retainedIm3D;
+	c.retainedSkins = !c.retainedSkins;
 	c.hiZCulling = !c.hiZCulling;
 	c.ambientOcclusion = c.ambientOcclusion + 1u;
 	c.shaderFog = !c.shaderFog;

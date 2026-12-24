@@ -17,6 +17,7 @@ struct Config {
 	bool     retainedStatic       = true;
 	bool     retainedDynamic      = true;
 	bool     retainedIm3D         = true;
+	bool     retainedSkins        = true;  // Characters behind Arizona's fog wrapper take the fast path (this session only: /mc ab skin)
 	bool     hiZCulling           = true;
 	uint32_t ambientOcclusion     = 0;     // Native D3D11 HBAO+: 0 = off (default), 1 = medium, 2 = high (NVIDIA HQ)
 	bool     shaderFog            = true;  // D3D9 SM1.x/2.0 fixed-function fog on custom shaders (1 = on [default], restores fogdist on Amazing/mods)

@@ -94,6 +94,20 @@ int main()
 		uintptr_t foreign[7] = { 0x00756DF0u, 0x007C8600u, 0x51CA1234u, 0u, 0u, 0u, 0u };
 		CHECK(!AreSkinPipelineCallbacksStock(foreign));
 		CHECK(AreSkinPipelineCallbacksStock(nullptr));
+
+		// Arizona's fog wrapper around the begin callback, as arizona.asi has it at 0x1003C980.
+		const uint8_t fog[12] = { 0xE8u, 0xDBu, 0xFDu, 0xFFu, 0xFFu, 0xB8u, 0x90u, 0xB1u, 0x7Cu, 0x00u, 0xFFu, 0xE0u };
+		CHECK(SkinBeginWrapperCall(0x1003C980u, fog) == 0x1003C760u);
+		for (int i : { 0, 5, 6, 9, 10, 11 }) {
+			uint8_t otherCode[12];
+			for (int k = 0; k < 12; ++k) otherCode[k] = static_cast<uint8_t>(fog[k] ^ (k == i ? 1u : 0u));
+			CHECK(SkinBeginWrapperCall(0x1003C980u, otherCode) == 0u);
+		}
+		const uintptr_t arizona[7] = { 0x00756DF0u, 0x00757400u, 0x1003C980u, 0x00761170u, 0x00761010u, 0x00761030u, 0x00761000u };
+		CHECK(!AreSkinPipelineCallbacksStock(arizona));
+		CHECK(AreSkinPipelineCallbacksStock(arizona, 0x1003C980u));
+		const uintptr_t moved[7] = { 0x00756DF0u, 0x00757400u, 0x007CB190u, 0x1003C980u, 0u, 0u, 0u };
+		CHECK(!AreSkinPipelineCallbacksStock(moved, 0x1003C980u));
 	}
 
 	// 6. Shaders left bound by the previous RW draw do not push the ped to the native path; foreign ones do.

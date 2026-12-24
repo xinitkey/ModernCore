@@ -297,6 +297,10 @@ void PublishSimViewToCamera(const D3DMATRIX &simView, const D3DMATRIX &simProj, 
 			mc::LogInfo("SIM_AVG: ticks=%u game=%.1fms(max=%.1f) scene=%.1fms(max=%.1f) peds=%d vehicles=%d objects=%d buildings=%d",
 			            s_tickAverage.ticks, s_tickAverage.GameMs(), s_tickAverage.gameMax, s_tickAverage.SceneMs(), s_tickAverage.sceneMax,
 			            pools.peds, pools.vehicles, pools.objects, pools.buildings);
+			const auto skins = mc::retained::TakeSkinPathCounts();
+			const float ticks = static_cast<float>(s_tickAverage.ticks);
+			mc::LogInfo("SKIN_PATH: per tick fast=%.1f native=%.1f (callbacks=%.1f shaders=%.1f)", static_cast<float>(skins.fast) / ticks, static_cast<float>(skins.native) / ticks,
+			            static_cast<float>(skins.callbacks) / ticks, static_cast<float>(skins.shaders) / ticks);
 			s_tickAverage = {};
 		}
 		if (char copies[256]; mc::sim::DescribeCodeCopies(copies, sizeof(copies))) mc::LogInfo("CODE_COPY: %s", copies);
