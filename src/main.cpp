@@ -31,6 +31,7 @@
 #include "sim/arizona_graphics.h"
 #include "sim/arizona_sjlj_fast.h"
 #include "sim/code_copy.h"
+#include "sim/engine_sound.h"
 #include "sim/tick_average.h"
 #include "sim/cpu_opt_gta.h"
 #include "sim/decoupled_loop.h"
@@ -74,6 +75,7 @@ bool IsMenuActiveBridge()
 
 void PublishSimViewToCamera(const D3DMATRIX &simView, const D3DMATRIX &simProj, uint64_t frameId, bool has3DView, int64_t presentStartQpc)
 {
+	mc::sim::StopStrayEngineSounds();
 	auto &loop = mc::sim::DecoupledLoop::Instance();
 	auto &cam  = mc::input::Camera1000Hz::Instance();
 	if (has3DView) {
