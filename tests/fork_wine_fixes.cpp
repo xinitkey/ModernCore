@@ -5,6 +5,7 @@
 #include "sim/arizona_graphics_policy.h"
 #include "sim/hotpatch_head.h"
 #include "sim/subtick_policy.h"
+#include "sim/tick_average.h"
 
 #include <cstdio>
 
@@ -82,6 +83,15 @@ int main()
 	Check(redraw.ShouldLog(ReplayRedraw::TargetSize, 2048, 2048, 100) && !redraw.ShouldLog(ReplayRedraw::TargetSize, 2048, 2048, 9000),
 	      "the same reason is logged once");
 	Check(!redraw.ShouldLog(ReplayRedraw::None, 0, 0, 1000) && redraw.ShouldLog(ReplayRedraw::None, 0, 0, 2100), "at most one line in two seconds");
+
+	TickAverage avg;
+	avg.Add(0, 100, 600, 1600, 1700, 0.01, 2.0f);
+	avg.Add(0, 100, 200, 300, 400, 0.01, 2.0f);
+	avg.Add(500, 100, 200, 300, 400, 0.01, 0.0f);
+	Check(avg.ticks == 2u && avg.GameMs() > 1.49 && avg.GameMs() < 1.51 && avg.SceneMs() > 5.49 && avg.SceneMs() < 5.51 && avg.sceneMax > 9.9f,
+	      "tick averages leave the frame limit's wait and broken ticks out");
+	const signed char flags[5] = {1, -128, 0, -1, 127};
+	Check(CountPoolUsed(flags, 5) == 3 && CountPoolUsed(nullptr, 5) == 0, "free pool slots are not counted");
 
 	ForcedOffEffect fx;
 	int write = -1;

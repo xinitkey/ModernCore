@@ -30,6 +30,7 @@
 #include "sim/arizona_api_cache.h"
 #include "sim/arizona_graphics.h"
 #include "sim/arizona_sjlj_fast.h"
+#include "sim/tick_average.h"
 #include "sim/cpu_opt_gta.h"
 #include "sim/decoupled_loop.h"
 #include "sim/glass_pane_timing.h"
@@ -130,6 +131,7 @@ void PublishSimViewToCamera(const D3DMATRIX &simView, const D3DMATRIX &simProj, 
 
 	static LARGE_INTEGER s_qpcFreq{};
 	static float s_maxSimGapMs = 0.0f;
+	static mc::sim::TickAverage s_tickAverage;
 	static DWORD s_lastSimSpikeLogMs = 0;
 	if (s_qpcFreq.QuadPart == 0) QueryPerformanceFrequency(&s_qpcFreq);
 	const DWORD now = GetTickCount();
@@ -148,6 +150,11 @@ void PublishSimViewToCamera(const D3DMATRIX &simView, const D3DMATRIX &simProj, 
 		const float simGapMs = tick.gapMs;
 		if (tick.active && simGapMs > s_maxSimGapMs) s_maxSimGapMs = simGapMs;
 		const double inv = 1000.0 / static_cast<double>(s_qpcFreq.QuadPart);
+		if (tick.active) {
+			int64_t prevEnd = 0, sceneBegin = 0, sceneEnd = 0; float slotMs = 0.0f;
+			g_activeDev->GetDebugSimPhaseQpc(prevEnd, sceneBegin, sceneEnd, slotMs);
+			s_tickAverage.Add(prevStartQpc, prevEnd, sceneBegin, sceneEnd, presentStartQpc, inv, loop.LastPaceMs());
+		}
 		const float simSpikeThresh = (mc::g_cfg.simHz > 0u)
 			? ((1500.0f / static_cast<float>(mc::g_cfg.simHz)) > 18.0f ? (1500.0f / static_cast<float>(mc::g_cfg.simHz)) : 18.0f)
 			: 18.0f;
@@ -281,6 +288,13 @@ void PublishSimViewToCamera(const D3DMATRIX &simView, const D3DMATRIX &simProj, 
 		mc::TelemetryRead(tel);
 		mc::gfx::ReplayDiagStats rd{};
 		g_activeDev->GetReplayDiagStats(rd);
+		if (s_tickAverage.ticks > 0u) {
+			const auto pools = mc::sim::ReadPoolUsage();
+			mc::LogInfo("SIM_AVG: ticks=%u game=%.1fms(max=%.1f) scene=%.1fms(max=%.1f) peds=%d vehicles=%d objects=%d buildings=%d",
+			            s_tickAverage.ticks, s_tickAverage.GameMs(), s_tickAverage.gameMax, s_tickAverage.SceneMs(), s_tickAverage.sceneMax,
+			            pools.peds, pools.vehicles, pools.objects, pools.buildings);
+			s_tickAverage = {};
+		}
 		if (const auto az = mc::sim::GetArizonaGraphicsState(); az.present) {
 			uint32_t reached = 0u, captured = 0u;
 			mc::retained::TakeBuildingCaptureCounts(reached, captured);
