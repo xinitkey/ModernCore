@@ -277,7 +277,7 @@ DWORD WINAPI CpuSamplerProc(LPVOID)
 	QueryPerformanceFrequency(&freq);
 	DWORD interval = 2;
 	SamplePace pace;
-	if (const auto *code = reinterpret_cast<const uint8_t *>(static_cast<uintptr_t>(kGameCode)); IsReadableRange(code, kGameCodeSize))
+	if (const auto *code = reinterpret_cast<const uint8_t *>(static_cast<uintptr_t>(kGameCode)); IsGta10US() && IsReadableRange(code, kGameCodeSize))
 		g_codeWrites.Start(code, kGameCode, kGameCodeSize);
 	uintptr_t stackLo = 0, stackHi = 0;
 	while (!g_profStop.load(std::memory_order_acquire)) {

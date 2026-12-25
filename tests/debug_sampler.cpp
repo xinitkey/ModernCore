@@ -28,6 +28,7 @@ namespace mc {
 std::atomic<bool> g_debugSessionActive{false};
 std::atomic<bool> g_simInPaceSleep{true};
 bool IsGta10US() { return false; }
+bool IsReadableRange(const void *, size_t) { return false; }
 } // namespace mc
 
 namespace {
