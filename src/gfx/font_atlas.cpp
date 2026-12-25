@@ -1,5 +1,6 @@
 // Copyright (c) 2026 Softik Inquisitor (https://t.me/softik_inquisitor). SPDX-License-Identifier: CC-BY-NC-SA-4.0 (see LICENSE).
 #include "font_atlas.h"
+#include "font_atlas_size.h"
 #include "samp_text_encoding.h"
 #include "../core/config.h"
 #include "../core/debug_diag.h"
@@ -101,8 +102,6 @@ struct TextVert {
 	float    u, v;
 };
 
-constexpr uint32_t kAtlasW = 1024u;
-constexpr uint32_t kAtlasH = 1024u;
 constexpr uint32_t kFontFallbackMinVaMb = 160u;
 
 bool IsFontFallbackVaSafe() noexcept
@@ -145,6 +144,7 @@ public:
 		if (m_real) {
 			m_real->GetTextMetricsW(&m_tm);
 			m_lineHeight = (std::max)(1, static_cast<int>(m_tm.tmHeight));
+			m_atlasH = FirstAtlasHeight(static_cast<int>(m_tm.tmAveCharWidth), m_lineHeight);
 		}
 	}
 
@@ -342,11 +342,11 @@ private:
 	{
 		if (m_atlasTex) return true;
 		if (!m_dev) return false;
-		if (FAILED(m_dev->CreateTexture(kAtlasW, kAtlasH, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &m_atlasTex, nullptr)))
+		if (FAILED(m_dev->CreateTexture(kAtlasW, m_atlasH, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &m_atlasTex, nullptr)))
 			return false;
-		const RECT fullRect{ 0, 0, static_cast<LONG>(kAtlasW), static_cast<LONG>(kAtlasH) };
-		if (WriteAtlasRegion(fullRect, [](const D3DLOCKED_RECT &lr) {
-			memset(lr.pBits, 0, static_cast<size_t>(lr.Pitch) * kAtlasH);
+		const RECT fullRect{ 0, 0, static_cast<LONG>(kAtlasW), static_cast<LONG>(m_atlasH) };
+		if (WriteAtlasRegion(fullRect, [this](const D3DLOCKED_RECT &lr) {
+			memset(lr.pBits, 0, static_cast<size_t>(lr.Pitch) * m_atlasH);
 		})) return true;
 		m_atlasTex->Release();
 		m_atlasTex = nullptr;
@@ -521,7 +521,8 @@ private:
 			m_penY += m_rowH + 2u;
 			m_rowH = 0;
 		}
-		if (m_penY + gh + 2u >= kAtlasH || !EnsureAtlas()) return nullptr; // atlas full or alloc failed -> fallback to real ID3DXFont
+		if (m_penY + gh + 2u >= m_atlasH) { m_atlasFull = true; return nullptr; } // this text is drawn by the real ID3DXFont
+		if (!EnsureAtlas()) return nullptr;
 
 		RECT ur{ static_cast<LONG>(m_penX), static_cast<LONG>(m_penY),
 		         static_cast<LONG>(m_penX + gw), static_cast<LONG>(m_penY + gh) };
@@ -541,9 +542,9 @@ private:
 		})) return nullptr;
 
 		gi.u0        = static_cast<float>(m_penX) / static_cast<float>(kAtlasW);
-		gi.v0        = static_cast<float>(m_penY) / static_cast<float>(kAtlasH);
+		gi.v0        = static_cast<float>(m_penY) / static_cast<float>(m_atlasH);
 		gi.u1        = static_cast<float>(m_penX + gw) / static_cast<float>(kAtlasW);
-		gi.v1        = static_cast<float>(m_penY + gh) / static_cast<float>(kAtlasH);
+		gi.v1        = static_cast<float>(m_penY + gh) / static_cast<float>(m_atlasH);
 		gi.srcRect   = ur;
 		gi.bearingX  = minX - padX;
 		gi.bearingY  = minY - padY;
@@ -558,6 +559,12 @@ private:
 
 	INT DrawCachedW(void *pSprite, const wchar_t *str, int len, LPRECT rc, DWORD fmt, D3DCOLOR col)
 	{
+		// Only here no text holds letters of the old picture any more. Its owner in the command queue keeps it until drawn.
+		if (m_atlasFull && m_atlasH < kAtlasMaxH) {
+			ReleaseAtlas();
+			m_atlasH *= 2u;
+			m_atlasFull = false;
+		}
 		// Handle single and multi-line ('\n'/'\r') text directly in our atlas; only tabs or real
 		// mnemonic underlines defer to native ID3DXFont.
 		const bool allowPrefix = (fmt & DT_NOPREFIX) == 0;
@@ -871,7 +878,8 @@ private:
 	uint32_t                               *m_dibBits    = nullptr;
 	int                                     m_dibW       = 0;
 	int                                     m_dibH       = 0;
-	uint32_t                                m_penX = 1, m_penY = 1, m_rowH = 0;
+	uint32_t                                m_penX = 1, m_penY = 1, m_rowH = 0, m_atlasH = kAtlasMaxH;
+	bool                                    m_atlasFull = false;
 	std::unordered_map<wchar_t, GlyphInfo>  m_glyphs;
 	const GlyphInfo                        *m_fastAscii[128] = {};
 	const GlyphInfo                        *m_fastCyr[96]    = {};

@@ -3,6 +3,7 @@
 #include "core/config.h"
 #include "core/build_identity.h"
 #include "core/frame_spikes.h"
+#include "core/heap_probe.h"
 #include "core/debug_diag.h"
 #include "core/sim_tick_diagnostics.h"
 #include "core/stall_progress.h"
@@ -311,6 +312,9 @@ void PublishSimViewToCamera(const D3DMATRIX &simView, const D3DMATRIX &simProj, 
 			            static_cast<float>(skins.callbacks) / ticks, static_cast<float>(skins.shaders) / ticks);
 			if (const auto texts = mc::sim::TakeArizonaTextCopyCounts(); texts.gpu + texts.cpu > 0u)
 				mc::LogInfo("TEXT_COPY: gpu=%u cpu=%u", texts.gpu, texts.cpu);
+			const float heap20 = mc::ProbeHeapUs(20u << 10), heap100 = mc::ProbeHeapUs(100u << 10), heap400 = mc::ProbeHeapUs(400u << 10);
+			if (heap20 > 20.0f || heap100 > 20.0f || heap400 > 20.0f)
+				mc::LogInfo("HEAP: a block of 20 KB %.1fus, 100 KB %.1fus, 400 KB %.1fus", heap20, heap100, heap400);
 			if (const auto names = mc::sim::TakeModelNameCounts(); names.misses > 0u)
 				mc::LogInfo("MODEL_NAMES: not found=%u, table made anew=%u", names.misses, names.rebuilds);
 			if (const auto load = mc::sim::TakeSyncLoadCounts(); load.calls > 0u)

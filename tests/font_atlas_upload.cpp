@@ -27,11 +27,13 @@ struct TestTexture {
 
 struct TestDevice {
 	TestTexture texture;
+	std::vector<UINT> heights;
 	bool scissorDisabled = false;
 	void AddRef() {}
 	void Release() {}
-	HRESULT CreateTexture(UINT, UINT, UINT, DWORD, D3DFORMAT, D3DPOOL, TestTexture **out, HANDLE *)
+	HRESULT CreateTexture(UINT, UINT height, UINT, DWORD, D3DFORMAT, D3DPOOL, TestTexture **out, HANDLE *)
 	{
+		heights.push_back(height);
 		*out = &texture;
 		return D3D_OK;
 	}
@@ -170,6 +172,19 @@ int main()
 		RECT drc{ 0, 0, 400, 200 };
 		font.DrawTextW(nullptr, L"Line1\nLine2", -1, &drc, DT_NOCLIP, 0xFFFFFFFFu);
 		check(!dev.scissorDisabled, "DrawCachedW must preserve caller D3DRS_SCISSORTESTENABLE");
+	}
+	// A full picture of letters is replaced by one twice as high, and the text after that takes the fast path again.
+	{
+		TestDevice growDev;
+		TestFont growReal;
+		mc::gfx::ProxyID3DXFont growFont(&growDev, &growReal);
+		RECT grc{};
+		const auto draw = [&](wchar_t ch) { return growFont.DrawTextW(nullptr, &ch, 1, &grc, DT_CALCRECT, 0); };
+		for (wchar_t ch = 0x21; ch < 0x530 && growDev.heights.size() < 2u; ++ch) draw(ch);
+		check(growDev.heights.size() == 2u && growDev.heights[0] < 1024u && growDev.heights[1] == growDev.heights[0] * 2u,
+		      "a full picture must be replaced by one twice as high");
+		const unsigned fbBefore = growReal.fallback;
+		check(draw(L'W') > 0 && growReal.fallback == fbBefore, "text after that must not use the native font");
 	}
 	// SEH containment prevents d3dx9_25.dll OOM NULL-deref crashes from taking down the game.
 	{

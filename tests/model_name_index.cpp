@@ -73,6 +73,25 @@ static void TestChanges()
 	Check(find(33u, 0u) == &c, "after forgetting the table");
 }
 
+static void TestFiles()
+{
+	Description a{ 0u, 11u }, b{ 0u, 22u }, c{ 0u, 33u };
+	std::vector<void *> list{ &a, nullptr };
+	ModelNameIndex index;
+	const auto find = [&](uint32_t key, uint32_t file, uint32_t now) { return index.Find(list.data(), 2, key, 0, 1, now, nullptr, file); };
+	Check(find(22u, 5u, 0u) == nullptr && index.rebuilds == 1u, "the first name of a file makes the table");
+	list[1] = &b;
+	Check(find(22u, 5u, 0u) == nullptr && index.rebuilds == 1u, "the list is not looked at again for the same file");
+	Check(find(22u, 6u, 0u) == &b, "it is for the next file");
+	list[1] = nullptr;
+	Check(find(33u, 6u, ModelNameIndex::kTrustMs * 2u) == nullptr && index.rebuilds == 2u, "nor does the table grow old within a file");
+	list[1] = &c;
+	Check(find(33u, 0u, 0u) == &c, "without a file it is always looked at");
+	Check(find(44u, 7u, 0u) == nullptr, "a file whose first name is missing");
+	index.Forget();
+	Check(find(33u, 7u, 0u) == &c, "after forgetting the table");
+}
+
 static void TestLimits()
 {
 	Description a{ 0u, 11u };
@@ -106,6 +125,7 @@ int main()
 {
 	TestLikeTheGame();
 	TestChanges();
+	TestFiles();
 	TestLimits();
 	TestKey();
 	std::printf("model_name_index failures=%d\n", g_failures);

@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <atomic>
 #include <immintrin.h>
+#include <intrin.h>
 #include <math.h>
 #include <stdint.h>
 #include <string.h>
@@ -443,10 +444,10 @@ struct ModelInfoHashIndex {
 		}
 	}
 
-	void *LookupRange(uint32_t key, int32_t minIdx, int32_t maxIdx, int32_t *outIdx)
+	void *LookupRange(uint32_t key, int32_t minIdx, int32_t maxIdx, int32_t *outIdx, uint32_t file = 0u)
 	{
 		SyncLiveTableMeta();
-		return names.Find(ptrs, limit, key, minIdx, maxIdx, GetTickCount(), outIdx);
+		return names.Find(ptrs, limit, key, minIdx, maxIdx, GetTickCount(), outIdx, file);
 	}
 };
 
@@ -454,13 +455,29 @@ ModelInfoHashIndex g_miIndex{};
 bool               g_miHashInstalled = false;
 const uint32_t    *g_keyTable        = nullptr;
 
+// CFileLoader::LoadCollisionFile. Each call is one file; its question for a model by name comes back to 0x538564.
+constexpr uintptr_t kLoadCollisionFileAddr = 0x00538440u;
+constexpr uintptr_t kCollisionNameReturn   = 0x00538564u;
+uintptr_t           g_loadCollisionBody    = kLoadCollisionFileAddr + 6u;
+uint32_t            g_collisionFile        = 0u; // [SimThread]
+
+__declspec(naked) void HkLoadCollisionFile()
+{
+	__asm {
+		inc  dword ptr [g_collisionFile]
+		mov  eax, dword ptr fs:[0]
+		jmp  dword ptr [g_loadCollisionBody]
+	}
+}
+
 void *__cdecl HkGetModelInfoRange(const char *name, int32_t minIndex, int32_t maxIndex)
 {
 	if (!name || !g_miIndex.ptrs)
 		return nullptr;
 	uint32_t key = 0u;
 	if (!g_keyTable || !ModelNameKey(g_keyTable, name, key)) key = reinterpret_cast<GetUppercaseKeyFn>(kGetUppercaseKeyAddr)(name);
-	return g_miIndex.LookupRange(key, minIndex, maxIndex, nullptr);
+	const bool fromFile = reinterpret_cast<uintptr_t>(_ReturnAddress()) == kCollisionNameReturn;
+	return g_miIndex.LookupRange(key, minIndex, maxIndex, nullptr, fromFile ? g_collisionFile : 0u);
 }
 
 void *__cdecl HkGetModelInfoFromHashKey(uint32_t key, int32_t *outIndex)
@@ -542,9 +559,21 @@ bool InstallModelInfoHashOpt()
 		hashKeyOk = PatchBytes(kGetModelInfoFromHashKeyAddr, nullptr, jmp, 5);
 	}
 
+	bool fileOk = false;
+	static constexpr uint8_t kExpectLoad[8] = { 0x64, 0xA1, 0x00, 0x00, 0x00, 0x00, 0x6A, 0xFF }; // mov eax, fs:[0]; push -1
+	static constexpr uint8_t kExpectAsk[5]  = { 0xE8, 0xBC, 0xD4, 0xF8, 0xFF };                   // call 0x4C5A20
+	const auto *pLoad = reinterpret_cast<const uint8_t *>(kLoadCollisionFileAddr);
+	const auto *pAsk  = reinterpret_cast<const uint8_t *>(kCollisionNameReturn - 5u);
+	if (IsReadableRange(pLoad, 8u) && IsReadableRange(pAsk, 5u) && memcmp(pLoad, kExpectLoad, sizeof(kExpectLoad)) == 0 &&
+	    memcmp(pAsk, kExpectAsk, sizeof(kExpectAsk)) == 0) {
+		rel = Rel32(pLoad, reinterpret_cast<const void *>(&HkLoadCollisionFile));
+		memcpy(jmp + 1, &rel, 4);
+		fileOk = PatchBytes(kLoadCollisionFileAddr, nullptr, jmp, 5);
+	}
+
 	g_miHashInstalled = true;
-	LogInfo("ModelInfoHashOpt: O(1) hash active (range=1 hashKey=%d ptrs=0x%08X limit=%d)",
-	        hashKeyOk ? 1 : 0, static_cast<unsigned>(arrAddr), modelLimit);
+	LogInfo("ModelInfoHashOpt: O(1) hash active (range=1 hashKey=%d file=%d ptrs=0x%08X limit=%d)",
+	        hashKeyOk ? 1 : 0, fileOk ? 1 : 0, static_cast<unsigned>(arrAddr), modelLimit);
 	return true;
 }
 

@@ -64,10 +64,12 @@ if not defined MODE_FLAGS (
 	cl /nologo /MP /c /O2 /GL /Gw /arch:SSE2 /MT /GR- /EHs-c- /W4 /WX /std:c++20 /utf-8 /DNDEBUG /DNOMINMAX %MC_EXTRA_CFLAGS% %MC_PRECOMP_FLAGS% /DMC_OFFLINE /FI"%CD%\%OUT_DIR%\build_identity.h" /Isrc /Fo"%OBJ_DIR%\\" src\core\issue_reporter.cpp src\core\debug_session.cpp || exit /b 1
 )
 
-link /nologo /DLL /LTCG /OPT:REF /OPT:ICF /INCREMENTAL:NO /OUT:"%OUT_ASI%" ^
+link /nologo /DLL /LTCG /OPT:REF /OPT:ICF /INCREMENTAL:NO /MAP:"%OUT_DIR%\ModernCore.map" /OUT:"%OUT_ASI%" ^
 	"%OBJ_DIR%\*.obj" ^
 	/DELAYLOAD:dxgi.dll /DELAYLOAD:d3d11.dll /DELAYLOAD:D3DCOMPILER_47.dll ^
 	delayimp.lib user32.lib gdi32.lib kernel32.lib advapi32.lib shell32.lib psapi.lib winmm.lib dxgi.lib d3d11.lib dxguid.lib d3dcompiler.lib || exit /b 1
 
 copy /y "%OUT_ASI%" "%OUT_DIR%\ModernCore(tg @softik_inquisitor).asi" >nul || exit /b 1
+rem Fork: the names of the functions go into the build log, to read the addresses in ModernCore.log.
+if defined GITHUB_ACTIONS if "%OUT_DIR%"=="build" findstr /B /C:" 0001:" "%OUT_DIR%\ModernCore.map"
 echo OK: "%OUT_ASI%"
