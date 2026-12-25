@@ -960,7 +960,7 @@ void TickOverlayController()
 					if (IsMcCommandRegistered())
 						_snprintf_s(commandHint, sizeof(commandHint), _TRUNCATE, " | /%s", g_cfg.chatCommandName);
 					_snprintf_s(wmsg, sizeof(wmsg), _TRUNCATE,
-					            "{FF6EC7}<ModernCore 1.4 beta> {FFFFFF}by {FF6EC7}Softik Inquisitor {FFFFFF}loaded! %s%s | tg: @softik_inquisitor",
+					            "{FF6EC7}<ModernCore 1.4 beta> {FFFFFF}loaded! %s%s",
 					            g_cfg.hudToggleKeyName, commandHint);
 					SendSampChatInfo(wmsg);
 				}
