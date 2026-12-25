@@ -49,6 +49,7 @@
 #include "sim/fx_parent_lifetime.h"
 #include "sim/png_checksum.h"
 #include "sim/sign_text_order.h"
+#include "sim/stream_copy.h"
 #include "sim/subtick_engine.h"
 #include "sim/world_priority_budget.h"
 #include "ui/overlay_controller.h"
@@ -327,6 +328,16 @@ void PublishSimViewToCamera(const D3DMATRIX &simView, const D3DMATRIX &simProj, 
 			s_tickAverage = {};
 		}
 		if (char copies[256]; mc::sim::DescribeCodeCopies(copies, sizeof(copies))) mc::LogInfo("CODE_COPY: %s", copies);
+		if (static uint32_t s_untilMemory = 0u; g_activeDev && s_untilMemory-- == 0u) {
+			s_untilMemory = 23u; // every two minutes, it walks over all of them
+			const auto m = g_activeDev->CountGfxMemory();
+			mc::LogInfo("GFX_MEMORY: textures %u = %u MB (not packed %u = %u MB, of a megabyte and more %u = %u MB), targets %u = %u MB, "
+			            "vertices %u = %u MB, indices %u = %u MB, copies kept %u = %u MB",
+			            m.textures.count, m.textures.Mb(), m.plain.count, m.plain.Mb(), m.large.count, m.large.Mb(), m.targets.count,
+			            m.targets.Mb(), m.vertexBuffers.count, m.vertexBuffers.Mb(), m.indexBuffers.count, m.indexBuffers.Mb(),
+			            m.copies.count, m.copies.Mb());
+		}
+		if (char reads[256]; mc::sim::DescribeStreamCopy(reads, sizeof(reads))) mc::LogInfo("STREAM_COPY: %s", reads);
 		if (const auto az = mc::sim::GetArizonaGraphicsState(); az.present) {
 			uint32_t reached = 0u, captured = 0u;
 			mc::retained::TakeBuildingCaptureCounts(reached, captured);
@@ -453,6 +464,7 @@ void OnMainDeviceReady(mc::gfx::ProxyD3D11Device9 *dev)
 	mc::sim::InstallBuildingDnVertColOpt(dev->IsRetainedReady(), &mc::retained::IsBuildingDnRetainedActive);
 	mc::sim::InstallModelInfoHashOpt();
 	mc::sim::InstallPngChecksum();
+	mc::sim::InstallStreamCopy();
 	mc::sim::InstallDsoundAplCache();
 	mc::sim::InstallVirtualProtectRwxCache();
 	mc::sim::InstallVehEnvMapCoeffCache();

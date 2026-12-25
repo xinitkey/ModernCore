@@ -16,11 +16,13 @@ enum SimCpuPhase : uint8_t {
 };
 
 extern std::atomic<uint8_t>  g_simCpuPhase;
+extern std::atomic<uint32_t> g_simCpuParts; // parts of ticks begun so far, only the game thread writes it
 extern std::atomic<uint32_t> g_renderThreadId;
 
 inline void SetSimCpuPhase(SimCpuPhase p) noexcept
 {
 	g_simCpuPhase.store(static_cast<uint8_t>(p), std::memory_order_relaxed);
+	g_simCpuParts.store(g_simCpuParts.load(std::memory_order_relaxed) + 1u, std::memory_order_relaxed);
 }
 
 inline void SetRenderThreadId(uint32_t tid) noexcept

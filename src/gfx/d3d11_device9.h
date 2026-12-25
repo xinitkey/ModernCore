@@ -9,6 +9,7 @@
 #include "d3d11_presenter.h"
 #include "d3d11_resources.h"
 #include "d3d9_stub_diag.h"
+#include "gfx_memory.h"
 #include "map_texture_reserve.h"
 #include "recent_buffer_uploads.h"
 #include "reset_dispatch.h"
@@ -419,6 +420,7 @@ public:
 	uint32_t             CustomShaderBindSeq() const { return m_custShaderBindSeq; }
 	bool                 IsRenderingToMainTarget() const { return m_curRT != nullptr && m_curRT == m_mainColor; }
 	DWORD                AmbientColor() const { return m_rs[D3DRS_AMBIENT]; }
+	GfxMemory            CountGfxMemory();
 	void                 RegisterLiveTexture(D11Texture9 *t)        { AcquireSRWLockExclusive(&m_liveResLock); m_liveTextures.insert(t); ReleaseSRWLockExclusive(&m_liveResLock); }
 	void                 UnregisterLiveTexture(D11Texture9 *t)      { AcquireSRWLockExclusive(&m_liveResLock); m_liveTextures.erase(t);  ReleaseSRWLockExclusive(&m_liveResLock); }
 	void                 RegisterLiveCube(D11CubeTexture9 *c)       { AcquireSRWLockExclusive(&m_liveResLock); m_liveCubes.insert(c);    ReleaseSRWLockExclusive(&m_liveResLock); }

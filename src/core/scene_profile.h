@@ -14,6 +14,7 @@ struct ProfSample {
 	uintptr_t frames[kMaxStackDepth]{};
 	uint8_t   depth = 0;
 	uint8_t   phase = 0;
+	bool      extra = false; // taken between the even steps, inside a hitch
 	int64_t   readQpc = 0, sampleTicks = 0;
 	uint64_t  readOps = 0, readBytes = 0;
 };

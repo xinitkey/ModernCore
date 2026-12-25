@@ -15,12 +15,17 @@ namespace {
 
 struct CodeCopy {
 	const char *name;
-	uint32_t    start, size, soft;
+	uint32_t    start, size;
+	SoftSpot    soft;
 	uint8_t     first[3];
+	bool        byCallers = false; // not even a jump may stay in its own place: whoever calls it is sent to the copy
+	uint32_t    pointer   = 0u;    // the table entry with its address
+	uint32_t    calls[2]  = {};    // calls of it outside of the functions copied here
 
 	uint32_t      head     = 0u;
 	uint8_t      *original = nullptr; // runs the function in its own place
 	uint8_t      *code     = nullptr; // runs the copy
+	uint8_t      *entry    = nullptr; // decides which
 	uint32_t      ran = 0u, ranOriginal = 0u, noted = 0u;
 	bool          hasOther = false;
 	SettledChange change{};
@@ -31,11 +36,19 @@ struct CodeCopy {
 	const uint8_t *Live() const { return reinterpret_cast<const uint8_t *>(static_cast<uintptr_t>(start)); }
 };
 
+// fst dword ptr [esi+55Ch], the heading the player turns to
+constexpr uint8_t kStoreHeading[kStoreSize] = { 0xD9u, 0x96u, 0x5Cu, 0x05u, 0x00u, 0x00u };
+
+// SA-MP puts two stores back before it runs the player and blanks them out after, both on the page of the last three
+// functions. Rosetta translates that page anew every time, a quarter to half a millisecond per tick.
 // Both cloud functions share a page that something in Arizona's set of add-ons writes to in every frame.
 CodeCopy g_copies[] = {
 	{ "CPed::ProcessControl", 0x005E8CD0u, 0x861u, 0x624u, { 0x83u, 0xECu, 0x14u } },
 	{ "CClouds::Render", 0x00713950u, 0xCF1u, kNoSoftCall, { 0x83u, 0xECu, 0x68u } },
 	{ "CClouds::RenderSkyPolys", 0x00714650u, 0xE5Du, kNoSoftCall, { 0xA1u, 0x3Cu, 0xF0u } },
+	{ "PlayerControlDucked", 0x00687F30u, 0x497u, { 0x2D0u, kStoreHeading }, { 0x83u, 0xECu, 0x18u }, true },
+	{ "PlayerControlZelda", 0x006883D0u, 0x43Bu, { 0xF4u, kStoreHeading }, { 0x6Au, 0xFFu, 0xE9u }, true, 0u, { 0x00634EBAu, 0x006350AAu } },
+	{ "PlayerOnFoot::ProcessPed", 0x00688810u, 0x112u, kNoSoftCall, { 0x56u, 0x8Bu, 0x74u }, true, 0x00870908u },
 };
 
 const uint8_t *ReadCode(uint32_t va, uint32_t bytes)
@@ -45,6 +58,13 @@ const uint8_t *ReadCode(uint32_t va, uint32_t bytes)
 }
 
 uint32_t Va(const void *p) { return static_cast<uint32_t>(reinterpret_cast<uintptr_t>(p)); }
+
+uint32_t PlaceOf(uint32_t va)
+{
+	for (const CodeCopy &c : g_copies)
+		if (c.byCallers && c.entry && c.start == va) return Va(c.entry);
+	return va;
+}
 
 bool Build(CodeCopy &c, const uint8_t *from)
 {
@@ -57,6 +77,7 @@ bool Build(CodeCopy &c, const uint8_t *from)
 	memset(mem, 0xCC, room);
 	InsertRoom inserts;
 	inserts.read  = &ReadCode;
+	inserts.place = &PlaceOf;
 	inserts.dst   = mem + insertAt;
 	inserts.dstVa = Va(mem + insertAt);
 	const CopyReport r = CopyCode(from, c.start, c.size, c.soft, mem, Va(mem), Va(mem + stubAt), &inserts);
@@ -65,7 +86,8 @@ bool Build(CodeCopy &c, const uint8_t *from)
 		VirtualFree(mem, 0u, MEM_RELEASE);
 		return false;
 	}
-	if (c.soft != kNoSoftCall) EmitSoftCall(mem + stubAt, c.start + c.soft);
+	if (c.soft.store) EmitSoftStore(mem + stubAt, c.start + c.soft.at, c.soft.store);
+	else if (c.soft.Any()) EmitSoftCall(mem + stubAt, c.start + c.soft.at);
 	DWORD old = 0u;
 	if (!VirtualProtect(mem, room, PAGE_EXECUTE_READ, &old)) {
 		VirtualFree(mem, 0u, MEM_RELEASE);
@@ -88,7 +110,7 @@ void NoteDifference(CodeCopy &c)
 	if (c.noted >= 4u) return;
 	const uint8_t *live = c.Live();
 	for (uint32_t i = c.head; i < c.size; ++i) {
-		if (live[i] == c.taken[i] || (c.soft != kNoSoftCall && i >= c.soft && i < c.soft + kCallSize && IsSoftCallKnown(live + c.soft))) continue;
+		if (live[i] == c.taken[i] || (c.soft.Any() && i >= c.soft.at && i < c.soft.at + c.soft.Size() && IsSoftKnown(live + c.soft.at, c.soft))) continue;
 		char           now[3u * 8u + 1u]{}, was[3u * 8u + 1u]{};
 		const uint32_t count = c.size - i < 8u ? c.size - i : 8u;
 		for (uint32_t k = 0u; k < count; ++k) {
@@ -111,7 +133,7 @@ void *UseOriginal(CodeCopy &c)
 		memcpy(c.other, c.taken, c.head);
 		c.hasOther = true;
 	}
-	if (c.change.Differs(same) && (c.soft == kNoSoftCall || IsSoftCallKnown(live + c.soft)) && Build(c, c.other)) {
+	if (c.change.Differs(same) && (!c.soft.Any() || IsSoftKnown(live + c.soft.at, c.soft)) && Build(c, c.other)) {
 		++c.ran;
 		return c.code;
 	}
@@ -140,12 +162,35 @@ void *__cdecl PickCode(CodeCopy *c)
 	return c->code;
 }
 
+void SendCallers(CodeCopy &c)
+{
+	const uint32_t to = Va(c.entry);
+	if (c.pointer && !PatchBytes(c.pointer, &c.start, &to, sizeof(to)))
+		LogInfo("CODE_COPY: %s is called by another module, left alone", c.name);
+	for (const uint32_t call : c.calls) {
+		if (!call) continue;
+		uint8_t now[kCallSize] = { 0xE8u }, then[kCallSize] = { 0xE8u };
+		WriteRel32(now + 1u, call + kCallSize, c.start);
+		WriteRel32(then + 1u, call + kCallSize, to);
+		if (!PatchBytes(call, now, then, kCallSize)) LogInfo("CODE_COPY: the call of %s at 0x%08X is another one here", c.name, call);
+	}
+}
+
 bool InstallOne(CodeCopy &c, uint8_t *entry, uint8_t *original)
 {
 	const uint8_t *live = c.Live();
 	if (!IsReadableRange(live, c.size) || memcmp(live, c.first, sizeof(c.first)) != 0) {
 		LogInfo("CODE_COPY: %s starts differently here, left alone", c.name);
 		return false;
+	}
+	if (c.byCallers) {
+		if (!Build(c, live)) return false;
+		c.original = reinterpret_cast<uint8_t *>(static_cast<uintptr_t>(c.start));
+		EmitEntry(entry, Va(entry), Va(&c), static_cast<uint32_t>(reinterpret_cast<uintptr_t>(&PickCode)));
+		FlushInstructionCache(GetCurrentProcess(), entry, kThunkRoom);
+		c.entry = entry;
+		SendCallers(c);
+		return true;
 	}
 	c.head = RoomForJump(live, 32u);
 	if (!c.head || c.head > 12u || !Build(c, live)) return false;

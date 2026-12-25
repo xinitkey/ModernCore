@@ -146,6 +146,62 @@ static void TestRunning()
 // The limit adjuster replaces a compare inside the function with a jump to its own code, which comes back with "push address; ret".
 static const uint8_t *ReadAnything(uint32_t va, uint32_t) { return reinterpret_cast<const uint8_t *>(static_cast<uintptr_t>(va)); }
 
+static uint32_t g_movedFrom, g_movedTo;
+
+// A store that another module blanks out and puts back, and a call of a function that runs elsewhere itself.
+static void TestStore()
+{
+	static const uint8_t kStore[kStoreSize] = { 0xD9, 0x96, 0x5C, 0x05, 0x00, 0x00 }; // fst dword ptr [esi+55Ch]
+	static const uint8_t kFunc[] = {
+		0x56, 0x8B, 0xF1,                   // push esi; mov esi, ecx
+		0xE8, 0, 0, 0, 0,                   // call Inner
+		0xD9, 0xE8,                         // fld1
+		0xD9, 0x96, 0x5C, 0x05, 0x00, 0x00, // fst dword ptr [esi+55Ch]
+		0xDD, 0xD8, 0x5E, 0xC3,             // fstp st(0); pop esi; ret
+	};
+	static const uint8_t kFirst[] = { 0xC7, 0x01, 0x01, 0, 0, 0, 0xC3 }, kMoved[] = { 0xC7, 0x01, 0x02, 0, 0, 0, 0xC3 }; // mov dword ptr [ecx], n; ret
+	constexpr uint32_t   kBytes = sizeof(kFunc), kAt = 10u;
+	const SoftSpot       spot{ kAt, kStore };
+	auto *mem = static_cast<uint8_t *>(VirtualAlloc(nullptr, 0x3000u, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE));
+	if (!mem) { Check(false, "memory"); return; }
+	uint8_t *const live = mem, *const inner = mem + 0x100, *const moved = mem + 0x1100, *const copy = mem + 0x2000, *const stub = mem + 0x2100;
+	memcpy(live, kFunc, kBytes);
+	memcpy(inner, kFirst, sizeof(kFirst));
+	memcpy(moved, kMoved, sizeof(kMoved));
+	WriteRel32(live + 4u, Va(live + 8u), Va(inner));
+	uint8_t taken[kBytes];
+	memcpy(taken, live, kBytes);
+	g_movedFrom = Va(inner);
+	g_movedTo   = Va(moved);
+	InsertRoom room;
+	room.place = [](uint32_t va) { return va == g_movedFrom ? g_movedTo : va; };
+	const CopyReport r = CopyCode(live, Va(live), kBytes, spot, copy, Va(copy), Va(stub), &room);
+	EmitSoftStore(stub, Va(live + kAt), kStore);
+	Check(r.result == CopyResult::Ok && r.offset == kBytes && r.moved == 1u, "a function with a store can be copied");
+
+	static float object[0x560u / 4u];
+	const auto run = [&](void *code) {
+		memset(object, 0, sizeof(object));
+		reinterpret_cast<void(__fastcall *)(float *)>(code)(object);
+		uint32_t called = 0u;
+		memcpy(&called, object, 4u);
+		return static_cast<int>(called) * 10 + static_cast<int>(object[0x55Cu / 4u]);
+	};
+	Check(run(live) == 11, "the function stores");
+	Check(run(copy) == 21, "the copy stores too and calls the moved function");
+	memset(live + kAt, 0x90, kStoreSize);
+	Check(run(copy) == 20, "the copy leaves the store out while it is blanked out");
+	Check(IsSameCode(live, taken, kBytes, 0u, spot), "a blanked out store is still the copied code");
+	live[kAt + 2u] = 0x11u;
+	Check(!IsSameCode(live, taken, kBytes, 0u, spot), "half a store is other code");
+	memcpy(live + kAt, kStore, kStoreSize);
+	live[1] ^= 1u;
+	Check(!IsSameCode(live, taken, kBytes, 0u, spot), "a change next to the store is seen");
+	const CopyReport over = CopyCode(live, Va(live), kAt + 5u, spot, copy, Va(copy), Va(stub));
+	Check(over.result != CopyResult::Ok, "a store past the end is refused");
+	VirtualFree(mem, 0u, MEM_RELEASE);
+}
+
 enum class Return { Push, Jump, PushAfterHop, Variable };
 
 static void TestInsert(Return kind)
@@ -221,6 +277,7 @@ int main()
 	TestRefusals();
 	TestSettling();
 	TestRunning();
+	TestStore();
 	TestAddresses();
 	for (const Return kind : { Return::Push, Return::Jump, Return::PushAfterHop, Return::Variable }) TestInsert(kind);
 	if (g_failed) std::printf("code copy: %d failed\n", g_failed);

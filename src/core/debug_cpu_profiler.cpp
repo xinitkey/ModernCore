@@ -2,6 +2,8 @@
 #include "debug_cpu_profiler.h"
 #include "debug_session.h"
 #include "scene_profile.h"
+#include "code_write_watch.h"
+#include "sample_pace.h"
 #include "gta_addrs.h"
 #include "patch.h"
 #include "../sim/code_copy.h"
@@ -18,6 +20,7 @@
 namespace mc {
 
 std::atomic<uint8_t>  g_simCpuPhase{ kSimPhaseGame };
+std::atomic<uint32_t> g_simCpuParts{ 0u };
 std::atomic<uint32_t> g_renderThreadId{ 0u };
 
 namespace {
@@ -49,6 +52,8 @@ uint32_t                 g_profSimTid   = 0;
 uint32_t                 g_profSelfTid  = 0;
 std::atomic<bool>        g_profStop{ false };
 std::vector<ProfSample>  g_samples;
+CodeWriteWatch           g_codeWrites; // of the game itself
+constexpr uint32_t       kGameCode = 0x00401000u, kGameCodeSize = 0x00456000u;
 bool                     g_requested = false; // [SimThread -> report worker] serialized by session finalization
 const char              *g_failure = nullptr;
 uint32_t                 g_missed = 0;
@@ -271,19 +276,26 @@ DWORD WINAPI CpuSamplerProc(LPVOID)
 	LARGE_INTEGER freq{};
 	QueryPerformanceFrequency(&freq);
 	DWORD interval = 2;
+	SamplePace pace;
+	if (const auto *code = reinterpret_cast<const uint8_t *>(static_cast<uintptr_t>(kGameCode)); IsReadableRange(code, kGameCodeSize))
+		g_codeWrites.Start(code, kGameCode, kGameCodeSize);
 	uintptr_t stackLo = 0, stackHi = 0;
 	while (!g_profStop.load(std::memory_order_acquire)) {
-		Sleep(interval);
+		Sleep(SamplePace::kStepMs);
 		// SessionStart publishes active after creating the worker. Only an explicit stop ends it.
 		if (!IsDebugSessionActive()) continue;
 		if (g_profStop.load(std::memory_order_relaxed) || !g_profSimH) break;
+		g_codeWrites.Look(kGameCodeSize / CodeWriteWatch::kPage / 8u);
+		const SamplePace::Look look = pace.Step(g_simCpuParts.load(std::memory_order_relaxed), interval);
+		if (look == SamplePace::Look::No) continue;
 		if (g_simInPaceSleep.load(std::memory_order_relaxed)) {
-			++g_sleepCnt;
+			g_sleepCnt += look == SamplePace::Look::Usual ? 1u : 0u;
 			continue;
 		}
 		if (g_samples.size() >= kMaxProfSamples) break;
 
 		ProfSample s{};
+		s.extra = look == SamplePace::Look::Extra;
 		LARGE_INTEGER t0{}, t1{};
 		QueryPerformanceCounter(&t0);
 		if (SuspendThread(g_profSimH) != static_cast<DWORD>(-1)) {
@@ -332,6 +344,7 @@ DWORD WINAPI CpuSamplerProc(LPVOID)
 		if (s.depth > 0u) g_samples.push_back(s);
 		else ++g_missed;
 	}
+	g_codeWrites.Stop();
 	return 0;
 }
 
@@ -595,7 +608,9 @@ void AppendCpuProfilerReport(std::string &out, double avgSimWorkMs, const DebugS
 	}
 
 	// --- [7g] & [7h] SimThread EIP + Call-Stack Profiler ---
-	if (profiled && !g_samples.empty()) {
+	size_t evenSamples = 0u;
+	for (const ProfSample &s : g_samples) evenSamples += s.extra ? 0u : 1u;
+	if (profiled && evenSamples) {
 		struct FnStat {
 			uint32_t    selfCnt   = 0;
 			uint32_t    inclCnt   = 0;
@@ -621,6 +636,7 @@ void AppendCpuProfilerReport(std::string &out, double avgSimWorkMs, const DebugS
 		};
 
 		for (const auto &s : g_samples) {
+			if (s.extra) continue;
 			depthSum += s.depth;
 			const uint8_t ph = (s.phase < kSimPhaseCount) ? s.phase : 0u;
 			++phaseTot[ph];
@@ -669,16 +685,16 @@ void AppendCpuProfilerReport(std::string &out, double avgSimWorkMs, const DebugS
 			}
 		}
 
-		const double totS = static_cast<double>(g_samples.size());
-		const double busyPct = (g_samples.size() + g_sleepCnt > 0u)
-			? (100.0 * totS / static_cast<double>(g_samples.size() + g_sleepCnt)) : 100.0;
+		const double totS = static_cast<double>(evenSamples);
+		const double busyPct = (evenSamples + g_sleepCnt > 0u)
+			? (100.0 * totS / static_cast<double>(evenSamples + g_sleepCnt)) : 100.0;
 		const double sampHz = (wallMs > 100.0)
-			? (static_cast<double>(g_samples.size() + g_sleepCnt) * 1000.0 / wallMs) : 0.0;
+			? (static_cast<double>(evenSamples + g_sleepCnt) * 1000.0 / wallMs) : 0.0;
 
 		out += "\n[7g. SIM THREAD CPU HOTSPOTS (SELF vs INCLUSIVE & PHASES)]\n";
 		_snprintf_s(line, sizeof(line), _TRUNCATE,
 		            "  Samples: active=%zu paceSleep=%u (non-pace share=%.1f%%, rate=%.0fHz, avgStack=%.1f)\n  By Module (Self%% / Incl%%):",
-		            g_samples.size(), g_sleepCnt, busyPct, sampHz, static_cast<double>(depthSum) / totS);
+		            evenSamples, g_sleepCnt, busyPct, sampHz, static_cast<double>(depthSum) / totS);
 		out += line;
 
 		std::vector<std::pair<std::string, uint32_t>> modOrder(modSelf.begin(), modSelf.end());
@@ -778,6 +794,18 @@ void AppendCpuProfilerReport(std::string &out, double avgSimWorkMs, const DebugS
 			            100.0 * st.inclCnt / totS, 100.0 * st.selfCnt / totS, fnLbl, st.inclCnt);
 			out += line;
 			++shownIncl;
+		}
+	}
+
+	if (profiled) {
+		std::array<CodeWriteWatch::Spot, CodeWriteWatch::kSpots> spots{};
+		const uint32_t places = g_codeWrites.Result(spots);
+		_snprintf_s(line, sizeof(line), _TRUNCATE, "\n[7h.1 GAME CODE REWRITTEN WHILE IT RUNS]\n  passes=%u places=%u not listed=%u\n",
+		            g_codeWrites.Passes(), places, g_codeWrites.Lost());
+		out += line;
+		for (uint32_t i = 0u; i < places && i < 16u; ++i) {
+			_snprintf_s(line, sizeof(line), _TRUNCATE, "    0x%08X seen changing %u times\n", spots[i].va, spots[i].times);
+			out += line;
 		}
 	}
 

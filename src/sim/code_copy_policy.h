@@ -11,6 +11,18 @@ namespace mc::sim {
 inline constexpr uint32_t kMaxCodeSize = 4096u;
 inline constexpr uint32_t kCallSize    = 5u;
 inline constexpr uint32_t kNoSoftCall  = UINT32_MAX;
+inline constexpr uint32_t kStoreSize   = 6u;
+
+// The one place of a function that another module blanks out and puts back: a call, or a store of six bytes.
+struct SoftSpot {
+	uint32_t       at    = kNoSoftCall;
+	const uint8_t *store = nullptr; // the store as it is when it is there, nullptr for a call
+
+	constexpr SoftSpot() = default;
+	constexpr SoftSpot(uint32_t callAt, const uint8_t *storeBytes = nullptr) : at(callAt), store(storeBytes) {}
+	uint32_t Size() const { return store ? kStoreSize : kCallSize; }
+	bool     Any() const { return at != kNoSoftCall; }
+};
 
 namespace code_detail {
 
@@ -132,6 +144,7 @@ struct InsertRoom {
 	const uint8_t *(*read)(uint32_t va, uint32_t bytes) = nullptr; // nullptr when that much cannot be read there
 	uint8_t       *dst   = nullptr; // room for kMaxInserts of kMaxInsertSize bytes each
 	uint32_t       dstVa = 0u, count = 0u;
+	uint32_t (*place)(uint32_t va) = nullptr; // where the function at va runs now
 	CodeInsert     inserts[kMaxInserts]{};
 };
 
@@ -202,12 +215,12 @@ inline bool CopyInsert(const uint8_t *src, uint32_t srcVa, uint32_t funcVa, uint
 
 // Copies the function at src (running at srcVa) so that it runs at dstVa. Follows the branches from the entry instead of
 // reading straight on: a jump that a mod wrote over half of an instruction leaves bytes behind that are not code.
-// The call at `soft` goes to softStub, which decides at run time.
-inline CopyReport CopyCode(const uint8_t *src, uint32_t srcVa, uint32_t size, uint32_t soft, uint8_t *dst, uint32_t dstVa, uint32_t softStub,
+// The call or store at `soft` becomes a call of softStub, which decides at run time.
+inline CopyReport CopyCode(const uint8_t *src, uint32_t srcVa, uint32_t size, SoftSpot soft, uint8_t *dst, uint32_t dstVa, uint32_t softStub,
                            InsertRoom *room = nullptr)
 {
 	CopyReport report;
-	if (!src || !dst || !size || size > kMaxCodeSize || (soft != kNoSoftCall && soft + kCallSize > size)) return report;
+	if (!src || !dst || !size || size > kMaxCodeSize || (soft.Any() && soft.at + soft.Size() > size)) return report;
 	enum : uint8_t { kUnseen, kStart, kInside };
 	uint8_t  seen[kMaxCodeSize] = {};
 	uint16_t open[512];
@@ -244,9 +257,9 @@ inline CopyReport CopyCode(const uint8_t *src, uint32_t srcVa, uint32_t size, ui
 		for (;;) {
 			if (at >= size) return stop(CopyResult::RunsPastTheEnd, at);
 			if (seen[at] == kStart) break;
-			const bool        isSoft = at == soft;
+			const bool        isSoft = at == soft.at;
 			const Instruction ins    = isSoft ? Instruction{} : DecodeInstruction(src + at, size - at);
-			const uint32_t    length = isSoft ? kCallSize : ins.length;
+			const uint32_t    length = isSoft ? soft.Size() : ins.length;
 			if (!length) return stop(CopyResult::UnknownInstruction, at);
 			for (uint32_t i = 0u; i < length; ++i)
 				if (seen[at + i] != kUnseen) return stop(CopyResult::OverlappingInstructions, at);
@@ -257,7 +270,8 @@ inline CopyReport CopyCode(const uint8_t *src, uint32_t srcVa, uint32_t size, ui
 			if (next > end) end = next;
 			if (isSoft) {
 				dst[at] = 0xE8u;
-				WriteRel32(dst + at + 1u, dstVa + next, softStub);
+				WriteRel32(dst + at + 1u, dstVa + at + kCallSize, softStub);
+				if (soft.store) dst[at + kCallSize] = 0x90u;
 				at = next;
 				continue;
 			}
@@ -282,6 +296,7 @@ inline CopyReport CopyCode(const uint8_t *src, uint32_t srcVa, uint32_t size, ui
 						if (insert) to = insert;
 						else report.leaves = srcVa + at;
 					}
+					if (op == 0xE8u && !ins.twoByte && room && room->place) to = room->place(to);
 					WriteRel32(dst + next - 4u, dstVa + next, to);
 					++report.moved;
 				}
@@ -340,6 +355,18 @@ inline void EmitSoftCall(uint8_t *p, uint32_t site)
 	p[n]   = 0xC3u;                                                                    // ret
 }
 
+// Where the soft store of a copy goes: done while the original has it in place. Changes the flags, so it only fits a store
+// whose flags nobody reads.
+inline void EmitSoftStore(uint8_t *p, uint32_t site, const uint8_t *store)
+{
+	uint32_t n = 0u;
+	p[n++] = 0x66u; p[n++] = 0x81u; p[n++] = 0x3Du; memcpy(p + n, &site, 4u); n += 4u; // cmp word ptr [site],
+	p[n++] = store[0]; p[n++] = store[1];                                              //     its first two bytes
+	p[n++] = 0x75u; p[n++] = static_cast<uint8_t>(kStoreSize);                         // jne ret
+	memcpy(p + n, store, kStoreSize); n += kStoreSize;
+	p[n] = 0xC3u;                                                                      // ret
+}
+
 // Runs in place of the function's first instructions: asks pick(arg) where to go on. Keeps ecx and edx, eax holds nothing yet.
 inline void EmitEntry(uint8_t *p, uint32_t va, uint32_t arg, uint32_t pick)
 {
@@ -361,12 +388,19 @@ inline bool IsSoftCallKnown(const uint8_t *call)
 	return call[0] == 0xE8u || memcmp(call, kBlank, kCallSize) == 0;
 }
 
-// True while the live function is the one that was copied. The head holds our own jump and is left out.
-inline bool IsSameCode(const uint8_t *live, const uint8_t *copied, uint32_t size, uint32_t head, uint32_t soft)
+inline bool IsSoftKnown(const uint8_t *spot, const SoftSpot &soft)
 {
-	if (soft == kNoSoftCall) return memcmp(live + head, copied + head, size - head) == 0;
-	const uint32_t after = soft + kCallSize;
-	return IsSoftCallKnown(live + soft) && memcmp(live + head, copied + head, soft - head) == 0 &&
+	static constexpr uint8_t kBlank[kStoreSize] = { 0x90u, 0x90u, 0x90u, 0x90u, 0x90u, 0x90u };
+	if (!soft.store) return IsSoftCallKnown(spot);
+	return memcmp(spot, soft.store, kStoreSize) == 0 || memcmp(spot, kBlank, kStoreSize) == 0;
+}
+
+// True while the live function is the one that was copied. The head holds our own jump and is left out.
+inline bool IsSameCode(const uint8_t *live, const uint8_t *copied, uint32_t size, uint32_t head, SoftSpot soft)
+{
+	if (!soft.Any()) return memcmp(live + head, copied + head, size - head) == 0;
+	const uint32_t after = soft.at + soft.Size();
+	return IsSoftKnown(live + soft.at, soft) && memcmp(live + head, copied + head, soft.at - head) == 0 &&
 	       memcmp(live + after, copied + after, size - after) == 0;
 }
 
