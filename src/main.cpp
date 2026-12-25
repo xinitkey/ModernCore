@@ -47,6 +47,7 @@
 #include "sim/renderer_opt.h"
 #include "sim/rw_math_opt.h"
 #include "sim/fx_parent_lifetime.h"
+#include "sim/png_checksum.h"
 #include "sim/sign_text_order.h"
 #include "sim/subtick_engine.h"
 #include "sim/world_priority_budget.h"
@@ -451,6 +452,7 @@ void OnMainDeviceReady(mc::gfx::ProxyD3D11Device9 *dev)
 	mc::sim::InstallOcclusionOff();
 	mc::sim::InstallBuildingDnVertColOpt(dev->IsRetainedReady(), &mc::retained::IsBuildingDnRetainedActive);
 	mc::sim::InstallModelInfoHashOpt();
+	mc::sim::InstallPngChecksum();
 	mc::sim::InstallDsoundAplCache();
 	mc::sim::InstallVirtualProtectRwxCache();
 	mc::sim::InstallVehEnvMapCoeffCache();
