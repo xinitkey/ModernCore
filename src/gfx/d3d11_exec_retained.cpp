@@ -1,4 +1,5 @@
 // Copyright (c) 2026 Softik Inquisitor (https://t.me/softik_inquisitor). SPDX-License-Identifier: CC-BY-NC-SA-4.0 (see LICENSE).
+#include "test_upd_box.h"
 #include "d3d11_cmd_stream.h"
 #include "tex_upload_policy.h"
 #include "rhw_reproj_policy.h"
@@ -684,7 +685,7 @@ void D3D11Executor::UploadTex2DZeroStall(const CmdUploadTex2D &c, const uint8_t 
 			m_ctx->UpdateSubresource(c.tex, c.subres, nullptr, src, c.rowPitch, 0u);
 		} else {
 			const D3D11_BOX box{ c.x, c.y, 0u, c.x + c.w, c.y + c.h, 1u };
-			m_ctx->UpdateSubresource(c.tex, c.subres, &box, src, c.rowPitch, 0u);
+			UpdBox(m_ctx, c.tex, c.subres, &box, src, c.rowPitch, 0u);
 		}
 	};
 	// Zero-stall lazy 6-slot STAGING ring for BGRA8 textures >=64 KB (CEF layers, 256x256/512x128 & partial OnPaint rects):

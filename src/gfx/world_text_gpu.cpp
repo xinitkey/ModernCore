@@ -1,4 +1,5 @@
 // Copyright (c) 2026 Softik Inquisitor (https://t.me/softik_inquisitor). SPDX-License-Identifier: CC-BY-NC-SA-4.0 (see LICENSE).
+#include "test_upd_box.h"
 #include "world_text_gpu.h"
 #include "d3d11_shaders.h"
 #include "font_atlas.h"
@@ -788,7 +789,7 @@ void WorldTextGpuRenderer::UploadAtlas(ID3D11DeviceContext *ctx)
 	const uint32_t y1 = (m_dirtyY1 <= kAtlasSize) ? m_dirtyY1 : kAtlasSize;
 	if (y1 > y0) {
 		const D3D11_BOX box{ 0u, y0, 0u, kAtlasSize, y1, 1u };
-		ctx->UpdateSubresource(m_atlasTex, 0u, &box,
+		UpdBox(ctx, m_atlasTex, 0u, &box,
 		                       m_atlasCpu.data() + static_cast<size_t>(y0) * kAtlasSize * 4u,
 		                       kAtlasSize * 4u, 0u);
 	}
@@ -1057,7 +1058,7 @@ void WorldTextGpuRenderer::Draw(ID3D11DeviceContext *ctx, const D3DMATRIX &view,
 				const uint32_t first = grew ? 0u : startInst;
 				const D3D11_BOX bx{ first * sizeof(GlyphInstance), 0u, 0u,
 				                    static_cast<UINT>(m_insts.size() * sizeof(GlyphInstance)), 1u, 1u };
-				ctx->UpdateSubresource(m_instBuf[m_instRingIdx], 0u, &bx, m_insts.data() + first, 0u, 0u);
+				UpdBox(ctx, m_instBuf[m_instRingIdx], 0u, &bx, m_insts.data() + first, 0u, 0u);
 			} else if (batchCount) {
 				const uint32_t first = m_canAppendInst && !grew ? startInst : 0u;
 				const D3D11_MAP mode = first ? D3D11_MAP_WRITE_NO_OVERWRITE : D3D11_MAP_WRITE_DISCARD;

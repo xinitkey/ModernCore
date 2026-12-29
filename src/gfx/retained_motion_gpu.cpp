@@ -1,4 +1,5 @@
 // Copyright (c) 2026 Softik Inquisitor (https://t.me/softik_inquisitor). SPDX-License-Identifier: CC-BY-NC-SA-4.0 (see LICENSE).
+#include "test_upd_box.h"
 #include "retained_gpu.h"
 #include "mapped_upload.h"
 #include "../core/log.h"
@@ -43,7 +44,7 @@ bool RetainedGpuRenderer::InitMotionResources()
 		if (m_ctx) {
 			if (m_updateUploads) {
 				const D3D11_BOX bx{ 0u, 0u, 0u, static_cast<UINT>(sizeof(ident)), 1u, 1u };
-				m_ctx->UpdateSubresource(m_motionBuf[i], 0, &bx, &ident, 0, 0);
+				UpdBox(m_ctx, m_motionBuf[i], 0, &bx, &ident, 0, 0);
 			} else {
 				D3D11_MAPPED_SUBRESOURCE ms{};
 				if (SUCCEEDED(m_ctx->Map(m_motionBuf[i], 0, D3D11_MAP_WRITE_DISCARD, 0, &ms))) {
@@ -123,7 +124,7 @@ bool RetainedGpuRenderer::WriteMotionDeltas(ID3D11DeviceContext *ctx, const GpuM
 		m_motionUseDefault[m_ringIdx] = true;
 	}
 	const D3D11_BOX box{ 0u, 0u, 0u, bytes, 1u, 1u };
-	ctx->UpdateSubresource(buf, 0, &box, deltas, 0, 0);
+	UpdBox(ctx, buf, 0, &box, deltas, 0, 0);
 	m_motionInvalid[m_ringIdx] = false;
 	return true;
 }

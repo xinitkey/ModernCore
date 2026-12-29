@@ -1,4 +1,5 @@
 // Copyright (c) 2026 Softik Inquisitor (https://t.me/softik_inquisitor). SPDX-License-Identifier: CC-BY-NC-SA-4.0 (see LICENSE).
+#include "test_upd_box.h"
 #include "retained_gpu.h"
 #include "retained_frustum.h"
 #include "d3d11_shaders.h"
@@ -226,7 +227,7 @@ void RetainedGpuRenderer::StageCopyToDefaultBuf(ID3D11Buffer *dst, uint32_t dstO
 	if (!dst || !m_ctx || !src || bytes == 0u) return;
 	const auto updateDirect = [&]() {
 		const D3D11_BOX box{ dstOff, 0u, 0u, dstOff + bytes, 1u, 1u };
-		m_ctx->UpdateSubresource(dst, 0, &box, src, 0, 0);
+		UpdBox(m_ctx, dst, 0, &box, src, 0, 0);
 	};
 	if (!m_megaStageBuf || m_useDefaultSrvRing || bytes > kMegaStageBytes) return updateDirect();
 	const uint32_t alignedOff = (m_megaStageOff + 15u) & ~15u;
@@ -489,7 +490,7 @@ void RetainedGpuRenderer::ExecuteSkinnedBatch(const RetainedFrameEnv &env, const
 	if (m_updateUploads) {
 		const UINT b0 = boneF4Base * 16u;
 		const D3D11_BOX bx{ b0, 0u, 0u, b0 + nF4 * 16u, 1u, 1u };
-		m_ctx->UpdateSubresource(m_boneBuf[m_ringIdx], 0, &bx, boneFloat4s, 0, 0);
+		UpdBox(m_ctx, m_boneBuf[m_ringIdx], 0, &bx, boneFloat4s, 0, 0);
 	} else if (m_prepSkipDraw && !m_useDefaultSrvRing) {
 		const uint32_t endF4 = boneF4Base + nF4;
 		if (m_boneCpu.size() < endF4 * 4u) m_boneCpu.resize(endF4 * 4u);
@@ -861,10 +862,10 @@ void RetainedGpuRenderer::ExecuteIm3DBatch(const RetainedFrameEnv &env, const Wo
 	if (m_updateUploads) {
 		const UINT vb0 = baseV * static_cast<UINT>(sizeof(WorldIm3DVertex));
 		const D3D11_BOX vbx{ vb0, 0u, 0u, vb0 + nV * static_cast<UINT>(sizeof(WorldIm3DVertex)), 1u, 1u };
-		m_ctx->UpdateSubresource(m_im3dVb[ms], 0, &vbx, verts, 0, 0);
+		UpdBox(m_ctx, m_im3dVb[ms], 0, &vbx, verts, 0, 0);
 		const UINT ib0 = baseI * static_cast<UINT>(sizeof(uint32_t));
 		const D3D11_BOX ibx{ ib0, 0u, 0u, ib0 + nI * static_cast<UINT>(sizeof(uint32_t)), 1u, 1u };
-		m_ctx->UpdateSubresource(m_im3dIb[ms], 0, &ibx, indices, 0, 0);
+		UpdBox(m_ctx, m_im3dIb[ms], 0, &ibx, indices, 0, 0);
 	} else if (m_prepSkipDraw && !m_useDefaultSrvRing) {
 		if (m_im3dVbCpu.size() < baseV + nV) m_im3dVbCpu.resize(baseV + nV);
 		memcpy(m_im3dVbCpu.data() + baseV, verts, nV * sizeof(WorldIm3DVertex));

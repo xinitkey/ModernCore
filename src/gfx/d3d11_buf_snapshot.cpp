@@ -1,4 +1,5 @@
 // Copyright (c) 2026 Softik Inquisitor (https://t.me/softik_inquisitor). SPDX-License-Identifier: CC-BY-NC-SA-4.0 (see LICENSE).
+#include "test_upd_box.h"
 #include "d3d11_cmd_stream.h"
 #include "d3d_util.h"
 #include "../core/log.h"
@@ -268,7 +269,7 @@ void D3D11Executor::HandleUploadBuffer(const FrameCmdBuffer &buf, const CmdUploa
 			m_ctx->UpdateSubresource(c.buf, 0, nullptr, src, 0, 0);
 		} else {
 			D3D11_BOX box{ c.dstOff, 0u, 0u, c.dstOff + c.size, 1u, 1u };
-			m_ctx->UpdateSubresource(c.buf, 0, &box, src, 0, 0);
+			UpdBox(m_ctx, c.buf, 0, &box, src, 0, 0);
 		}
 	}
 	if (profExec) {

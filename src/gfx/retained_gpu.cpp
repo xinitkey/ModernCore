@@ -1,4 +1,5 @@
 // Copyright (c) 2026 Softik Inquisitor (https://t.me/softik_inquisitor). SPDX-License-Identifier: CC-BY-NC-SA-4.0 (see LICENSE).
+#include "test_upd_box.h"
 #include "retained_gpu.h"
 #include "retained_frustum.h"
 #include "d3d_util.h"
@@ -351,7 +352,7 @@ void RetainedGpuRenderer::UploadDrawItems(uint32_t drawBase, const GpuDrawItem *
 	if (m_updateUploads) {
 		const UINT b0 = drawBase * static_cast<UINT>(sizeof(GpuDrawItem));
 		const D3D11_BOX bx{ b0, 0u, 0u, b0 + count * static_cast<UINT>(sizeof(GpuDrawItem)), 1u, 1u };
-		m_ctx->UpdateSubresource(m_drawBuf[m_ringIdx], 0, &bx, src, 0, 0);
+		UpdBox(m_ctx, m_drawBuf[m_ringIdx], 0, &bx, src, 0, 0);
 		return;
 	}
 	if (m_prepSkipDraw && !m_useDefaultSrvRing) {
@@ -374,7 +375,7 @@ void RetainedGpuRenderer::UploadInitArgs(uint32_t argsBase, const IndirectArgs *
 	if (m_updateUploads) {
 		const UINT b0 = argsBase * static_cast<UINT>(sizeof(IndirectArgs));
 		const D3D11_BOX bx{ b0, 0u, 0u, b0 + count * static_cast<UINT>(sizeof(IndirectArgs)), 1u, 1u };
-		m_ctx->UpdateSubresource(m_initArgsBuf[m_ringIdx], 0, &bx, src, 0, 0);
+		UpdBox(m_ctx, m_initArgsBuf[m_ringIdx], 0, &bx, src, 0, 0);
 		return;
 	}
 	const bool doDiscard = !m_mapNoOverwriteSrv || !m_initArgsDiscarded || argsBase == 0u;
@@ -391,7 +392,7 @@ void RetainedGpuRenderer::UploadSbInitArgs(uint32_t sbBase, const SbIndirectArgs
 	if (m_updateUploads) {
 		const UINT b0 = sbBase * static_cast<UINT>(sizeof(SbIndirectArgs));
 		const D3D11_BOX bx{ b0, 0u, 0u, b0 + count * static_cast<UINT>(sizeof(SbIndirectArgs)), 1u, 1u };
-		m_ctx->UpdateSubresource(m_sbInitArgsBuf[m_ringIdx], 0, &bx, src, 0, 0);
+		UpdBox(m_ctx, m_sbInitArgsBuf[m_ringIdx], 0, &bx, src, 0, 0);
 		return;
 	}
 	if (m_prepSkipDraw && !m_useDefaultSrvRing) {
