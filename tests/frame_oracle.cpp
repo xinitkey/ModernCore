@@ -87,7 +87,7 @@ void CheckPicture(const uint32_t *got)
 	if (!o->valid || o->id != a) o = &g_or[b & 63u];
 	if (!o->valid || (o->id != a && o->id != b)) {
 		++g_st.unknown;
-		if (g_shown < 8) { ++g_shown; std::printf("  UNKNOWN picture %08X %08X last=%u\n", got[0], got[1], g_lastId); }
+		if (g_shown < 4) { ++g_shown; std::printf("  UNKNOWN picture %08X %08X last=%u\n", got[0], got[1], g_lastId); }
 		ReleaseSRWLockExclusive(&g_lock);
 		return;
 	}
@@ -115,7 +115,7 @@ void CheckPicture(const uint32_t *got)
 	if (plain) ++g_st.bad;
 	else if (fromRt) ++g_st.rtBad;
 	if (next) ++g_st.rtNext;
-	if (plain && g_shown < 8) {
+	if (plain && g_shown < 4) {
 		++g_shown;
 		std::printf("  BAD %s id=%u a=%u b=%u cells=%d rt=%d next=%d\n  ops=%s\n%s", rep ? "repeat" : "game", o->id, a, b,
 		            plain, fromRt, next, o->ops.c_str(), map);
@@ -186,12 +186,22 @@ struct T { float x, y, z, w; DWORD c; float u, v; };
 constexpr DWORD kFvf3d = D3DFVF_XYZ | D3DFVF_DIFFUSE | D3DFVF_TEX1, kFvfHud = D3DFVF_XYZRHW | D3DFVF_DIFFUSE | D3DFVF_TEX1;
 struct Quad { int x0, y0, x1, y1; float d; uint32_t c; bool valid; };
 constexpr int kSlots = 16, kVbs = 9;
-struct Mode { const char *name; bool preRead, midRead, mask, ownPass, uploads; };
+constexpr int kPlates = 4;
+struct Mode { const char *name; bool preRead, midRead, mask, ownPass; int uploads; bool texts; int ring; };
+// uploads: 1 dynamic buffers, 2 static ones, 3 both. ring: the length of a ring like the one RenderWare draws from.
 
 struct Game {
 	IDirect3DDevice9 *dev = nullptr;
 	IDirect3DSurface9 *mainRt = nullptr, *mainDs = nullptr, *rt[3]{}, *ds[2]{}, *sys[2]{};
-	IDirect3DTexture9 *tex[3]{};
+	IDirect3DTexture9 *tex[3]{}, *plate[kPlates]{};
+	ProxyD3D11Device9 *proxy = nullptr;
+	Img plateImg[kPlates]{};
+	bool plateReady[kPlates]{};
+	uint32_t copies = 0u, refused = 0u;
+	static constexpr int kRingMax = 64;
+	IDirect3DVertexBuffer9 *ring3d = nullptr, *ringHud = nullptr;
+	int ringLen = 0, pos3d = 0, posHud = 0;
+	bool ringOnly = false;
 	IDirect3DVertexBuffer9 *vb[kVbs]{};
 	IDirect3DIndexBuffer9 *ib = nullptr;
 	Quad q[kVbs][kSlots]{};
@@ -216,6 +226,8 @@ struct Game {
 			if (FAILED(dev->CreateTexture(w[i], h[i], 1, D3DUSAGE_RENDERTARGET, D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, &tex[i], nullptr)) ||
 			    FAILED(tex[i]->GetSurfaceLevel(0, &rt[i]))) return false;
 		}
+		for (auto &p : plate)
+			if (FAILED(dev->CreateTexture(512, 512, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &p, nullptr))) return false;
 		for (int i = 0; i < 2; ++i) {
 			if (FAILED(dev->CreateDepthStencilSurface(w[i], h[i], D3DFMT_D24S8, D3DMULTISAMPLE_NONE, 0, FALSE, &ds[i], nullptr)) ||
 			    FAILED(dev->CreateOffscreenPlainSurface(w[i], h[i], D3DFMT_A8R8G8B8, D3DPOOL_SYSTEMMEM, &sys[i], nullptr))) return false;
@@ -225,6 +237,9 @@ struct Game {
 			if (FAILED(dev->CreateVertexBuffer(kSlots * 4 * sizeof(V), usage, kFvf3d, b < 7 ? D3DPOOL_DEFAULT : D3DPOOL_MANAGED, &vb[b], nullptr)))
 				return false;
 		}
+		if (FAILED(dev->CreateVertexBuffer(kRingMax * 4 * sizeof(V), D3DUSAGE_DYNAMIC | D3DUSAGE_WRITEONLY, 0, D3DPOOL_DEFAULT, &ring3d, nullptr)) ||
+		    FAILED(dev->CreateVertexBuffer(kRingMax * 4 * sizeof(T), D3DUSAGE_DYNAMIC | D3DUSAGE_WRITEONLY, 0, D3DPOOL_DEFAULT, &ringHud, nullptr)))
+			return false;
 		if (FAILED(dev->CreateIndexBuffer(12, D3DUSAGE_WRITEONLY, D3DFMT_INDEX16, D3DPOOL_MANAGED, &ib, nullptr))) return false;
 		void *p = nullptr;
 		if (FAILED(ib->Lock(0, 0, &p, 0))) return false;
@@ -314,25 +329,37 @@ struct Game {
 		if (colour) for (auto &p : Target().p) p = { c, false };
 		if (depth) for (auto &z : Depth().z) z = 1.0e9f;
 	}
-	int PickSource(uint32_t &flat, bool texOk)
+	const Img *PickSource(uint32_t &flat, bool texOk)
 	{
 		int src = -1;
 		const uint32_t k = Rnd(10u);
 		if (texOk && k < 2u) { const int s = static_cast<int>(Rnd(3u)); if (s != cur && offReady[s]) src = s; }
-		dev->SetTexture(0, src >= 0 ? tex[src] : nullptr);
+		int pl = -1;
+		if (texOk && k >= 2u && k < 4u) { const int s = static_cast<int>(Rnd(kPlates)); if (plateReady[s]) pl = s; }
+		dev->SetTexture(0, src >= 0 ? tex[src] : (pl >= 0 ? plate[pl] : nullptr));
 		flat = 0u;
-		if (src < 0 && k > 6u) { flat = Colour(); dev->SetRenderState(D3DRS_TEXTUREFACTOR, flat); }
-		dev->SetTextureStageState(0, D3DTSS_COLORARG1, static_cast<DWORD>(src >= 0 ? D3DTA_TEXTURE : (flat ? D3DTA_TFACTOR : D3DTA_DIFFUSE)));
-		return src;
+		if (src < 0 && pl < 0 && k > 6u) { flat = Colour(); dev->SetRenderState(D3DRS_TEXTUREFACTOR, flat); }
+		dev->SetTextureStageState(0, D3DTSS_COLORARG1, static_cast<DWORD>(src >= 0 || pl >= 0 ? D3DTA_TEXTURE : (flat ? D3DTA_TFACTOR : D3DTA_DIFFUSE)));
+		return src >= 0 ? &off[src] : (pl >= 0 ? &plateImg[pl] : nullptr);
+	}
+	int RingPut(IDirect3DVertexBuffer9 *b, int &pos, const void *data, UINT quad, char mark)
+	{
+		const bool wrap = pos >= ringLen;
+		if (wrap) { pos = 0; char t[4] = { mark, '!', ' ', 0 }; ops += t; }
+		void *p = nullptr;
+		if (FAILED(b->Lock(static_cast<UINT>(pos) * quad, quad, &p, wrap ? D3DLOCK_DISCARD : D3DLOCK_NOOVERWRITE))) return -1;
+		memcpy(p, data, quad);
+		b->Unlock();
+		return pos++;
 	}
 	void Draw3d(bool zw)
 	{
 		uint32_t flat = 0u;
-		const int src = PickSource(flat, true);
+		const Img *const src = PickSource(flat, true);
 		dev->SetRenderState(D3DRS_ZENABLE, TRUE);
 		dev->SetRenderState(D3DRS_ZWRITEENABLE, zw);
 		dev->SetFVF(kFvf3d);
-		const int b = static_cast<int>(Rnd(kVbs + 1));
+		const int b = ringOnly ? kVbs : static_cast<int>(Rnd(kVbs + 1));
 		Quad r{};
 		int s = 0;
 		if (b == kVbs) r = NewQuad(false);
@@ -347,18 +374,24 @@ struct Game {
 		if (b == kVbs) {
 			V v[4];
 			Put(v, r);
-			dev->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, v, sizeof(V));
+			if (ringLen) {
+				const int at = RingPut(ring3d, pos3d, v, 4 * sizeof(V), 'r');
+				if (at < 0) return;
+				dev->SetStreamSource(0, ring3d, 0, sizeof(V));
+				if (Rnd(2u)) dev->DrawPrimitive(D3DPT_TRIANGLESTRIP, static_cast<UINT>(at * 4), 2);
+				else { dev->SetIndices(ib); dev->DrawIndexedPrimitive(D3DPT_TRIANGLELIST, at * 4, 0, 4, 0, 2); }
+			} else dev->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, v, sizeof(V));
 		} else {
 			dev->SetStreamSource(0, vb[b], 0, sizeof(V));
 			if (Rnd(2u)) dev->DrawPrimitive(D3DPT_TRIANGLESTRIP, static_cast<UINT>(s * 4), 2);
 			else { dev->SetIndices(ib); dev->DrawIndexedPrimitive(D3DPT_TRIANGLELIST, s * 4, 0, 4, 0, 2); }
 		}
-		Paint(r, sx, sy, true, zw, src >= 0 ? &off[src] : nullptr, flat, flat != 0u);
+		Paint(r, sx, sy, true, zw, src, flat, flat != 0u);
 	}
 	void DrawHud(const Quad &r, bool mark)
 	{
 		uint32_t flat = 0u;
-		const int src = PickSource(flat, !mark);
+		const Img *const src = PickSource(flat, !mark);
 		if (mark) { flat = 0u; dev->SetTextureStageState(0, D3DTSS_COLORARG1, D3DTA_DIFFUSE); }
 		dev->SetRenderState(D3DRS_ZENABLE, FALSE);
 		dev->SetFVF(kFvfHud);
@@ -368,14 +401,23 @@ struct Game {
 			v[i] = { static_cast<float>(cx * kW / kG), static_cast<float>(cy * kH / kG), 0.5f, 1.0f, r.c,
 			         static_cast<float>(cx) / kG, static_cast<float>(cy) / kG };
 		}
-		dev->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, v, sizeof(T));
-		Paint(r, 0, 0, false, false, src >= 0 ? &off[src] : nullptr, flat, flat != 0u);
+		if (ringLen) {
+			const int at = RingPut(ringHud, posHud, v, 4 * sizeof(T), 'h');
+			if (at < 0) return;
+			dev->SetStreamSource(0, ringHud, 0, sizeof(T));
+			dev->DrawPrimitive(D3DPT_TRIANGLESTRIP, static_cast<UINT>(at * 4), 2);
+		} else dev->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, v, sizeof(T));
+		Paint(r, 0, 0, false, false, src, flat, flat != 0u);
 	}
 	void Mark(int x) { DrawHud({ x, 0, x + 1, 1, 0.0f, IdColour(id), true }, true); }
-	void Many(int n, bool zw, bool uploads)
+	static int PickVb(int uploads)
+	{
+		return uploads == 1 ? static_cast<int>(Rnd(4u)) : (uploads == 2 ? 4 + static_cast<int>(Rnd(kVbs - 4)) : static_cast<int>(Rnd(kVbs)));
+	}
+	void Many(int n, bool zw, int uploads)
 	{
 		for (int i = 0; i < n; ++i) {
-			if (uploads && Rnd(4u) == 0u) Fill(static_cast<int>(Rnd(kVbs)));
+			if (uploads && Rnd(4u) == 0u) Fill(PickVb(uploads));
 			Draw3d(zw);
 		}
 	}
@@ -395,7 +437,20 @@ struct Game {
 		sys[k]->UnlockRect();
 		if (bad && readBad++ < 4u) std::printf("  READ id=%u target=%d wrong cells=%d ops=%s\n", id, k, bad, ops.c_str());
 	}
-	void Pass(int k, bool read, bool uploads)
+	void Texts()
+	{
+		for (uint32_t i = 1u + Rnd(4u); i; --i) {
+			Pass(0, false, 0);
+			const int p = static_cast<int>(Rnd(kPlates));
+			if (proxy->CopyTargetToTexture(static_cast<D11Texture9 *>(tex[0]), static_cast<D11Texture9 *>(plate[p]))) {
+				plateImg[p] = off[0];
+				plateReady[p] = true;
+				++copies;
+				Note("T%d ", p);
+			} else ++refused;
+		}
+	}
+	void Pass(int k, bool read, int uploads)
 	{
 		Bind(k);
 		Note(k == 2 ? "M%d " : "P%d ", k);
@@ -408,10 +463,13 @@ struct Game {
 	{
 		++id;
 		ops.clear();
+		if (ringLen != m.ring) { ringLen = m.ring; pos3d = posHud = kRingMax; }
+		ringOnly = m.ring != 0 && m.uploads == 0;
 		const auto rest = [] { if (Rnd(3u) == 0u) Sleep(Rnd(4u)); };
 		dev->BeginScene();
-		if (m.uploads) for (uint32_t i = Rnd(4u); i; --i) Fill(static_cast<int>(Rnd(kVbs)));
+		if (m.uploads) for (uint32_t i = Rnd(4u); i; --i) Fill(PickVb(m.uploads));
 		if (m.ownPass) for (uint32_t i = Rnd(3u); i; --i) { Pass(static_cast<int>(Rnd(2u)), m.preRead && Rnd(3u), m.uploads); rest(); }
+		if (m.texts && Rnd(3u) == 0u) Texts();
 		Bind(-1);
 		Note("C%d ", 0);
 		Clear(true, true);
@@ -423,6 +481,7 @@ struct Game {
 			Note("w%d ", static_cast<int>(i));
 			Many(2 + static_cast<int>(Rnd(4u)), Rnd(3u) != 0u, m.uploads);
 			if (m.ownPass && Rnd(3u) == 0u) { Pass(static_cast<int>(Rnd(2u)), m.midRead && Rnd(2u), m.uploads); Bind(-1); }
+			if (m.texts && Rnd(6u) == 0u) { Texts(); Bind(-1); }
 			rest();
 		}
 		Note("H%d ", 0);
@@ -440,7 +499,7 @@ struct Game {
 
 int main(int argc, char **argv)
 {
-	const DWORD perMode = argc > 1 ? static_cast<DWORD>(atoi(argv[1])) : 5000u;
+	const DWORD perMode = argc > 1 ? static_cast<DWORD>(atoi(argv[1])) : 4000u;
 	std::setvbuf(stdout, nullptr, _IONBF, 0);
 	timeBeginPeriod(1);
 	g_view._11 = g_view._22 = g_view._33 = g_view._44 = 1.0f;
@@ -485,12 +544,15 @@ int main(int argc, char **argv)
 	});
 	static Game g;
 	g.dev = dev;
+	g.proxy = dev;
 	if (!g.Init()) { std::printf("resources failed\n"); return 2; }
 	const Mode modes[] = {
-		{ "plain", false, false, false, false, false }, { "uploads", false, false, false, false, true },
-		{ "passes", false, false, false, true, true },  { "mask", false, false, true, false, true },
-		{ "passes+mask", false, false, true, true, true }, { "read before", true, false, true, true, true },
-		{ "read anywhere", true, true, true, true, true }, { "read, no uploads", true, true, true, true, false },
+		{ "plain", false, false, false, false, 0, false, 0 },       { "static", false, false, false, false, 2, false, 0 },
+		{ "dynamic", false, false, false, false, 1, false, 0 },     { "ring 40", false, false, false, false, 0, false, 40 },
+		{ "ring 12", false, false, false, false, 0, false, 12 },    { "ring+mask", false, false, true, false, 0, false, 40 },
+		{ "ring+texts", false, false, false, false, 0, true, 40 },  { "ring+texts+mask", false, false, true, true, 0, true, 40 },
+		{ "mask", false, false, true, false, 0, false, 0 },         { "texts", false, false, false, false, 0, true, 0 },
+		{ "ring+read", true, false, true, true, 0, false, 40 },     { "all", true, true, true, true, 3, true, 40 },
 	};
 	uint32_t total = 0u;
 	for (const Mode &m : modes) {
@@ -498,14 +560,14 @@ int main(int argc, char **argv)
 		g_st = {};
 		g_shown = 0;
 		ReleaseSRWLockExclusive(&g_lock);
-		g.reads = g.readBad = 0u;
+		g.reads = g.readBad = g.copies = g.refused = 0u;
 		std::printf("== %s\n", m.name);
 		const DWORD t0 = GetTickCount();
 		uint32_t frames = 0u;
 		while (GetTickCount() - t0 < perMode) { g.Frame(m); ++frames; }
 		AcquireSRWLockExclusive(&g_lock);
-		std::printf("%-16s frames=%u pics=%u game=%u repeats=%u torn=%u BAD=%u rtBad=%u next=%u unknown=%u reads=%u readBad=%u\n", m.name, frames,
-		            g_st.pics, g_st.sims, g_st.reps, g_st.torn, g_st.bad, g_st.rtBad, g_st.rtNext, g_st.unknown, g.reads, g.readBad);
+		std::printf("%-16s frames=%u pics=%u game=%u repeats=%u torn=%u BAD=%u rtBad=%u next=%u unknown=%u reads=%u readBad=%u copies=%u refused=%u\n", m.name, frames,
+		            g_st.pics, g_st.sims, g_st.reps, g_st.torn, g_st.bad, g_st.rtBad, g_st.rtNext, g_st.unknown, g.reads, g.readBad, g.copies, g.refused);
 		total += g_st.bad + g_st.torn + g_st.unknown + g.readBad;
 		ReleaseSRWLockExclusive(&g_lock);
 	}
