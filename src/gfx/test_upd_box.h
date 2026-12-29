@@ -6,9 +6,11 @@
 
 namespace mc::gfx {
 
+inline bool g_emulatedLists = false; // set where the lists are created
+
 inline void UpdBox(ID3D11DeviceContext *ctx, ID3D11Resource *res, UINT sub, const D3D11_BOX *box, const void *src, UINT rowPitch, UINT depthPitch)
 {
-	if (box && ctx->GetType() == D3D11_DEVICE_CONTEXT_DEFERRED) {
+	if (g_emulatedLists && box && ctx->GetType() == D3D11_DEVICE_CONTEXT_DEFERRED) {
 		size_t back = 0u;
 		D3D11_RESOURCE_DIMENSION dim = D3D11_RESOURCE_DIMENSION_UNKNOWN;
 		res->GetType(&dim);

@@ -1,4 +1,5 @@
 // Copyright (c) 2026 Softik Inquisitor (https://t.me/softik_inquisitor). SPDX-License-Identifier: CC-BY-NC-SA-4.0 (see LICENSE).
+#include "test_upd_box.h"
 #include "d3d11_cmd_stream.h"
 #include "rhw_reproj_policy.h"
 #include "d3d_util.h"
@@ -19,13 +20,13 @@ namespace mc::gfx {
 static void SetVsCb1(ID3D11DeviceContext1 *ctx, UINT slot, UINT count, ID3D11Buffer *const *bufs, const UINT *firsts, const UINT *counts)
 {
 	ID3D11Buffer *none[14] = {};
-	if (ctx->GetType() == D3D11_DEVICE_CONTEXT_DEFERRED) ctx->VSSetConstantBuffers(slot, count, none);
+	if (g_emulatedLists && ctx->GetType() == D3D11_DEVICE_CONTEXT_DEFERRED) ctx->VSSetConstantBuffers(slot, count, none);
 	ctx->VSSetConstantBuffers1(slot, count, bufs, firsts, counts);
 }
 static void SetPsCb1(ID3D11DeviceContext1 *ctx, UINT slot, UINT count, ID3D11Buffer *const *bufs, const UINT *firsts, const UINT *counts)
 {
 	ID3D11Buffer *none[14] = {};
-	if (ctx->GetType() == D3D11_DEVICE_CONTEXT_DEFERRED) ctx->PSSetConstantBuffers(slot, count, none);
+	if (g_emulatedLists && ctx->GetType() == D3D11_DEVICE_CONTEXT_DEFERRED) ctx->PSSetConstantBuffers(slot, count, none);
 	ctx->PSSetConstantBuffers1(slot, count, bufs, firsts, counts);
 }
 

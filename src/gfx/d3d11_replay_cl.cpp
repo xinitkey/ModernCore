@@ -1,4 +1,5 @@
 // Copyright (c) 2026 Softik Inquisitor (https://t.me/softik_inquisitor). SPDX-License-Identifier: CC-BY-NC-SA-4.0 (see LICENSE).
+#include "test_upd_box.h"
 #include "d3d11_cmd_stream.h"
 #include "rhw_reproj_policy.h"
 #include "d3d_util.h"
@@ -134,6 +135,7 @@ void D3D11Executor::InitReplayCl()
 	m_driverCmdLists = false;
 	D3D11_FEATURE_DATA_THREADING td{};
 	if (SUCCEEDED(m_dev->CheckFeatureSupport(D3D11_FEATURE_THREADING, &td, sizeof(td))) ) {
+		g_emulatedLists = !td.DriverCommandLists;
 		if (SUCCEEDED(m_dev->CreateDeferredContext(0, &m_defCtx)) && m_defCtx) {
 			if (m_ctx1) {
 				if (FAILED(m_defCtx->QueryInterface(IID_PPV_ARGS(&m_defCtx1))) || !m_defCtx1) {
