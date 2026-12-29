@@ -40,6 +40,7 @@ inline void ApplyConfigDefaults(Config &dst, const Config &def)
 	dst.arizonaShadows      = def.arizonaShadows;
 	dst.arizonaHdr          = def.arizonaHdr;
 	dst.replayKeepTargets   = def.replayKeepTargets;
+	dst.slowTickStacks      = def.slowTickStacks;
 	dst.textureBackup       = def.textureBackup;
 	dst.hudEnabled          = def.hudEnabled;
 	dst.hudToggleVk         = def.hudToggleVk;

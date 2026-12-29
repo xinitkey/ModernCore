@@ -162,6 +162,8 @@ void WriteIniUtf8(bool onlyIfMissing)
 			"\r\n"
 			"; [GPU] ReplayKeepTargets: 1 = in-between frames leave finished shadow maps and reflections alone, 0 = draw them again (/mc keep)\r\n"
 			"ReplayKeepTargets=%u\r\n"
+			"; [Diagnostics] SlowTickStacks: 1 = write to ModernCore.log what the game was doing in ticks of 15 ms and more, 0 = off [default]\r\n"
+			"SlowTickStacks=%u\r\n"
 			"; TextureBackup: keep a copy of textures and static meshes in the page file (768 MB-2 GB by RAM, <=12 MB VA) so a driver reset does not turn them\r\n"
 			"; black. 0 = after the first reset, on Intel with 128 MB from the start [default], 1 = always from the start\r\n"
 			"TextureBackup=%u\r\n"
@@ -232,6 +234,7 @@ void WriteIniUtf8(bool onlyIfMissing)
 			g_cfg.arizonaShadows ? 1u : 0u,
 			g_cfg.arizonaHdr ? 1u : 0u,
 			g_cfg.replayKeepTargets ? 1u : 0u,
+			g_cfg.slowTickStacks ? 1u : 0u,
 			g_cfg.textureBackup ? 1u : 0u,
 			g_cfg.hudEnabled ? 1u : 0u,
 			g_cfg.hudToggleKeyName,
@@ -333,6 +336,8 @@ void WriteIniUtf8(bool onlyIfMissing)
 			"\r\n"
 			"; [GPU] ReplayKeepTargets: 1 = промежуточные кадры не рисуют готовые тени и отражения заново, 0 = рисуют (/mc keep)\r\n"
 			"ReplayKeepTargets=%u\r\n"
+			"; [Диагностика] SlowTickStacks: 1 = писать в ModernCore.log, чем была занята игра в тактах от 15 мс, 0 = выкл. [по умолчанию]\r\n"
+			"SlowTickStacks=%u\r\n"
 			"; TextureBackup: хранит копию текстур и мешей в файле подкачки (768 МБ-2 ГБ по ОЗУ, <=12 МБ VA), чтобы после сброса драйвера они не стали\r\n"
 			"; чёрными. 0 = после первого сброса, на Intel со 128 МБ сразу [по умолчанию], 1 = всегда с самого запуска\r\n"
 			"TextureBackup=%u\r\n"
@@ -403,6 +408,7 @@ void WriteIniUtf8(bool onlyIfMissing)
 			g_cfg.arizonaShadows ? 1u : 0u,
 			g_cfg.arizonaHdr ? 1u : 0u,
 			g_cfg.replayKeepTargets ? 1u : 0u,
+			g_cfg.slowTickStacks ? 1u : 0u,
 			g_cfg.textureBackup ? 1u : 0u,
 			g_cfg.hudEnabled ? 1u : 0u,
 			g_cfg.hudToggleKeyName,
@@ -652,6 +658,7 @@ void LoadConfig()
 	g_cfg.arizonaShadows    = getBool(L"ArizonaShadows", "ArizonaShadows", 1);
 	g_cfg.arizonaHdr        = getBool(L"ArizonaHdr", "ArizonaHdr", 1);
 	g_cfg.replayKeepTargets = getBool(L"ReplayKeepTargets", "ReplayKeepTargets", 1);
+	g_cfg.slowTickStacks    = getBool(L"SlowTickStacks", "SlowTickStacks", 0);
 	g_cfg.textureBackup     = getBool(L"TextureBackup", "TextureBackup", 0);
 	g_cfg.hudEnabled        = getBool(L"HudEnabled", "HudEnabled", 1);
 	{

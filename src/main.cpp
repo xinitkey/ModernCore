@@ -20,6 +20,7 @@
 #include "core/recent_load.h"
 #include "core/samp_detect.h"
 #include "core/sentinel.h"
+#include "core/slow_tick_watch.h"
 #include "core/stat_format.h"
 #include "core/telemetry.h"
 #include "gfx/d3d11_device9.h"
@@ -164,6 +165,7 @@ void PublishSimViewToCamera(const D3DMATRIX &simView, const D3DMATRIX &simProj, 
 	mc::sim::TickArizonaGraphics();
 	mc::sim::TickArizonaTextCopy();
 	mc::sim::InstallModelRemovalWatch();
+	if (mc::g_cfg.slowTickStacks) mc::StartSlowTickWatch();
 	mc::sim::InstallSyncLoad();
 	mc::sim::TickHookStubs();
 	if ((frameId & 0x3Fu) == 1u) {
