@@ -22,6 +22,7 @@ struct CodeCopy {
 	uint32_t    pointer   = 0u;    // the table entry with its address
 	uint32_t    calls[2]  = {};    // calls of it outside of the functions copied here
 
+	SoftSpot      softNow{};          // `soft`, or nothing while a jump stands there
 	uint32_t      head     = 0u;
 	uint8_t      *original = nullptr; // runs the function in its own place
 	uint8_t      *code     = nullptr; // runs the copy
@@ -68,6 +69,7 @@ uint32_t PlaceOf(uint32_t va)
 
 bool Build(CodeCopy &c, const uint8_t *from)
 {
+	const SoftSpot soft  = SoftSpotNow(from, c.soft);
 	const uint32_t range = g_codeCopyRangeCount.load(std::memory_order_relaxed);
 	if (range >= kMaxCodeCopyRanges) return false;
 	const uint32_t stubAt = (c.size + 15u) & ~15u;
@@ -80,14 +82,14 @@ bool Build(CodeCopy &c, const uint8_t *from)
 	inserts.place = &PlaceOf;
 	inserts.dst   = mem + insertAt;
 	inserts.dstVa = Va(mem + insertAt);
-	const CopyReport r = CopyCode(from, c.start, c.size, c.soft, mem, Va(mem), Va(mem + stubAt), &inserts);
+	const CopyReport r = CopyCode(from, c.start, c.size, soft, mem, Va(mem), Va(mem + stubAt), &inserts);
 	if (r.result != CopyResult::Ok) {
 		LogWarn("CODE_COPY: %s cannot be moved (reason %u at +0x%X)", c.name, static_cast<unsigned>(r.result), r.offset);
 		VirtualFree(mem, 0u, MEM_RELEASE);
 		return false;
 	}
-	if (c.soft.store) EmitSoftStore(mem + stubAt, c.start + c.soft.at, c.soft.store);
-	else if (c.soft.Any()) EmitSoftCall(mem + stubAt, c.start + c.soft.at);
+	if (soft.store) EmitSoftStore(mem + stubAt, c.start + soft.at, soft.store);
+	else if (soft.Any()) EmitSoftCall(mem + stubAt, c.start + soft.at);
 	DWORD old = 0u;
 	if (!VirtualProtect(mem, room, PAGE_EXECUTE_READ, &old)) {
 		VirtualFree(mem, 0u, MEM_RELEASE);
@@ -95,6 +97,7 @@ bool Build(CodeCopy &c, const uint8_t *from)
 	}
 	FlushInstructionCache(GetCurrentProcess(), mem, room);
 	memcpy(c.taken, from, c.size);
+	c.softNow = soft;
 	c.room = inserts;
 	g_codeCopyRanges[range] = { Va(mem), c.size, c.start };
 	g_codeCopyRangeCount.store(range + 1u, std::memory_order_release);
@@ -110,7 +113,7 @@ void NoteDifference(CodeCopy &c)
 	if (c.noted >= 4u) return;
 	const uint8_t *live = c.Live();
 	for (uint32_t i = c.head; i < c.size; ++i) {
-		if (live[i] == c.taken[i] || (c.soft.Any() && i >= c.soft.at && i < c.soft.at + c.soft.Size() && IsSoftKnown(live + c.soft.at, c.soft))) continue;
+		if (live[i] == c.taken[i] || (c.softNow.Any() && i >= c.softNow.at && i < c.softNow.at + c.softNow.Size() && IsSoftKnown(live + c.softNow.at, c.softNow))) continue;
 		char           now[3u * 8u + 1u]{}, was[3u * 8u + 1u]{};
 		const uint32_t count = c.size - i < 8u ? c.size - i : 8u;
 		for (uint32_t k = 0u; k < count; ++k) {
@@ -126,14 +129,15 @@ void NoteDifference(CodeCopy &c)
 void *UseOriginal(CodeCopy &c)
 {
 	const uint8_t *live = c.Live();
-	const bool     same = c.hasOther && IsSameCode(live, c.other, c.size, c.head, c.soft);
+	const SoftSpot soft = SoftSpotNow(live, c.soft);
+	const bool     same = c.hasOther && IsSameCode(live, c.other, c.size, c.head, soft);
 	if (!same) {
 		NoteDifference(c);
 		memcpy(c.other, live, c.size);
 		memcpy(c.other, c.taken, c.head);
 		c.hasOther = true;
 	}
-	if (c.change.Differs(same) && (!c.soft.Any() || IsSoftKnown(live + c.soft.at, c.soft)) && Build(c, c.other)) {
+	if (c.change.Differs(same) && (!soft.Any() || IsSoftKnown(live + soft.at, soft)) && Build(c, c.other)) {
 		++c.ran;
 		return c.code;
 	}
@@ -156,7 +160,7 @@ void *__cdecl PickCode(CodeCopy *c)
 		++c->ranOriginal;
 		return c->original;
 	}
-	if (!IsSameCode(c->Live(), c->taken, c->size, c->head, c->soft)) return UseOriginal(*c);
+	if (!IsSameCode(c->Live(), c->taken, c->size, c->head, c->softNow)) return UseOriginal(*c);
 	c->change.Matched();
 	++c->ran;
 	return c->code;

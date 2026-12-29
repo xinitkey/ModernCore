@@ -194,7 +194,17 @@ static void TestStore()
 	Check(IsSameCode(live, taken, kBytes, 0u, spot), "a blanked out store is still the copied code");
 	live[kAt + 2u] = 0x11u;
 	Check(!IsSameCode(live, taken, kBytes, 0u, spot), "half a store is other code");
+	Check(SoftSpotNow(live, spot).Any(), "and no jump");
+	live[kAt] = 0xE9u;
+	const SoftSpot none = SoftSpotNow(live, spot);
+	Check(!none.Any() && !IsSameCode(live, taken, kBytes, 0u, none), "a jump in place of the store is another function");
+	uint8_t jumping[kBytes];
+	memcpy(jumping, live, kBytes);
+	Check(IsSameCode(live, jumping, kBytes, 0u, none), "which stays the same while the jump stands");
+	live[kAt + 1u] ^= 1u;
+	Check(!IsSameCode(live, jumping, kBytes, 0u, none), "and leads to the same place");
 	memcpy(live + kAt, kStore, kStoreSize);
+	Check(SoftSpotNow(live, spot).Any(), "the store is back");
 	live[1] ^= 1u;
 	Check(!IsSameCode(live, taken, kBytes, 0u, spot), "a change next to the store is seen");
 	const CopyReport over = CopyCode(live, Va(live), kAt + 5u, spot, copy, Va(copy), Va(stub));

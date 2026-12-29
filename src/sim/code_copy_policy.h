@@ -395,6 +395,13 @@ inline bool IsSoftKnown(const uint8_t *spot, const SoftSpot &soft)
 	return memcmp(spot, soft.store, kStoreSize) == 0 || memcmp(spot, kBlank, kStoreSize) == 0;
 }
 
+// Another module may also put a jump there for good. Then nothing is special about the spot any more: the jump is followed or
+// left like every other one, and what stands there has to stay the same.
+inline SoftSpot SoftSpotNow(const uint8_t *live, const SoftSpot &soft)
+{
+	return soft.store && live[soft.at] == 0xE9u ? SoftSpot{} : soft;
+}
+
 // True while the live function is the one that was copied. The head holds our own jump and is left out.
 inline bool IsSameCode(const uint8_t *live, const uint8_t *copied, uint32_t size, uint32_t head, SoftSpot soft)
 {
