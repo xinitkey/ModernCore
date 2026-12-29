@@ -443,12 +443,22 @@ void PublishSimViewToCamera(const D3DMATRIX &simView, const D3DMATRIX &simProj, 
 		if (char copies[256]; mc::sim::DescribeCodeCopies(copies, sizeof(copies))) mc::LogInfo("CODE_COPY: %s", copies);
 		if (static uint32_t s_untilMemory = 0u; g_activeDev && s_untilMemory-- == 0u) {
 			s_untilMemory = 23u; // every two minutes, it walks over all of them
-			const auto m = g_activeDev->CountGfxMemory();
+			auto m = g_activeDev->CountGfxMemory();
 			mc::LogInfo("GFX_MEMORY: textures %u = %u MB (not packed %u = %u MB, of a megabyte and more %u = %u MB), targets %u = %u MB, "
 			            "vertices %u = %u MB, indices %u = %u MB, copies kept %u = %u MB",
 			            m.textures.count, m.textures.Mb(), m.plain.count, m.plain.Mb(), m.large.count, m.large.Mb(), m.targets.count,
 			            m.targets.Mb(), m.vertexBuffers.count, m.vertexBuffers.Mb(), m.indexBuffers.count, m.indexBuffers.Mb(),
 			            m.copies.count, m.copies.Mb());
+			char   list[320] = {};
+			size_t at        = 0u;
+			mc::gfx::GfxMemory::Shape s;
+			for (uint32_t i = 0u; i < 8u && m.TakeLargestShape(s); ++i) {
+				const int n = _snprintf_s(list + at, sizeof(list) - at, _TRUNCATE, " %ux%u/%u fmt=%u%s %u=%uMB", s.width, s.height, s.levels, s.format,
+				                          s.dynamic ? "d" : "", s.kind.count, s.kind.Mb());
+				if (n < 0) break;
+				at += static_cast<size_t>(n);
+			}
+			mc::LogInfo("GFX_PLAIN: size/levels%s", list);
 		}
 		if (char reads[256]; mc::sim::DescribeStreamCopy(reads, sizeof(reads))) mc::LogInfo("STREAM_COPY: %s", reads);
 		if (const auto az = mc::sim::GetArizonaGraphicsState(); az.present) {

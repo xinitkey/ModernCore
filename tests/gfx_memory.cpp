@@ -31,6 +31,18 @@ int main()
 	Check(m.plain.count == 1u && m.large.count == 1u, "plain and large ones");
 	Check(m.targets.count == 1u && m.targets.Mb() == 6u, "targets on their own");
 	Check(m.vertexBuffers.bytes == 1000u && m.indexBuffers.bytes == 500u && m.copies.bytes == 1000u, "buffers and their copies");
+
+	for (uint32_t i = 0u; i < 3u; ++i) m.AddPlainShape(512u, 512u, 1u, 21u, false, 1u << 20u);
+	m.AddPlainShape(1024u, 1024u, 1u, 21u, false, 4u << 20u);
+	m.AddPlainShape(512u, 512u, 1u, 21u, true, 1u << 20u);
+	for (uint32_t i = 0u; i < 100u; ++i) m.AddPlainShape(i + 1u, 1u, 1u, 21u, false, 4u);
+	GfxMemory::Shape shape;
+	Check(m.TakeLargestShape(shape) && shape.width == 1024u && shape.kind.Mb() == 4u, "the largest group first");
+	Check(m.TakeLargestShape(shape) && shape.kind.count == 3u && shape.kind.Mb() == 3u && !shape.dynamic, "the same size is one group");
+	Check(m.TakeLargestShape(shape) && shape.kind.count == 1u && shape.dynamic, "what is written all the time is another");
+	uint32_t left = 0u;
+	while (m.TakeLargestShape(shape)) ++left;
+	Check(left == GfxMemory::kShapes - 3u, "and the list has an end");
 	std::printf("gfx_memory failures=%d\n", g_failures);
 	return g_failures ? 1 : 0;
 }

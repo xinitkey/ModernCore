@@ -15,7 +15,38 @@ struct GfxMemory {
 		void     Add(uint64_t n) { ++count; bytes += n; }
 		uint32_t Mb() const { return static_cast<uint32_t>(bytes >> 20u); }
 	};
-	Kind textures, targets, plain, large, vertexBuffers, indexBuffers, copies;
+	// Plain textures of the same size and kind. What does not fit into the table is only missing from the list in the log.
+	struct Shape {
+		uint32_t width = 0u, height = 0u, levels = 0u, format = 0u;
+		bool     dynamic = false;
+		Kind     kind;
+	};
+	static constexpr uint32_t kShapes = 64u;
+
+	Kind  textures, targets, plain, large, vertexBuffers, indexBuffers, copies;
+	Shape shapes[kShapes];
+
+	void AddPlainShape(uint32_t width, uint32_t height, uint32_t levels, uint32_t format, bool dynamic, uint64_t bytes)
+	{
+		for (Shape &s : shapes) {
+			if (s.kind.count == 0u) s = { width, height, levels, format, dynamic, {} };
+			if (s.width != width || s.height != height || s.levels != levels || s.format != format || s.dynamic != dynamic) continue;
+			s.kind.Add(bytes);
+			return;
+		}
+	}
+
+	// The one that takes the most memory, taken off the list. False at the end.
+	bool TakeLargestShape(Shape &out)
+	{
+		Shape *largest = nullptr;
+		for (Shape &s : shapes)
+			if (s.kind.bytes > (largest ? largest->kind.bytes : 0u)) largest = &s;
+		if (!largest) return false;
+		out                 = *largest;
+		largest->kind.bytes = 0u;
+		return true;
+	}
 
 	// `packed`: a format of blocks, a quarter or an eighth of plain pixels.
 	void AddTexture(uint64_t bytes, bool target, bool packed)
