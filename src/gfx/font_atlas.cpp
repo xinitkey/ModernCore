@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Softik Inquisitor (https://t.me/softik_inquisitor). SPDX-License-Identifier: CC-BY-NC-SA-4.0 (see LICENSE).
 #include "font_atlas.h"
 #include "font_atlas_dib.h"
+#include "font_work.h"
 #include "samp_text_encoding.h"
 #include "../core/config.h"
 #include "../core/debug_diag.h"
@@ -245,6 +246,7 @@ ID3DXFontRaw *BorrowCachedRealFont(const FontAtlasKey &key, size_t slot, const v
 		}
 	}
 	ReleaseSRWLockExclusive(&g_fontCacheLock);
+	if (result) g_fontWork.kept.fetch_add(1u, std::memory_order_relaxed);
 	return result;
 }
 
@@ -309,6 +311,7 @@ std::shared_ptr<FontAtlasCore> AcquireSharedFontAtlasCore(const FontAtlasKey &ke
 	}
 	ReleaseSRWLockExclusive(&g_fontCacheLock);
 	// Release evicted textures & native fonts outside g_fontCacheLock so Device::Release never re-enters lock.
+	if (!evicted.empty()) g_fontWork.dropped.fetch_add(static_cast<uint32_t>(evicted.size()), std::memory_order_relaxed);
 	for (auto *r : evictedReals) r->Release();
 	evicted.clear();
 	return result;
@@ -1022,7 +1025,10 @@ HRESULT WINAPI hkCreateFontIndirectA(IDirect3DDevice9 *dev, const D3DXFontDescA 
 		}
 	}
 	ID3DXFontRaw *real = nullptr;
-	const HRESULT hr = g_origCreateFontIndA[Slot](dev, desc, &real);
+	const HRESULT hr = [&] {
+		const FontWorkTimer timer(g_fontWork.made, g_fontWork.madeUs);
+		return g_origCreateFontIndA[Slot](dev, desc, &real);
+	}();
 	if (FAILED(hr) || !real || !pp) {
 		if (pp) *pp = real;
 		return hr;
@@ -1068,7 +1074,10 @@ HRESULT WINAPI hkCreateFontIndirectW(IDirect3DDevice9 *dev, const D3DXFontDescW 
 		}
 	}
 	ID3DXFontRaw *real = nullptr;
-	const HRESULT hr = g_origCreateFontIndW[Slot](dev, desc, &real);
+	const HRESULT hr = [&] {
+		const FontWorkTimer timer(g_fontWork.made, g_fontWork.madeUs);
+		return g_origCreateFontIndW[Slot](dev, desc, &real);
+	}();
 	if (FAILED(hr) || !real || !pp) {
 		if (pp) *pp = real;
 		return hr;

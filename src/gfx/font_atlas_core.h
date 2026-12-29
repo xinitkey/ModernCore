@@ -81,6 +81,7 @@ public:
 
 		HDC realDc = real ? real->GetDC() : nullptr;
 		if (!realDc) return nullptr;
+		const FontWorkTimer timer(g_fontWork.letters, g_fontWork.lettersUs);
 		// Space / NBSP never produce inked pixels: measure advance directly on realDc without DIB/GdiFlush/atlas I/O.
 		if (ch == L' ' || ch == 0x00A0u) {
 			GlyphInfo gi{};
