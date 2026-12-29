@@ -125,7 +125,10 @@ void CheckPicture(const uint32_t *got)
 	ReleaseSRWLockExclusive(&g_lock);
 }
 
-HRESULT STDMETHODCALLTYPE HookPresent(IDXGISwapChain *sc, UINT, UINT flags)
+using PresentFn = HRESULT(STDMETHODCALLTYPE *)(IDXGISwapChain *, UINT, UINT);
+PresentFn g_realPresent = nullptr; // called too when the second argument asks for it
+
+HRESULT STDMETHODCALLTYPE HookPresent(IDXGISwapChain *sc, UINT sync, UINT flags)
 {
 	if (flags & DXGI_PRESENT_TEST) return S_OK;
 	ID3D11Texture2D *bb = nullptr;
@@ -158,6 +161,7 @@ HRESULT STDMETHODCALLTYPE HookPresent(IDXGISwapChain *sc, UINT, UINT flags)
 	ctx->Release();
 	dev->Release();
 	bb->Release();
+	if (g_realPresent) return g_realPresent(sc, sync, flags);
 	Sleep(1);
 	return S_OK;
 }
@@ -568,6 +572,7 @@ int main(int argc, char **argv)
 	void **vt = *reinterpret_cast<void ***>(sc);
 	DWORD old = 0;
 	VirtualProtect(vt + 8, sizeof(void *), PAGE_READWRITE, &old);
+	if (argc > 2) g_realPresent = reinterpret_cast<PresentFn>(vt[8]);
 	vt[8] = reinterpret_cast<void *>(&HookPresent);
 	pres.SetLiveViewProvider([](D3DMATRIX &v, float &alpha, float &scale, float &yaw, int64_t, uint64_t) {
 		v = g_view; alpha = 1.0f; scale = 1.0f; yaw = 0.0f;
