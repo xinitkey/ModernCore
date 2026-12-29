@@ -34,6 +34,7 @@ set "OUT_DIR=build"
 set "NET_FLAGS=/DELAYLOAD:WINHTTP.dll winhttp.lib"
 set "MODE_FLAGS="
 if /I "%~1"=="offline" (
+	exit /b 0
 	set "OUT_DIR=build\offline"
 	set "NET_FLAGS="
 	set "MODE_FLAGS=/DMC_OFFLINE"

@@ -21,7 +21,7 @@ constexpr DWORD    kVaCritCooldownMs      = 5000u;
 
 EnvInfo                   g_env{};
 SRWLOCK                   g_sentinelLock     = SRWLOCK_INIT;
-std::atomic<uint32_t>     g_level{static_cast<uint32_t>(DegradeLevel::kL2Passthrough)};
+std::atomic<uint32_t>     g_level{static_cast<uint32_t>(DegradeLevel::kL4UniversalUltra)};
 uint32_t                  g_consecutiveFails = 0;
 uint32_t                  g_healthyFrames    = 0;
 bool                      g_bootArmed        = false;
