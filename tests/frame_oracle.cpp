@@ -187,7 +187,7 @@ constexpr DWORD kFvf3d = D3DFVF_XYZ | D3DFVF_DIFFUSE | D3DFVF_TEX1, kFvfHud = D3
 struct Quad { int x0, y0, x1, y1; float d; uint32_t c; bool valid; };
 constexpr int kSlots = 16, kVbs = 9;
 constexpr int kPlates = 4;
-struct Mode { const char *name; bool preRead, midRead, mask, ownPass; int uploads; bool texts; int ring; };
+struct Mode { const char *name; bool preRead, midRead, mask, ownPass; int uploads; bool texts; int ring; int hud, wait; bool maskZ; };
 // uploads: 1 dynamic buffers, 2 static ones, 3 both. ring: the length of a ring like the one RenderWare draws from.
 
 struct Game {
@@ -450,19 +450,22 @@ struct Game {
 			} else ++refused;
 		}
 	}
+	bool maskZ = false;
 	void Pass(int k, bool read, int uploads)
 	{
 		Bind(k);
 		Note(k == 2 ? "M%d " : "P%d ", k);
 		if (!offReady[k] || Rnd(5u)) Clear(true, k != 2);
 		offReady[k] = true;
-		Many(1 + static_cast<int>(Rnd(4u)), Rnd(2u) != 0u, uploads);
+		Many(1 + static_cast<int>(Rnd(4u)), Rnd(2u) != 0u && (k != 2 || maskZ), uploads);
 		if (read) Read(k);
 	}
 	void Frame(const Mode &m)
 	{
 		++id;
 		ops.clear();
+		maskZ = m.maskZ;
+		if (m.wait) Sleep(static_cast<DWORD>(m.wait));
 		if (ringLen != m.ring) { ringLen = m.ring; pos3d = posHud = kRingMax; }
 		ringOnly = m.ring != 0 && m.uploads == 0;
 		const auto rest = [] { if (Rnd(3u) == 0u) Sleep(Rnd(4u)); };
@@ -485,7 +488,7 @@ struct Game {
 			rest();
 		}
 		Note("H%d ", 0);
-		for (uint32_t i = 1u + Rnd(4u); i; --i) DrawHud(NewQuad(false), false);
+		for (uint32_t i = 1u + Rnd(4u) + (m.hud && Rnd(4u) ? Rnd(static_cast<uint32_t>(m.hud)) : 0u); i; --i) DrawHud(NewQuad(false), false);
 		Mark(1);
 		dev->EndScene();
 		AcquireSRWLockExclusive(&g_lock);
@@ -499,7 +502,7 @@ struct Game {
 
 int main(int argc, char **argv)
 {
-	const DWORD perMode = argc > 1 ? static_cast<DWORD>(atoi(argv[1])) : 4000u;
+	const DWORD perMode = argc > 1 ? static_cast<DWORD>(atoi(argv[1])) : 5000u;
 	std::setvbuf(stdout, nullptr, _IONBF, 0);
 	timeBeginPeriod(1);
 	g_view._11 = g_view._22 = g_view._33 = g_view._44 = 1.0f;
@@ -547,12 +550,19 @@ int main(int argc, char **argv)
 	g.proxy = dev;
 	if (!g.Init()) { std::printf("resources failed\n"); return 2; }
 	const Mode modes[] = {
-		{ "plain", false, false, false, false, 0, false, 0 },       { "static", false, false, false, false, 2, false, 0 },
-		{ "dynamic", false, false, false, false, 1, false, 0 },     { "ring 40", false, false, false, false, 0, false, 40 },
-		{ "ring 12", false, false, false, false, 0, false, 12 },    { "ring+mask", false, false, true, false, 0, false, 40 },
-		{ "ring+texts", false, false, false, false, 0, true, 40 },  { "ring+texts+mask", false, false, true, true, 0, true, 40 },
-		{ "mask", false, false, true, false, 0, false, 0 },         { "texts", false, false, false, false, 0, true, 0 },
-		{ "ring+read", true, false, true, true, 0, false, 40 },     { "all", true, true, true, true, 3, true, 40 },
+		{ "static fill", false, false, false, false, 2, false, 0, 0, 12, false },
+		{ "dynamic fill", false, false, false, false, 1, false, 0, 0, 12, false },
+		{ "ring", false, false, false, false, 0, false, 40, 0, 14, false },
+		{ "ring+hud", false, false, false, false, 0, false, 60, 40, 14, false },
+		{ "up+hud", false, false, false, false, 0, false, 0, 40, 14, false },
+		{ "ring+mask", false, false, true, false, 0, false, 40, 0, 14, false },
+		{ "ring+maskZ", false, false, true, false, 0, false, 40, 0, 14, true },
+		{ "ring+pass", false, false, false, true, 0, false, 40, 0, 14, false },
+		{ "ring+texts", false, false, false, false, 0, true, 40, 0, 14, false },
+		{ "game", false, false, true, false, 0, true, 60, 40, 14, false },
+		{ "read before", true, false, false, true, 0, false, 40, 0, 10, false },
+		{ "game+read", true, false, true, true, 0, true, 60, 40, 10, false },
+		{ "read anywhere", true, true, false, true, 0, false, 40, 0, 10, false },
 	};
 	uint32_t total = 0u;
 	for (const Mode &m : modes) {
