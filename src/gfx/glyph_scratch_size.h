@@ -2,6 +2,7 @@
 #pragma once
 
 #include <algorithm>
+#include <stdint.h>
 
 namespace mc::gfx {
 
@@ -18,6 +19,14 @@ struct GlyphScratchSize {
 	int  h    = 0;
 	bool fits = false; // false: the request is past the cap, so the caller must reject instead of clipping
 };
+
+// Side of the first texture for the drawn letters of a font, it doubles when it is full. Signs use fonts of 73 to 160 lines for
+// a dozen different letters. The largest texture right away is 4 MB for each of them, and six of those filled the cache.
+inline uint32_t FirstAtlasDim(int lineHeight) noexcept
+{
+	if (lineHeight <= 36) return 256u;
+	return lineHeight <= 160 ? 512u : 1024u;
+}
 
 // Shared by the glyph cache and the DIB allocator so a request is never silently cut to a smaller raster.
 inline GlyphScratchSize GlyphScratchFor(int needW, int needH) noexcept

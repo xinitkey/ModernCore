@@ -382,9 +382,7 @@ private:
 
 	uint32_t InitialAtlasDim() const noexcept
 	{
-		if (m_lineHeight <= 36) return 256u;
-		if (m_lineHeight <= 72) return 512u;
-		return kMaxAtlasDim;
+		return (std::min)(mc::gfx::FirstAtlasDim(m_lineHeight), kMaxAtlasDim);
 	}
 
 	bool EnsureAtlasLocked()
