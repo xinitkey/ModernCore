@@ -32,8 +32,17 @@ uint32_t           g_nextTryMs = 0u;
 uint32_t           g_cleaning  = 0u; // where the game's function goes on
 uint32_t           g_coreBegin = 0u;
 uint32_t           g_coreSize  = 0u;
+LoadedLayout       g_loaded;
+UnusedModels       g_unused;
+uint32_t           g_keptAt        = 0u;    // how far the kept ones are looked through
+bool               g_cleaningParts = false; // a cleaning in parts is going on
+bool               g_oldestDone    = false; // and is past the list
+bool               g_ticking       = false; // TickModelCleaning is called at all
 
 uint32_t ReadVar(uintptr_t address) { return *reinterpret_cast<const uint32_t *>(address); }
+
+uint8_t              *StreamTable() { return reinterpret_cast<uint8_t *>(static_cast<uintptr_t>(g_loaded.table)); }
+const uint8_t *const *ModelInfos() { return reinterpret_cast<const uint8_t *const *>(static_cast<uintptr_t>(g_loaded.infos)); }
 
 // Naming a caller is slow, so it is tried twice a second at most and stops after a minute's worth of tries.
 void NameRemover(uint32_t id, uint32_t now, const void *stack)
@@ -55,6 +64,7 @@ void __cdecl OnRemoveModel(uint32_t id, const void *stack)
 	if (__readfsdword(0x24u) != g_thread || id >= sizeof(g_lastRemoval) / sizeof(g_lastRemoval[0])) return;
 	if (*reinterpret_cast<const uint8_t *>(static_cast<uintptr_t>(g_stateTable) + id * kStreamEntrySize) != 1u) return; // not loaded
 	++g_counts.removed;
+	g_unused.Forget(id);
 	const uint32_t now  = GetTickCount();
 	const uint32_t last = g_lastRemoval[id];
 	g_lastRemoval[id]   = now | 1u;
@@ -89,9 +99,21 @@ bool __cdecl IsCleaningSkipped(uint32_t returnsTo)
 		g_coreSize  = ReadVar(core + ReadVar(core + 0x3Cu) + 0x50u); // SizeOfImage
 	}
 	if (returnsTo - g_coreBegin >= g_coreSize) return false;
-	if (IsCleaningWorthIt(ReadVar(gta::kStreamingMemoryUsed), ReadVar(gta::kStreamingMemoryLimit))) {
+	switch (ChooseCleaning(ReadVar(gta::kStreamingMemoryUsed), ReadVar(gta::kStreamingMemoryLimit), g_loaded.table != 0u && g_ticking)) {
+	case Cleaning::whole:
+		g_cleaningParts = false;
 		++g_counts.cleaned;
 		return false;
+	case Cleaning::inParts:
+		if (!g_cleaningParts) {
+			g_cleaningParts = true;
+			g_oldestDone    = false;
+			g_keptAt        = kFirstCleanedModel;
+			g_unused.Take(StreamTable(), ModelInfos(), g_firstTxd);
+		}
+		break;
+	case Cleaning::skipped:
+		break;
 	}
 	++g_counts.skipped;
 	return true;
@@ -144,6 +166,47 @@ void InstallModelRemovalWatch()
 	const uint32_t rel = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(&HkRemoveModelState) - (kAt + 5u));
 	memcpy(call + 1, &rel, 4);
 	if (!PatchBytes(kAt, code + kRemoveModelStateRead, call, sizeof(call))) LogInfo("MODEL_REMOVAL: could not patch the game, not watched");
+	uint8_t least[kLeastUsedSize];
+	if (SafeReadBytes(reinterpret_cast<const void *>(gta::kRemoveLeastUsedModel), least, sizeof(least))) g_loaded = ReadLoadedLayout(least);
+	if (g_loaded.table + 0x10u != g_stateTable || g_loaded.firstTxd != g_firstTxd || g_firstTxd > kMaxLoadedEntries) g_loaded = {};
+	LogInfo("MODEL_REMOVAL: the client's cleaning is done %s", g_loaded.table ? "in parts" : "at once, the game's list is not the known one");
+}
+
+void TickModelCleaning()
+{
+	if (__readfsdword(0x24u) != g_thread) return;
+	g_ticking = true;
+	if (!g_cleaningParts) return;
+	if (IsCleaningEnough(ReadVar(gta::kStreamingMemoryUsed), ReadVar(gta::kStreamingMemoryLimit))) {
+		g_cleaningParts = false;
+		return;
+	}
+	uint8_t *const table = StreamTable();
+	const auto     infos = ModelInfos();
+	uint16_t       ids[kCleanedPerTick];
+	uint32_t       count = 0u;
+	if (!g_oldestDone) {
+		const uint32_t   start = (ReadVar(g_loaded.startVar) - g_loaded.table) / kStreamEntrySize;
+		const uint32_t   end   = (ReadVar(g_loaded.endVar) - g_loaded.table) / kStreamEntrySize;
+		const UnusedPick pick  = PickOldestUnused(table, infos, g_unused, start, end, ids);
+		if (!pick.valid || ReadVar(g_loaded.poolVar) != g_loaded.table) {
+			LogWarn("MODEL_REMOVAL: the list of loaded models looks wrong, the client's cleaning is done at once from now on");
+			g_loaded        = {};
+			g_cleaningParts = false;
+			return;
+		}
+		count        = pick.count;
+		g_oldestDone = count < kCleanedPerTick;
+	} else {
+		count           = PickKeptUnused(table, infos, g_unused, g_firstTxd, g_keptAt, ids);
+		g_cleaningParts = g_keptAt < g_firstTxd;
+	}
+	for (uint32_t i = 0u; i < count; ++i) {
+		if (!IsModelUnused(table, infos, ids[i])) continue; // went along with the one before
+		reinterpret_cast<void(__cdecl *)(int32_t)>(gta::kRemoveModel)(ids[i]);
+		table[ids[i] * kStreamEntrySize + 6u] = 0u; // the game's cleaning forgets who asked for it, too
+		++g_counts.inParts;
+	}
 }
 
 ModelRemovalCounts TakeModelRemovalCounts()

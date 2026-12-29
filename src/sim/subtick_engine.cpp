@@ -6,6 +6,7 @@
 #include "subtick_policy.h"
 #include "subtick_game_process_bypass.h"
 #include "interop_chain.h"
+#include "model_removal.h"
 #include "subtick_scroll.h"
 #include "decoupled_loop.h"
 #include "world_priority_budget.h"
@@ -1130,6 +1131,7 @@ void __cdecl HookedIdle(void *param)
 
 	IdleFn origIdle = (g_idleChainLen > 0) ? g_idleChain[0] : nullptr;
 	if (!origIdle) { --g_inHookedIdle; return; }
+	TickModelCleaning();
 
 	const uint32_t simHz = g_cfg.simHz, capFps = GetMaxFps(), pedTickHz = g_cfg.pedTickHz;
 	const int64_t  now0 = QpcNow();

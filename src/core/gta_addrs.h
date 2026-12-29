@@ -93,6 +93,7 @@ constexpr uintptr_t kLoadAllFlushLast          = 0x0040EB52u;
 constexpr uintptr_t kFlushChannels             = 0x0040E460u;
 constexpr uintptr_t kScriptLoadAllReturn       = 0x00483DE7u; // behind the call in script command 038B
 constexpr uintptr_t kRemoveAllUnusedModels     = 0x0040CF80u;
+constexpr uintptr_t kRemoveLeastUsedModel      = 0x0040CFD0u;
 constexpr uintptr_t kStreamingMemoryUsed       = 0x008E4CB4u;
 constexpr uintptr_t kStreamingMemoryLimit      = 0x008A5A80u;
 constexpr uintptr_t kNumModelsRequested        = 0x008E4CB8u;

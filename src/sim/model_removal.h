@@ -7,8 +7,11 @@
 namespace mc::sim {
 
 // Counts models that are removed again and again and names who asks for it, and skips the client's cleaning of all unused
-// models while there is plenty of memory for them.
+// models while there is plenty of memory for them. Later it is done in parts.
 void InstallModelRemovalWatch();
+
+// In front of each tick of the game: the next part of a cleaning, when there is one.
+void TickModelCleaning();
 
 struct ModelRemovalCounts {
 	uint32_t removed = 0u;
@@ -16,6 +19,7 @@ struct ModelRemovalCounts {
 	uint32_t txds    = 0u;
 	uint32_t cleaned = 0u; // the client's cleaning, done and skipped
 	uint32_t skipped = 0u;
+	uint32_t inParts = 0u; // models taken out by the cleaning in parts
 	uint32_t usedMb  = 0u;
 };
 ModelRemovalCounts TakeModelRemovalCounts();

@@ -434,8 +434,8 @@ void PublishSimViewToCamera(const D3DMATRIX &simView, const D3DMATRIX &simProj, 
 				mc::LogInfo("SYNC_LOAD: calls=%u (%.1fms, flush=%.1f, max=%.1f) trimmed=%u waited for=%u left=%u again=%u other callers=%u",
 				            load.calls, load.ms, load.flushMs, load.maxMs, load.trimmed, load.asked, load.left, load.again, load.others);
 			if (const auto gone = mc::sim::TakeModelRemovalCounts(); gone.removed + gone.skipped > 0u)
-				mc::LogInfo("MODEL_REMOVAL: removed=%u, twice in 10 s: models=%u txds=%u, client cleaning: done=%u skipped=%u, used=%uMB",
-				            gone.removed, gone.models, gone.txds, gone.cleaned, gone.skipped, gone.usedMb);
+				mc::LogInfo("MODEL_REMOVAL: removed=%u, twice in 10 s: models=%u txds=%u, client cleaning: done=%u skipped=%u in parts=%u, used=%uMB",
+				            gone.removed, gone.models, gone.txds, gone.cleaned, gone.skipped, gone.inParts, gone.usedMb);
 			s_tickAverage = {};
 		}
 		if (char copies[256]; mc::sim::DescribeCodeCopies(copies, sizeof(copies))) mc::LogInfo("CODE_COPY: %s", copies);
