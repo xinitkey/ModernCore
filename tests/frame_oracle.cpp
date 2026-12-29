@@ -38,6 +38,8 @@ struct Pres { inline static D3D11Presenter ProxyD3D11Device9::*value{}; };
 struct Swap { inline static IDXGISwapChain *D3D11Presenter::*value{}; };
 template struct Access<Pres, &ProxyD3D11Device9::m_presenter>;
 template struct Access<Swap, &D3D11Presenter::m_swapChain>;
+struct Exec { inline static D3D11Executor D3D11Presenter::*value{}; };
+template struct Access<Exec, &D3D11Presenter::m_exec>;
 
 namespace {
 constexpr int kW = 320, kH = 240, kG = 16, kN = kG * kG;
@@ -51,7 +53,7 @@ struct Stats { uint32_t pics, sims, reps, torn, bad, rtBad, rtNext, unknown; };
 SRWLOCK g_lock = SRWLOCK_INIT;
 Oracle g_or[64];
 Stats g_st{};
-int g_shown = 0;
+int g_shown = 0, g_shownRt = 0;
 uint32_t g_lastId = 0u;
 HWND g_wnd = nullptr;
 D3DMATRIX g_view{}, g_proj{};
@@ -115,8 +117,8 @@ void CheckPicture(const uint32_t *got)
 	if (plain) ++g_st.bad;
 	else if (fromRt) ++g_st.rtBad;
 	if (next) ++g_st.rtNext;
-	if (plain && g_shown < 4) {
-		++g_shown;
+	if ((plain && g_shown < 4) || (!plain && fromRt && g_shownRt < 2)) {
+		++(plain ? g_shown : g_shownRt);
 		std::printf("  BAD %s id=%u a=%u b=%u cells=%d rt=%d next=%d\n  ops=%s\n%s", rep ? "repeat" : "game", o->id, a, b,
 		            plain, fromRt, next, o->ops.c_str(), map);
 	}
@@ -187,13 +189,18 @@ constexpr DWORD kFvf3d = D3DFVF_XYZ | D3DFVF_DIFFUSE | D3DFVF_TEX1, kFvfHud = D3
 struct Quad { int x0, y0, x1, y1; float d; uint32_t c; bool valid; };
 constexpr int kSlots = 16, kVbs = 9;
 constexpr int kPlates = 4;
-struct Mode { const char *name; bool preRead, midRead, mask, ownPass; int uploads; bool texts; int ring; int hud, wait; bool maskZ; };
+struct Mode { const char *name; bool preRead, midRead, mask, ownPass; int uploads; bool texts; int ring; int hud, wait; bool maskZ; int grab, open; };
+// grab: copies of the main picture, drawn from later. open: 0 clears colour and depth, 1 depth and an opaque sky,
+// 2 depth only, so that the last picture shows through.
 // uploads: 1 dynamic buffers, 2 static ones, 3 both. ring: the length of a ring like the one RenderWare draws from.
 
 struct Game {
 	IDirect3DDevice9 *dev = nullptr;
 	IDirect3DSurface9 *mainRt = nullptr, *mainDs = nullptr, *rt[3]{}, *ds[2]{}, *sys[2]{};
-	IDirect3DTexture9 *tex[3]{}, *plate[kPlates]{};
+	IDirect3DTexture9 *tex[3]{}, *plate[kPlates]{}, *grab = nullptr;
+	IDirect3DSurface9 *grabRt = nullptr;
+	Img grabImg{};
+	bool grabReady = false, useGrab = false;
 	ProxyD3D11Device9 *proxy = nullptr;
 	Img plateImg[kPlates]{};
 	bool plateReady[kPlates]{};
@@ -220,6 +227,8 @@ struct Game {
 
 	bool Init()
 	{
+		if (FAILED(dev->CreateTexture(kW, kH, 1, D3DUSAGE_RENDERTARGET, D3DFMT_X8R8G8B8, D3DPOOL_DEFAULT, &grab, nullptr)) ||
+		    FAILED(grab->GetSurfaceLevel(0, &grabRt))) return false;
 		if (FAILED(dev->GetRenderTarget(0, &mainRt)) || FAILED(dev->GetDepthStencilSurface(&mainDs))) return false;
 		const UINT w[3] = { 512u, 256u, kW }, h[3] = { 512u, 256u, kH };
 		for (int i = 0; i < 3; ++i) {
@@ -311,7 +320,7 @@ struct Game {
 			if (x < 0 || y < 0 || x >= kG || y >= kG) continue;
 			const int i = y * kG + x;
 			if (zen && r.d > z.z[i]) continue;
-			if (src) t.p[i] = { src->p[(y - sy) * kG + x - sx].c, true };
+			if (src) t.p[i] = { src->p[(y - sy) * kG + x - sx].c, src != &grabImg };
 			else t.p[i] = { useFlat ? flat : r.c, false };
 			if (zen && zw) z.z[i] = r.d;
 		}
@@ -336,6 +345,12 @@ struct Game {
 		if (texOk && k < 2u) { const int s = static_cast<int>(Rnd(3u)); if (s != cur && offReady[s]) src = s; }
 		int pl = -1;
 		if (texOk && k >= 2u && k < 4u) { const int s = static_cast<int>(Rnd(kPlates)); if (plateReady[s]) pl = s; }
+		if (texOk && useGrab && grabReady && k == 4u) {
+			dev->SetTexture(0, grab);
+			flat = 0u;
+			dev->SetTextureStageState(0, D3DTSS_COLORARG1, D3DTA_TEXTURE);
+			return &grabImg;
+		}
 		dev->SetTexture(0, src >= 0 ? tex[src] : (pl >= 0 ? plate[pl] : nullptr));
 		flat = 0u;
 		if (src < 0 && pl < 0 && k > 6u) { flat = Colour(); dev->SetRenderState(D3DRS_TEXTUREFACTOR, flat); }
@@ -451,6 +466,14 @@ struct Game {
 		}
 	}
 	bool maskZ = false;
+	void Grab()
+	{
+		Note("S%d ", 0);
+		dev->SetTexture(0, nullptr);
+		dev->StretchRect(mainRt, nullptr, grabRt, nullptr, D3DTEXF_NONE);
+		grabImg   = main;
+		grabReady = true;
+	}
 	void Pass(int k, bool read, int uploads)
 	{
 		Bind(k);
@@ -475,7 +498,10 @@ struct Game {
 		if (m.texts && Rnd(3u) == 0u) Texts();
 		Bind(-1);
 		Note("C%d ", 0);
-		Clear(true, true);
+		useGrab = m.grab != 0;
+		grabReady = grabReady && useGrab;
+		Clear(m.open == 0, true);
+		if (m.open == 1) DrawHud({ 0, 0, kG, kG, 0.0f, Colour(), true }, true);
 		Mark(0);
 		Many(3 + static_cast<int>(Rnd(6u)), true, m.uploads);
 		rest();
@@ -485,8 +511,10 @@ struct Game {
 			Many(2 + static_cast<int>(Rnd(4u)), Rnd(3u) != 0u, m.uploads);
 			if (m.ownPass && Rnd(3u) == 0u) { Pass(static_cast<int>(Rnd(2u)), m.midRead && Rnd(2u), m.uploads); Bind(-1); }
 			if (m.texts && Rnd(6u) == 0u) { Texts(); Bind(-1); }
+			if (m.grab && Rnd(static_cast<uint32_t>(m.grab)) == 0u) Grab();
 			rest();
 		}
+		if (m.grab) { Grab(); for (uint32_t i = 1u + Rnd(3u); i; --i) DrawHud(NewQuad(false), false); }
 		Note("H%d ", 0);
 		for (uint32_t i = 1u + Rnd(4u) + (m.hud && Rnd(4u) ? Rnd(static_cast<uint32_t>(m.hud)) : 0u); i; --i) DrawHud(NewQuad(false), false);
 		Mark(1);
@@ -550,25 +578,26 @@ int main(int argc, char **argv)
 	g.proxy = dev;
 	if (!g.Init()) { std::printf("resources failed\n"); return 2; }
 	const Mode modes[] = {
-		{ "static fill", false, false, false, false, 2, false, 0, 0, 12, false },
-		{ "dynamic fill", false, false, false, false, 1, false, 0, 0, 12, false },
-		{ "ring", false, false, false, false, 0, false, 40, 0, 14, false },
-		{ "ring+hud", false, false, false, false, 0, false, 60, 40, 14, false },
-		{ "up+hud", false, false, false, false, 0, false, 0, 40, 14, false },
-		{ "ring+mask", false, false, true, false, 0, false, 40, 0, 14, false },
-		{ "ring+maskZ", false, false, true, false, 0, false, 40, 0, 14, true },
-		{ "ring+pass", false, false, false, true, 0, false, 40, 0, 14, false },
-		{ "ring+texts", false, false, false, false, 0, true, 40, 0, 14, false },
-		{ "game", false, false, true, false, 0, true, 60, 40, 14, false },
-		{ "read before", true, false, false, true, 0, false, 40, 0, 10, false },
-		{ "game+read", true, false, true, true, 0, true, 60, 40, 10, false },
-		{ "read anywhere", true, true, false, true, 0, false, 40, 0, 10, false },
+		{ "static fill", false, false, false, false, 2, false, 0, 0, 12, false, 0, 0 },
+		{ "dynamic fill", false, false, false, false, 1, false, 0, 0, 12, false, 0, 0 },
+		{ "up+hud", false, false, false, false, 0, false, 0, 40, 14, false, 0, 0 },
+		{ "grab", false, false, false, false, 0, false, 40, 0, 14, false, 2, 0 },
+		{ "grab+sky", false, false, false, false, 0, false, 40, 0, 14, false, 2, 1 },
+		{ "grab+old", false, false, false, false, 0, false, 40, 0, 14, false, 2, 2 },
+		{ "sky", false, false, false, false, 0, false, 40, 0, 14, false, 0, 1 },
+		{ "old", false, false, false, false, 0, false, 40, 0, 14, false, 0, 2 },
+		{ "grab+texts", false, false, false, false, 0, true, 40, 0, 14, false, 2, 0 },
+		{ "old+texts", false, false, false, false, 0, true, 40, 0, 14, false, 0, 2 },
+		{ "grab+old+texts", false, false, true, false, 0, true, 60, 40, 14, false, 2, 2 },
+		{ "grab+read", true, false, false, true, 0, false, 40, 0, 10, false, 2, 0 },
+		{ "grab+old+read", true, true, true, true, 0, true, 60, 40, 10, false, 2, 2 },
+		{ "all+fill", true, true, true, true, 3, true, 60, 40, 10, false, 2, 2 },
 	};
 	uint32_t total = 0u;
 	for (const Mode &m : modes) {
 		AcquireSRWLockExclusive(&g_lock);
 		g_st = {};
-		g_shown = 0;
+		g_shown = g_shownRt = 0;
 		ReleaseSRWLockExclusive(&g_lock);
 		g.reads = g.readBad = g.copies = g.refused = 0u;
 		std::printf("== %s\n", m.name);
@@ -576,7 +605,9 @@ int main(int argc, char **argv)
 		uint32_t frames = 0u;
 		while (GetTickCount() - t0 < perMode) { g.Frame(m); ++frames; }
 		AcquireSRWLockExclusive(&g_lock);
-		std::printf("%-16s frames=%u pics=%u game=%u repeats=%u torn=%u BAD=%u rtBad=%u next=%u unknown=%u reads=%u readBad=%u copies=%u refused=%u\n", m.name, frames,
+		ReplayDiagStats rd{};
+		(pres.*Exec::value).GetLastReplayExecDiag(rd);
+		std::printf("%-16s dBb=%u cl=%u hudCached=%u calls=%u frames=%u pics=%u game=%u repeats=%u torn=%u BAD=%u rtBad=%u next=%u unknown=%u reads=%u readBad=%u copies=%u refused=%u\n", m.name, rd.directToBb, rd.clActive, rd.hudCached, rd.repDrawCalls, frames,
 		            g_st.pics, g_st.sims, g_st.reps, g_st.torn, g_st.bad, g_st.rtBad, g_st.rtNext, g_st.unknown, g.reads, g.readBad, g.copies, g.refused);
 		total += g_st.bad + g_st.torn + g_st.unknown + g.readBad;
 		ReleaseSRWLockExclusive(&g_lock);
