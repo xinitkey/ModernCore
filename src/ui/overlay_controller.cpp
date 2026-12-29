@@ -897,11 +897,7 @@ bool FilterQueuedInputMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 	if (msg >= WM_MOUSEFIRST && msg <= WM_MOUSELAST) {
 		if (UiIsMenuOpen())
 			return HandleMenuMouseMsg(hwnd, msg, wp, lp);
-		if (msg == WM_MOUSEMOVE) {
-			const bool hit = UiIsHudVisible() &&
-			                 HitTestHudTg(hwnd, GET_X_LPARAM(lp), GET_Y_LPARAM(lp));
-			g_hudTgHovered.store(hit && IsCursorVisibleNow(), std::memory_order_relaxed);
-		} else if (msg == WM_LBUTTONDOWN) {
+		if (msg == WM_LBUTTONDOWN) {
 			if (UiIsHudVisible() &&
 			    HitTestHudTg(hwnd, GET_X_LPARAM(lp), GET_Y_LPARAM(lp)) && IsCursorVisibleNow()) {
 				TryOpenTgUrl();
@@ -912,14 +908,119 @@ bool FilterQueuedInputMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 	return false;
 }
 
+std::atomic<bool> g_cachedCursorVisForHook{ false };
+uint64_t          g_lastMouseMovePassUs = 0u;
+uintptr_t         g_lastMouseMoveWParam = 0u;
+int64_t           g_hookQpcFreq         = 0;
+
+using PeekMessageAFn = BOOL (WINAPI *)(LPMSG, HWND, UINT, UINT, UINT);
+static constexpr uint8_t kWinMainPeekExpect[6] = { 0xFFu, 0x15u, 0xBCu, 0x82u, 0x85u, 0x00u };
+bool             g_winMainPeekPatched  = false;
+uint8_t          g_winMainPeekPatch[6] = {};
+WinMainPumpState g_winMainPumpState{};
+
+uint64_t HookNowUs() noexcept
+{
+	if (g_hookQpcFreq <= 0) {
+		LARGE_INTEGER f{};
+		QueryPerformanceFrequency(&f);
+		g_hookQpcFreq = (f.QuadPart > 0) ? f.QuadPart : 1;
+	}
+	LARGE_INTEGER li{};
+	QueryPerformanceCounter(&li);
+	if (li.QuadPart <= 0) return 0u;
+	const uint64_t q = static_cast<uint64_t>(li.QuadPart);
+	const uint64_t f = static_cast<uint64_t>(g_hookQpcFreq);
+	return (q / f) * 1000000ull + ((q % f) * 1000000ull) / f;
+}
+
+BOOL WINAPI HkWinMainPeekMessageA(LPMSG lpMsg, HWND hWnd, UINT wMsgFilterMin, UINT wMsgFilterMax, UINT wRemoveMsg)
+{
+	const bool canYield = (hWnd == nullptr && wMsgFilterMin == 0u && wMsgFilterMax == 0u &&
+	                       (wRemoveMsg & PM_REMOVE) != 0u);
+	if (canYield && g_winMainPumpState.mouseOrNullCount > 0u) {
+		constexpr UINT kHighPriorityQs = QS_KEY | QS_MOUSEBUTTON | QS_POSTMESSAGE |
+		                                 QS_ALLPOSTMESSAGE | QS_SENDMESSAGE | QS_HOTKEY;
+		const bool highPrio = (HIWORD(GetQueueStatus(kHighPriorityQs)) != 0u);
+		const uint64_t nowUs = highPrio ? HookNowUs() : 0u;
+		if (ShouldYieldWinMainPump(g_winMainPumpState, nowUs, highPrio)) {
+			g_winMainPumpState = WinMainPumpState{};
+			return FALSE;
+		}
+	}
+
+	PeekMessageAFn origFn = nullptr;
+	if (!FastReadGtaBytes(reinterpret_cast<const void *>(gta::kIatPeekMessageA), &origFn, sizeof(origFn)) || !origFn)
+		origFn = &::PeekMessageA;
+	const BOOL res = origFn(lpMsg, hWnd, wMsgFilterMin, wMsgFilterMax, wRemoveMsg);
+	if (canYield) {
+		const uint32_t msg = (res && lpMsg) ? static_cast<uint32_t>(lpMsg->message) : 0u;
+		const uint64_t nowUs = (res && g_winMainPumpState.pumpStartUs == 0u)
+			? HookNowUs()
+			: g_winMainPumpState.pumpStartUs;
+		UpdateWinMainPumpState(g_winMainPumpState, res != FALSE, msg, nowUs);
+	}
+	return res;
+}
+
+void InstallWinMainPeekGuard()
+{
+	if (g_winMainPeekPatched || !IsGta10US()) return;
+	uint8_t patch[6]{};
+	patch[0] = 0xE8u;
+	const int32_t rel = static_cast<int32_t>(
+		reinterpret_cast<intptr_t>(&HkWinMainPeekMessageA) -
+		static_cast<intptr_t>(gta::kWinMainPeekMessageCall + 5u));
+	memcpy(patch + 1, &rel, sizeof(rel));
+	patch[5] = 0x90u;
+	if (PatchBytes(gta::kWinMainPeekMessageCall, kWinMainPeekExpect, patch, sizeof(patch))) {
+		memcpy(g_winMainPeekPatch, patch, sizeof(patch));
+		g_winMainPeekPatched = true;
+		g_winMainPumpState = WinMainPumpState{};
+		LogInfo("WinMainPeekGuard: installed at 0x%08X", static_cast<unsigned>(gta::kWinMainPeekMessageCall));
+	}
+}
+
+void ShutdownWinMainPeekGuard()
+{
+	if (!g_winMainPeekPatched) return;
+	PatchBytes(gta::kWinMainPeekMessageCall, g_winMainPeekPatch, kWinMainPeekExpect, sizeof(kWinMainPeekExpect));
+	g_winMainPeekPatched = false;
+	g_winMainPumpState = WinMainPumpState{};
+}
+
 LRESULT CALLBACK MenuGetMsgHook(int code, WPARAM wp, LPARAM lp)
 {
 	if (code == HC_ACTION && wp == PM_REMOVE && lp && g_gameHwnd) {
 		auto *msg = reinterpret_cast<MSG *>(lp);
+		const UINT m = msg->message;
+		const bool menuOpen = UiIsMenuOpen();
+		if (!menuOpen) {
+			if (m == WM_MOUSEMOVE) {
+				if (msg->hwnd == g_gameHwnd || IsChild(g_gameHwnd, msg->hwnd)) {
+					const uint64_t nowUs = HookNowUs();
+					if (ShouldCoalesceQueuedMouseMove(false, g_cachedCursorVisForHook.load(std::memory_order_relaxed),
+					                                  nowUs, g_lastMouseMovePassUs,
+					                                  static_cast<uintptr_t>(msg->wParam), g_lastMouseMoveWParam)) {
+						msg->message = WM_NULL;
+					} else {
+						g_lastMouseMovePassUs = nowUs;
+						g_lastMouseMoveWParam = static_cast<uintptr_t>(msg->wParam);
+					}
+				}
+				return CallNextHookEx(g_getMsgHook, code, wp, lp);
+			}
+			if (m >= WM_LBUTTONDOWN && m <= WM_XBUTTONDBLCLK)
+				g_lastMouseMovePassUs = 0u;
+			if (m != WM_SYSCHAR && m != WM_SYSDEADCHAR && m != WM_LBUTTONDOWN &&
+			    (m < WM_KEYFIRST || m > WM_KEYLAST)) {
+				return CallNextHookEx(g_getMsgHook, code, wp, lp);
+			}
+		}
 		if (msg->hwnd == g_gameHwnd || IsChild(g_gameHwnd, msg->hwnd)) {
 			// Swallow WM_SYSCHAR/WM_SYSDEADCHAR above all GWLP_WNDPROC subclasses (SAMPFUNCS/samp) so Alt+WASD never triggers MessageBeep.
-			if (msg->message == WM_SYSCHAR || msg->message == WM_SYSDEADCHAR ||
-			    FilterQueuedInputMessage(msg->hwnd, msg->message, msg->wParam, msg->lParam)) {
+			if (m == WM_SYSCHAR || m == WM_SYSDEADCHAR ||
+			    FilterQueuedInputMessage(msg->hwnd, m, msg->wParam, msg->lParam)) {
 				msg->message = WM_NULL;
 			}
 		}
@@ -942,6 +1043,11 @@ void InitOverlayController()
 	g_spawnedAtMs = 0;
 	g_lastToggleMs = 0;
 	g_swallowEscUntilMs = 0;
+	g_lastMouseMovePassUs = 0u;
+	g_lastMouseMoveWParam = 0u;
+	g_cachedCursorVisForHook.store(false, std::memory_order_relaxed);
+	g_winMainPumpState = WinMainPumpState{};
+	InstallWinMainPeekGuard();
 	UiSetHudVisible(g_cfg.hudEnabled);
 	UiSetMenuOpen(false);
 	PublishState();
@@ -1020,6 +1126,7 @@ void TickOverlayController()
 			const HWND hwnd = (g_gameHwnd && IsWindow(g_gameHwnd)) ? g_gameHwnd : GetForegroundWindow();
 			bool tgHov = false;
 			const bool cursorVis = fgOk && hwnd && IsCursorVisibleNow();
+			g_cachedCursorVisForHook.store(cursorVis, std::memory_order_relaxed);
 			if (cursorVis) {
 				POINT pt{};
 				if (GetCursorPos(&pt) && ScreenToClient(hwnd, &pt))
@@ -1043,6 +1150,7 @@ void TickOverlayController()
 
 void ShutdownOverlayController()
 {
+	ShutdownWinMainPeekGuard();
 	if (g_getMsgHook) {
 		UnhookWindowsHookEx(g_getMsgHook);
 		g_getMsgHook = nullptr;
@@ -1096,6 +1204,8 @@ bool HandleOverlayWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
 	}
 
 	// Fallback path if a message bypassed WH_GETMESSAGE (e.g. SendMessage).
+	if (msg == WM_MOUSEMOVE && !UiIsMenuOpen())
+		return false;
 	if ((msg >= WM_KEYFIRST && msg <= WM_KEYLAST) || (msg >= WM_MOUSEFIRST && msg <= WM_MOUSELAST)) {
 		return FilterQueuedInputMessage(hwnd, msg, wParam, lParam);
 	}
