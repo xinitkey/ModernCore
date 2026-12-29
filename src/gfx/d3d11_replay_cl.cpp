@@ -132,7 +132,7 @@ void D3D11Executor::InitReplayCl()
 	m_dynIdxCache.reserve(128);
 	m_driverCmdLists = false;
 	D3D11_FEATURE_DATA_THREADING td{};
-	if (SUCCEEDED(m_dev->CheckFeatureSupport(D3D11_FEATURE_THREADING, &td, sizeof(td))) && td.DriverCommandLists != FALSE) {
+	if (SUCCEEDED(m_dev->CheckFeatureSupport(D3D11_FEATURE_THREADING, &td, sizeof(td))) ) {
 		if (SUCCEEDED(m_dev->CreateDeferredContext(0, &m_defCtx)) && m_defCtx) {
 			if (m_ctx1) {
 				if (FAILED(m_defCtx->QueryInterface(IID_PPV_ARGS(&m_defCtx1))) || !m_defCtx1) {

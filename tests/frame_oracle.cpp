@@ -499,7 +499,7 @@ struct Game {
 		Bind(-1);
 		Note("C%d ", 0);
 		useGrab = m.grab != 0;
-		grabReady = grabReady && useGrab;
+		grabReady = false;
 		Clear(m.open == 0, true);
 		if (m.open == 1) DrawHud({ 0, 0, kG, kG, 0.0f, Colour(), true }, true);
 		Mark(0);
@@ -578,20 +578,19 @@ int main(int argc, char **argv)
 	g.proxy = dev;
 	if (!g.Init()) { std::printf("resources failed\n"); return 2; }
 	const Mode modes[] = {
-		{ "static fill", false, false, false, false, 2, false, 0, 0, 12, false, 0, 0 },
-		{ "dynamic fill", false, false, false, false, 1, false, 0, 0, 12, false, 0, 0 },
-		{ "up+hud", false, false, false, false, 0, false, 0, 40, 14, false, 0, 0 },
-		{ "grab", false, false, false, false, 0, false, 40, 0, 14, false, 2, 0 },
-		{ "grab+sky", false, false, false, false, 0, false, 40, 0, 14, false, 2, 1 },
-		{ "grab+old", false, false, false, false, 0, false, 40, 0, 14, false, 2, 2 },
-		{ "sky", false, false, false, false, 0, false, 40, 0, 14, false, 0, 1 },
-		{ "old", false, false, false, false, 0, false, 40, 0, 14, false, 0, 2 },
-		{ "grab+texts", false, false, false, false, 0, true, 40, 0, 14, false, 2, 0 },
-		{ "old+texts", false, false, false, false, 0, true, 40, 0, 14, false, 0, 2 },
-		{ "grab+old+texts", false, false, true, false, 0, true, 60, 40, 14, false, 2, 2 },
-		{ "grab+read", true, false, false, true, 0, false, 40, 0, 10, false, 2, 0 },
-		{ "grab+old+read", true, true, true, true, 0, true, 60, 40, 10, false, 2, 2 },
-		{ "all+fill", true, true, true, true, 3, true, 60, 40, 10, false, 2, 2 },
+		{ "static fill", false, false, false, false, 2, false, 0, 0, 14, false, 0, 0 },
+		{ "dynamic fill", false, false, false, false, 1, false, 0, 0, 14, false, 0, 0 },
+		{ "ring", false, false, false, false, 0, false, 40, 0, 16, false, 0, 0 },
+		{ "ring+hud", false, false, false, false, 0, false, 60, 40, 16, false, 0, 0 },
+		{ "mask", false, false, true, false, 0, false, 40, 0, 16, false, 0, 0 },
+		{ "grab", false, false, false, false, 0, false, 40, 0, 16, false, 2, 0 },
+		{ "grab+sky+hud", false, false, false, false, 0, false, 60, 40, 16, false, 2, 1 },
+		{ "texts", false, false, false, false, 0, true, 40, 0, 16, false, 0, 0 },
+		{ "pass", false, false, false, true, 0, false, 40, 0, 16, false, 0, 0 },
+		{ "grab+texts+hud", false, false, true, false, 0, true, 60, 40, 16, false, 2, 0 },
+		{ "grab+read", true, false, false, true, 0, false, 40, 0, 12, false, 2, 0 },
+		{ "grab+read any", true, true, true, true, 0, true, 60, 40, 12, false, 2, 0 },
+		{ "all+fill", true, true, true, true, 3, true, 60, 40, 12, false, 2, 0 },
 	};
 	uint32_t total = 0u;
 	for (const Mode &m : modes) {
