@@ -3,7 +3,7 @@
 // Runs one recorded frame and gets over a command that fails.
 #include "d3d11_cmd_stream.h"
 #include "render_fault.h"
-#include "pipeline_learn.h"
+#include "pipeline_hooks.h"
 
 #include "../core/debug_drive.h"
 #include "../core/log.h"

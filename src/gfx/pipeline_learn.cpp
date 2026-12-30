@@ -4,6 +4,7 @@
 #include "d3d11_method_index.h"
 #include "d3d11_shaders.h"
 #include "method_table.h"
+#include "pipeline_hooks.h"
 #include "../core/srw_seh_guard.h"
 
 #include <atomic>
@@ -432,8 +433,6 @@ void ReadBound(ID3D11DeviceContext *ctx, Bound &b)
 	SetTargets(b, PipelineKey::kMaxColors, views, Peek(depth));
 }
 
-} // namespace
-
 void NoteBuiltInShader(const char *entry, const char *profile, const std::vector<uint8_t> &dxbc)
 {
 	if (!g_off.load(std::memory_order_relaxed)) Note(BuiltInShaderName(entry, profile), dxbc);
@@ -446,6 +445,33 @@ void NoteGameShader(const TranspiledShader &shader)
 	if (shader.isPixelShader) Note(GameShaderName(shader.hash, true, true), shader.dxbcAlphaTest);
 }
 
+const void *LibraryMethods(ID3D11DeviceContext *ctx) { return g_learners[0].table.TableOf(ctx); }
+
+void FrameShown(ID3D11DeviceContext *ctx)
+{
+	Learner &l = g_learners[0];
+	if (l.active) { EndPipelineLearning(ctx, false); return; } // also when it was switched off meanwhile
+	if (g_off.load(std::memory_order_relaxed)) return;
+	const ULONGLONG now = GetTickCount64();
+	if (now - l.last < kLearnEveryMs) return;
+	l.last = now;
+	BeginPipelineLearning(ctx, false);
+}
+
+void RecordingBegins(ID3D11DeviceContext *deferred)
+{
+	if (g_off.load(std::memory_order_relaxed)) return;
+	Learner &l = g_learners[1];
+	const ULONGLONG now = GetTickCount64();
+	if (now - l.last < kLearnEveryMs) { EndPipelineLearning(deferred, true); return; } // one that was given up halfway
+	l.last = now;
+	BeginPipelineLearning(deferred, true);
+}
+
+void RecordingEnds(ID3D11DeviceContext *deferred) { EndPipelineLearning(deferred, true); }
+
+} // namespace
+
 bool WatchPipelineObjects(ID3D11Device *dev)
 {
 	if (!dev || g_off.load(std::memory_order_relaxed) || !g_deviceTable.CopyFrom(dev, static_cast<uint32_t>(DeviceMethod::CreateComputeShader) + 1u)) return false;
@@ -456,6 +482,7 @@ bool WatchPipelineObjects(ID3D11Device *dev)
 	put(DeviceMethod::CreateComputeShader, &OnCreateShader<DeviceMethod::CreateComputeShader>);
 	WithSrwExclusiveSeh(&g_lock, [&] { g_known.contentOfShader.clear(); g_known.layouts.clear(); });
 	g_deviceTable.PlaceOn(dev);
+	g_pipelineHooks = { &NoteBuiltInShader, &NoteGameShader, &FrameShown, &RecordingBegins, &RecordingEnds, &LibraryMethods };
 	return true;
 }
 
@@ -488,29 +515,6 @@ void EndPipelineLearning(ID3D11DeviceContext *ctx, bool deferred)
 	if (!l.active || !ctx) return;
 	l.table.RemoveFrom(ctx);
 	l.active = false;
-}
-
-const void *LibraryMethodsOf(ID3D11DeviceContext *ctx) { return g_learners[0].table.TableOf(ctx); }
-
-void LearnPipelinesOfNextFrame(ID3D11DeviceContext *ctx)
-{
-	if (g_off.load(std::memory_order_relaxed)) return;
-	Learner &l = g_learners[0];
-	if (l.active) { EndPipelineLearning(ctx, false); return; }
-	const ULONGLONG now = GetTickCount64();
-	if (now - l.last < kLearnEveryMs) return;
-	l.last = now;
-	BeginPipelineLearning(ctx, false);
-}
-
-void BeginRecordingForLearning(ID3D11DeviceContext *deferred)
-{
-	if (g_off.load(std::memory_order_relaxed)) return;
-	Learner &l = g_learners[1];
-	const ULONGLONG now = GetTickCount64();
-	if (now - l.last < kLearnEveryMs) { EndPipelineLearning(deferred, true); return; } // one that was given up halfway
-	l.last = now;
-	BeginPipelineLearning(deferred, true);
 }
 
 void SetKnownPipelines(const uint8_t *data, size_t size, uint64_t brokenKey)

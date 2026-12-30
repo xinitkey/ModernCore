@@ -15,6 +15,7 @@
 #pragma comment(lib, "d3dcompiler.lib")
 #include "gfx/d3d11_shaders.h"
 #include "gfx/pipeline_build.h"
+#include "gfx/pipeline_hooks.h"
 #include "gfx/pipeline_learn.h"
 
 #include <cstdio>

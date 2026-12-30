@@ -3,7 +3,7 @@
 // What the render thread does after a failure outside of a frame's commands (those are handled by the executor).
 #include "d3d11_presenter.h"
 #include "render_fault.h"
-#include "pipeline_learn.h"
+#include "pipeline_hooks.h"
 #include "../core/thread_name.h"
 
 #include "../core/log.h"
