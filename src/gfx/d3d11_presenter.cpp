@@ -670,6 +670,17 @@ void D3D11Presenter::Drain()
 	}, nullptr);
 }
 
+void D3D11Presenter::DrainAndResetExecutor()
+{
+	if (!m_thread)
+		return;
+	RunSyncOnRenderThread([](void *u, ID3D11Device *, ID3D11DeviceContext *ctx) {
+		auto *self = static_cast<D3D11Presenter *>(u);
+		self->m_exec.ResetOnDeviceReset();
+		if (ctx) ctx->Flush();
+	}, this, /*preserveReplay=*/false);
+}
+
 bool D3D11Presenter::CheckHeartbeatStalled() const
 {
 	if (!m_inPresent.load(std::memory_order_acquire))
