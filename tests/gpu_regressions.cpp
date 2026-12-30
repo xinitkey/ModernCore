@@ -1657,8 +1657,9 @@ int main()
 	mc::gfx::FfpShaders ffpSh{};
 	mc::gfx::RetainedShaders retSh{};
 	Check(ffpSh.Init(dev), "FfpShaders::Init(WARP)");
-	for (uint32_t id = 1u; id <= 10u; ++id) Check(ffpSh.Sky(dev, id) != nullptr, "Animated sky %u pixel shader created on WARP", id);
-	Check(!ffpSh.Sky(dev, 0u) && !ffpSh.Sky(dev, 11u), "No animated sky outside of the list");
+	constexpr uint32_t kSkies = static_cast<uint32_t>(mc::sky::kCount);
+	for (uint32_t id = 1u; id <= kSkies; ++id) Check(ffpSh.Sky(dev, id) != nullptr, "Animated sky %u pixel shader created on WARP", id);
+	Check(!ffpSh.Sky(dev, 0u) && !ffpSh.Sky(dev, kSkies + 1u), "No animated sky outside of the list");
 	Check(InitRetainedTestShaders(dev, retSh), "InitRetainedTestShaders(WARP)");
 
 	if (g_fails == 0) {
