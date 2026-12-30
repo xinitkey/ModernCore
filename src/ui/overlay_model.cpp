@@ -2,6 +2,7 @@
 #include "overlay_model.h"
 #include "numeric_edit.h"
 #include "../core/config.h"
+#include "../core/lighting.h"
 #include "../core/log.h"
 #include "../core/telemetry.h"
 
@@ -89,7 +90,18 @@ static constexpr SettingDescriptor kSettings[kSettingCount] = {
 		"建筑墙角、车底与路缘的立体接触阴影（类 NVIDIA Inspector AO 效果）。中等几乎不掉帧，高画质阴影更深。",
 		0u, 2u, 1u
 	},
-	// 6: Exclusive Fullscreen
+	{
+		SettingId::ModernLighting,
+		ControlKind::Toggle,
+		nullptr, nullptr, nullptr,
+		"Свет ModernCore", "ModernCore lighting", "ModernCore 光照",
+		"Освещение мира", "World lighting", "世界光照",
+		"Добавляет мягкие тени, блики и отражённый свет от видимых поверхностей. Повышает нагрузку на GPU. Выключите, чтобы вернуть свет GTA.",
+		"Adds contact shadows, highlights and bounced light from visible surfaces. Increases GPU load. Switch off for GTA lighting.",
+		"为可见表面添加接触阴影、高光和间接光，会增加显卡负载。关闭后恢复游戏原有光照。",
+		0u, 1u, 1u
+	},
+	// Exclusive Fullscreen
 	{
 		SettingId::ExclusiveFullscreen,
 		ControlKind::Toggle,
@@ -265,7 +277,7 @@ float ComputeDrawerScale(uint32_t sw, uint32_t sh)
 	if (s < 0.72f) s = 0.72f;
 	if (s > 1.15f) s = 1.15f;
 	// Guarantee vertical fit inside viewport with breathing room.
-	const float maxFitScale = (std::max)(1.0f, static_cast<float>(sh) - 12.0f) / 972.0f;
+	const float maxFitScale = (std::max)(1.0f, static_cast<float>(sh) - 12.0f) / 1016.0f;
 	return (std::min)(s, maxFitScale);
 }
 
@@ -425,6 +437,7 @@ bool GetSettingBool(int32_t row)
 	switch (static_cast<SettingId>(row)) {
 	case SettingId::HudEnabled:          return g_cfg.hudEnabled;
 	case SettingId::CameraInterp:        return g_cfg.cameraInterp;
+	case SettingId::ModernLighting:      return lighting::Enabled();
 	case SettingId::ExclusiveFullscreen: return g_cfg.exclusiveFullscreen;
 	case SettingId::Telemetry:           return g_cfg.telemetry;
 	default:                             return false;
@@ -535,6 +548,10 @@ void ApplySettingToggle(int32_t row, bool persistNow)
 		g_cfg.cameraInterp = !g_cfg.cameraInterp;
 		KeepSessionSetting(&Config::cameraInterp);
 		LogInfo("OverlayMenu: CameraInterp=%d", g_cfg.cameraInterp ? 1 : 0);
+		break;
+	case SettingId::ModernLighting:
+		lighting::Set(!lighting::Enabled());
+		LogInfo("OverlayMenu: ModernLighting=%d", lighting::Enabled() ? 1 : 0);
 		break;
 	case SettingId::ExclusiveFullscreen:
 		g_cfg.exclusiveFullscreen = !g_cfg.exclusiveFullscreen;

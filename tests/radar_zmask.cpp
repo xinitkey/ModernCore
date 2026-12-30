@@ -153,6 +153,7 @@ void HbaoPass::UpdateReplayClCbs(ID3D11DeviceContext *, float, bool, uint32_t *)
 #include "../src/gfx/d3d11_shader_transpile.cpp"
 #include "../src/gfx/d3d11_cmd_buffer.cpp"
 #include "../src/gfx/d3d11_cmd_stream.cpp"
+#include "../src/gfx/light_pass.cpp"
 #include "../src/gfx/d3d11_exec_fault.cpp"
 #include "../src/gfx/render_fault.cpp"
 #include "../src/gfx/d3d11_exec_init.cpp"
@@ -609,6 +610,70 @@ void Test3_TightDeltaRhwCoplanarBias(ID3D11Device *dev, ID3D11DeviceContext *ctx
 }
 
 // #21. A depth-texture read followed by a scaled copy must not leave the road's DSV read-only.
+// A perspective draw with a foreground surface, empty depth and a later 2D quad.
+// Run the actual executor with an empty world grid to cover the D3D9 light fallback.
+void TestModernLighting(ID3D11Device *dev, ID3D11DeviceContext *ctx, mc::gfx::D3D11Executor &exec, uint32_t samples)
+{
+	using namespace mc::gfx;
+	TargetPair scene{};
+	Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> depth;
+	D3D11_SHADER_RESOURCE_VIEW_DESC sd{};
+	sd.Format = DXGI_FORMAT_R32_FLOAT_X8X24_TYPELESS;
+	sd.ViewDimension = samples > 1u ? D3D11_SRV_DIMENSION_TEXTURE2DMS : D3D11_SRV_DIMENSION_TEXTURE2D;
+	if (samples == 1u) sd.Texture2D.MipLevels = 1u;
+	if (!scene.Create(dev, samples, true) || FAILED(dev->CreateShaderResourceView(scene.depthTex, &sd, &depth))) {
+		Check(false, "lighting targets %ux", samples);
+		scene.Release();
+		return;
+	}
+	FrameCmdBuffer buf;
+	std::vector<Bgra8> px[4];
+	for (uint32_t mode=0; mode<4; ++mode) {
+		mc::lighting::Set(mode == 1u || mode == 2u);
+		buf.Reset(130u + 10u*samples + mode);
+		EmitFramePrologue(buf, scene);
+		buf.Emit(CmdOp::SetTargets, CmdSetTargets{scene.rtv, scene.dsv, nullptr, depth.Get(), kW, kH});
+		CmdClear clear{};
+		clear.rtv = scene.rtv; clear.dsv = scene.dsv;
+		clear.flags = D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER;
+		clear.color = 0xFF164055u; clear.z = 1.f;
+		buf.Emit(CmdOp::Clear, clear);
+		D3DMATRIX view{}, proj{};
+		view._11 = view._22 = view._33 = view._44 = 1.f;
+		view._43 = 1.f;
+		proj._11 = proj._22 = proj._34 = 1.f; proj._33 = 1.001f; proj._43 = -.1001f;
+		buf.Emit(CmdOp::SetTransform, CmdSetTransform{D3DTS_VIEW, view});
+		buf.Emit(CmdOp::SetTransform, CmdSetTransform{D3DTS_PROJECTION, proj});
+		D3DLIGHT9 lamp{};
+		lamp.Type = D3DLIGHT_POINT; lamp.Position.z = 3.f; lamp.Range = 6.f; lamp.Diffuse.r = 1.f;
+		buf.Emit(CmdOp::SetLight, CmdSetLight{0u, lamp});
+		buf.Emit(CmdOp::LightEnable, CmdSetU32{0u, mode == 2u ? 1u : 0u});
+		EmitRS(buf, D3DRS_LIGHTING, FALSE);
+		EmitRS(buf, D3DRS_ZFUNC, D3DCMP_LESSEQUAL);
+		buf.Emit(CmdOp::SetFvf, CmdSetU32{0u, D3DFVF_XYZ | D3DFVF_DIFFUSE});
+		struct Vertex { float x,y,z; uint32_t color; };
+		const Vertex quad[] = {{-3,-3,4,0x86485060u},{3,-3,4,0x86485060u},
+		                       {3,3,4,0x86485060u},{-3,3,4,0x86485060u}};
+		const uint32_t off = buf.AllocArena(quad, sizeof(quad));
+		buf.Emit(CmdOp::DrawUP, CmdDrawUP{D3DPT_TRIANGLEFAN, 2u, off, sizeof(quad), sizeof(Vertex)});
+		buf.Emit(CmdOp::SetFvf, CmdSetU32{0u, D3DFVF_XYZRHW | D3DFVF_DIFFUSE});
+		EmitRS(buf, D3DRS_ZENABLE, FALSE);
+		EmitDrawQuadUP(buf, 16, 16, 24, 24, .5f, 1, 0xFFFF00FFu);
+		exec.Execute(buf, false, nullptr, scene.rtv);
+		Check(ReadbackBgra(dev, ctx, scene.colorTex, px[mode]), "lighting readback %ux mode %u", samples, mode);
+	}
+	mc::lighting::Set(false);
+	if (px[0].size()==kW*kH && px[1].size()==kW*kH && px[2].size()==kW*kH && px[3].size()==kW*kH) {
+		const auto center = 32u*kW+32u, hud = 20u*kW+20u, sky = 5u*kW+5u;
+		Check(px[0][center].r==0x48u && px[0][center].a==0x86u, "stock opaque draw %ux", samples);
+		Check(px[2][center].r > px[1][center].r+8 && px[2][center].a==px[0][center].a, "local light and alpha %ux", samples);
+		Check(px[2][hud].r==255 && px[2][hud].b==255 && px[2][hud].g==0, "HUD bypass %ux", samples);
+		Check(!memcmp(&px[0][sky], &px[2][sky], sizeof(Bgra8)), "empty depth bypass %ux", samples);
+		Check(!memcmp(px[0].data(), px[3].data(), kW*kH*sizeof(Bgra8)), "stock restored %ux", samples);
+	}
+	scene.Release();
+}
+
 void TestDepthAfterStretch(ID3D11Device *dev, ID3D11DeviceContext *ctx, mc::gfx::D3D11Executor &exec)
 {
 	using namespace mc::gfx;
@@ -916,6 +981,8 @@ int main()
 	TestPixelSamplerSlots(dev, ctx, exec);
 	Test2_Msaa4xDrawUpRadarMask(dev, ctx, exec);
 	Test3_TightDeltaRhwCoplanarBias(dev, ctx, exec);
+	TestModernLighting(dev, ctx, exec, 1u);
+	TestModernLighting(dev, ctx, exec, 4u);
 	TestDepthAfterStretch(dev, ctx, exec);
 	TestReplayHudBackdrop(dev, ctx, exec);
 	TestReplayStretchLimit(dev, ctx, exec);

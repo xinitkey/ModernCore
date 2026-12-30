@@ -1,5 +1,6 @@
 // Copyright (c) 2026 Softik Inquisitor (https://t.me/softik_inquisitor). SPDX-License-Identifier: CC-BY-NC-SA-4.0 (see LICENSE).
 #include "d3d11_device9.h"
+#include "../core/lighting.h"
 #include "d3d9_multisample.h"
 #include "font_atlas.h"
 #include "live_res_snapshot.h"
@@ -225,7 +226,7 @@ bool ProxyD3D11Device9::CreateMainTargets(UINT w, UINT h)
 	const D3DFORMAT dsFmt = m_pp.AutoDepthStencilFormat;
 	const bool noStencil = (m_pp.EnableAutoDepthStencil == FALSE) || dsFmt == D3DFMT_D24X8 || dsFmt == D3DFMT_D16 || dsFmt == D3DFMT_D32 || dsFmt == D3DFMT_D16_LOCKABLE || dsFmt == D3DFMT_D32F_LOCKABLE;
 	m_mainHasStencil     = !virtGpu && !noStencil;
-	const bool needDsSrv = !virtGpu || (g_cfg.ambientOcclusion > 0u);
+	const bool needDsSrv = !virtGpu || g_cfg.ambientOcclusion > 0u || lighting::Enabled();
 	const DXGI_FORMAT dFmt = m_mainHasStencil ? DXGI_FORMAT_R32G8X24_TYPELESS : (needDsSrv ? DXGI_FORMAT_R32_TYPELESS : DXGI_FORMAT_D32_FLOAT);
 
 	const UINT msaaCount = ResolveMsaaSampleCount(m_pp.MultiSampleType, m_pp.MultiSampleQuality, DXGI_FORMAT_B8G8R8A8_UNORM, dFmt);
@@ -832,14 +833,15 @@ HRESULT ProxyD3D11Device9::PresentLocked(LARGE_INTEGER tp0)
 	}
 
 	if (m_trimTexThrough) TrimRetiredTextures();
+	const bool needReadableDepth = g_cfg.ambientOcclusion > 0u || lighting::Enabled();
 	if (m_presenter.IsVirtualGpu() && m_mainDepth && m_mainColor && !m_depthViewBlocked &&
-	    (m_mainDepth->Srv() != nullptr) != (g_cfg.ambientOcclusion > 0u)) {
+	    (m_mainDepth->Srv() != nullptr) != needReadableDepth) {
 		m_presenter.Drain();
 		const UINT w = m_mainDepth->Desc().Width, h = m_mainDepth->Desc().Height;
 		D3D11_TEXTURE2D_DESC cDesc{};
 		if (m_mainColor->D3DTex()) m_mainColor->D3DTex()->GetDesc(&cDesc);
 		const DXGI_SAMPLE_DESC sDesc = (cDesc.SampleDesc.Count > 1u) ? cDesc.SampleDesc : DXGI_SAMPLE_DESC{ 1u, 0u };
-		const bool isMs = (sDesc.Count > 1u), needSrv = (g_cfg.ambientOcclusion > 0u);
+		const bool isMs = (sDesc.Count > 1u), needSrv = needReadableDepth;
 		D3D11_TEXTURE2D_DESC dd{ w, h, 1u, 1u, needSrv ? DXGI_FORMAT_R32_TYPELESS : DXGI_FORMAT_D32_FLOAT, sDesc,
 		                         D3D11_USAGE_DEFAULT, needSrv ? (D3D11_BIND_DEPTH_STENCIL | D3D11_BIND_SHADER_RESOURCE) : static_cast<UINT>(D3D11_BIND_DEPTH_STENCIL), 0u, 0u };
 		ID3D11Texture2D *dTex = nullptr; ID3D11DepthStencilView *dDsv = nullptr; ID3D11ShaderResourceView *dSrv = nullptr;
@@ -866,7 +868,7 @@ HRESULT ProxyD3D11Device9::PresentLocked(LARGE_INTEGER tp0)
 						const HRESULT hrSrv = dev->CreateShaderResourceView(dTex, &dsrvd, &dSrv);
 						if (FAILED(hrSrv) || !dSrv) {
 							m_depthViewBlocked = true; // otherwise this block retries every frame
-							LogWarn("AO retarget: depth SRV failed hr=0x%08X (%ux%u), AO stays off",
+							LogWarn("AO retarget: depth SRV failed hr=0x%08X (%ux%u), depth effects unavailable",
 							        static_cast<unsigned>(hrSrv), w, h);
 							if (dSrv) { dSrv->Release(); dSrv = nullptr; }
 						}

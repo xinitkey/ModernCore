@@ -9,6 +9,8 @@
 #include <d3d11.h>
 #include <d3dcompiler.h>
 #include "../src/gfx/sky_shader.h"
+#include "../src/gfx/light_shader.h"
+#include "../src/gfx/light_frame.h"
 #include <d3d11shader.h>
 
 #include <atomic>
@@ -222,6 +224,11 @@ void TestAllBuiltinShaders()
 	const std::string wtFile   = ReadWholeFile("src\\gfx\\world_text_gpu.cpp");
 	const std::string ovFile   = ReadWholeFile("src\\ui\\overlay_renderer.cpp");
 
+	for (const char *entry : {"PsModernGlow", "PsModernLight", "PsModernLightMs"})
+		VerifyShaderReflection(entry, "ps_5_0", mc::gfx::kLightShader,
+		                       {{"LightFrame", 0u, sizeof(mc::gfx::LightFrame)}, {"WorldLightCB", 5u, 10256u},
+		                        {"sceneColor", 0u, 0u}, {"sceneZ", 1u, 0u}, {"sceneZMs", 2u, 0u},
+		                        {"glow", 3u, 0u}, {"linearClamp", 0u, 0u}});
 	const std::string skySource = mc::gfx::SkySource();
 	Check(!skySource.empty(), "Extract sky HLSL");
 	for (int id = 1; id <= mc::sky::kCount; ++id)

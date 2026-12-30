@@ -7,6 +7,7 @@
 #include "d3d11_shaders.h"
 #include "hbao_pass.h"
 #include "sky_frame.h"
+#include "light_frame.h"
 #include "stream_freq_map.h"
 #include "retained_gpu.h"
 #include "texture_device_loss.h"
@@ -700,6 +701,7 @@ private:
 		uint32_t         mainSampleCount = 1u;
 		uint32_t         last3dAoCmdOff = UINT32_MAX, msaa2dStartOff = UINT32_MAX;
 		D3DMATRIX        last3dView{}, last3dProj{}; float last3dFogEnd = 0.0f;
+		LightEnvironment lightEnv{};
 		uint32_t         liveStretchOffs[16] = {}, liveStretchCount = 0; // 0xFFFFFFFFu = overflow
 		uint32_t         deadStretchOffs[16] = {}, deadStretchCount = 0;
 		ID3D11Resource  *smallOffRes[8] = {}; uint32_t smallOffCount = 0u;
@@ -777,6 +779,28 @@ private:
 	               float scale, uint32_t *maps);
 	// [RenderThread] Makes what the scene needs the first time it is on. Null: this sky cannot be shown.
 	ID3D11PixelShader *PrepareSky(uint32_t id);
+	struct LightView {
+		D3DMATRIX view{}, proj{};
+		LightEnvironment env{};
+		float fogEnd = 0;
+		uint32_t w = 0, h = 0, sky = 0;
+	};
+	bool UploadLighting(const LightView &frame, const D3DMATRIX *live, float scale, uint32_t &maps);
+	bool PrepareLighting(DXGI_FORMAT format, bool msaa);
+	bool DrawLighting(const FrameCmdBuffer &buf, const MainTargetInfo &info, const D3DMATRIX *live, float scale);
+	void BindLightingSources(const FrameCmdBuffer &buf);
+	void ReleaseLighting();
+	bool m_lightActive = false, m_clLightActive = false;
+	bool m_lightFailed = false;
+	LightView m_clLightView{};
+	ID3D11Texture2D *m_lightColor = nullptr;
+	ID3D11ShaderResourceView *m_lightSrv = nullptr;
+	ID3D11Buffer *m_lightCb = nullptr, *m_lightSources = nullptr;
+	ID3D11BlendState *m_lightBlend = nullptr;
+	ID3D11PixelShader *m_lightPs[2]{};
+	ID3D11PixelShader *m_glowPs = nullptr;
+	ID3D11RenderTargetView *m_glowRtv = nullptr;
+	ID3D11ShaderResourceView *m_glowSrv = nullptr;
 	SkyPose m_skyPose{};
 	bool m_skyVolumeTried = false;
 	uint32_t m_skyRequest = 0, m_clSkyRequest = 0, m_clSkyWidth = 0, m_clSkyHeight = 0;

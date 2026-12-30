@@ -41,6 +41,7 @@ void RawByteBufRecycle(uint8_t *p, size_t n) noexcept
 void HbaoPass::ReleaseTargets() {}
 void D3D11Executor::InvalidateReplayCache() {}
 void D3D11Executor::InvalidateReplayCl() {}
+void D3D11Executor::ReleaseLighting() {}
 void D3D11Executor::ReleaseHudLayers() {}
 void D3D11Executor::ReleaseSmallOffSnaps() {}
 void D11Surface9::AddRefPrivate() {}

@@ -4,6 +4,7 @@
 #include "stretch_liveness_policy.h"
 #include "exec_cmd_budget.h"
 #include "../core/config.h"
+#include "../core/lighting.h"
 #include "../core/debug_diag.h"
 #include "../core/debug_session.h"
 #include "../core/debug_session_cam_deep.h"
@@ -99,6 +100,12 @@ bool D3D11Executor::ExecuteFrame(const FrameCmdBuffer &buf, bool isReplay,
                                  float subTickAlpha, bool preserveReplay, float projScale, float radarDYaw, bool prepareOnly, bool willPinReplay)
 {
 	if (FAILED(m_deviceLostHr)) return false;
+	const bool lightingOn = lighting::Enabled();
+	if (lightingOn != m_lightActive) {
+		InvalidateReplayCl();
+		if (!lightingOn) ReleaseLighting();
+		m_lightActive = lightingOn;
+	}
 	m_skyRequest = sky::Request();
 	const uint32_t skyId = m_skyRequest & 255u;
 	ID3D11PixelShader *const skyShader = skyId ? PrepareSky(skyId) : nullptr;
@@ -174,7 +181,7 @@ bool D3D11Executor::ExecuteFrame(const FrameCmdBuffer &buf, bool isReplay,
 	if (keepReplay) {
 		// Offscreen flush never renders to mainRtv and must not overwrite m_cachedMtInfo for the pinned Replay slot.
 	} else if (isReplay && m_cachedMtSeq == buf.FrameSeq() && m_cachedMtRtv == mainRtv &&
-	           m_cachedMtAoActive == (g_cfg.ambientOcclusion > 0u || (m_skyRequest & 255u))) {
+	           m_cachedMtAoActive == (m_lightActive || g_cfg.ambientOcclusion > 0u || (m_skyRequest & 255u))) {
 		mtInfo = m_cachedMtInfo;
 		mtHit  = true;
 	}
@@ -187,7 +194,7 @@ bool D3D11Executor::ExecuteFrame(const FrameCmdBuffer &buf, bool isReplay,
 		mainRtv->GetResource(&mainColorRes);
 	if (!keepReplay && !mtHit) {
 		mtInfo = AnalyzeMainTarget(buf, mainRtv, mainColorRes, !isReplay);
-		if (!isReplay) { m_cachedMtInfo = mtInfo; m_cachedMtSeq = buf.FrameSeq(); m_cachedMtRtv = mainRtv; m_cachedMtAoActive = (g_cfg.ambientOcclusion > 0u || (m_skyRequest & 255u)); }
+		if (!isReplay) { m_cachedMtInfo = mtInfo; m_cachedMtSeq = buf.FrameSeq(); m_cachedMtRtv = mainRtv; m_cachedMtAoActive = (m_lightActive || g_cfg.ambientOcclusion > 0u || (m_skyRequest & 255u)); }
 	}
 	const bool effReusesOff = mtInfo.reusesOffscreenRt && !(isReplay && mtInfo.smallOffReuseOk);
 	const bool effBindsMain2 = (isReplay && !effReusesOff) ? mtInfo.replayBindsMainAsSrv : mtInfo.bindsMainAsSrv;
@@ -1149,6 +1156,13 @@ bool D3D11Executor::ExecuteFrame(const FrameCmdBuffer &buf, bool isReplay,
 				InvalidateBindCache();
 				if (restoreWritableDepth) m_ctx->OMSetRenderTargets(1, &m_curRtv, m_curDsv);
 			}
+		}
+		if (m_lightActive && !m_prepSkipDraw && !m_hudCapturing && mtInfo.has3dAoWorld &&
+		    cmdOff == mtInfo.last3dAoCmdOff && m_curRtv && m_curRtv == effectiveMainRtv &&
+		    m_curDsv && m_curDsSrv && !m_vp.X && !m_vp.Y && m_vp.Width == m_curRtW && m_vp.Height == m_curRtH &&
+		    m_vp.MinZ == 0.f && m_vp.MaxZ == 1.f) {
+			flushSimDynPrimBatch();
+			if (DrawLighting(buf, mtInfo, liveViewOverride, projScale)) mainCopiedToSrc = false;
 		}
 		if (!m_prepSkipDraw && g_cfg.ambientOcclusion > 0u && mtInfo.has3dAoWorld && cmdOff == mtInfo.last3dAoCmdOff && m_curRtv == effectiveMainRtv && m_curDsSrv) {
 			flushSimDynPrimBatch(); mainCopiedToSrc = false;

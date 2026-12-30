@@ -504,6 +504,17 @@ D3D11Executor::MainTargetInfo D3D11Executor::AnalyzeMainTarget(const FrameCmdBuf
 		return scanVp.X == 0u && scanVp.Y == 0u && scanVp.Width == scanRtW && scanVp.Height == scanRtH &&
 		       fabsf(scanVp.MinZ) < 1e-4f && fabsf(scanVp.MaxZ - 1.0f) < 1e-4f;
 	};
+	// A skinned batch can be the last opaque draw. Its generic environment
+	// does not carry the world's day/night balance, so prefer the rigid pass.
+	bool haveWorldEnv = false;
+	auto captureLightEnv = [&](const RetainedFrameEnv &env, bool world) {
+		if (!world && haveWorldEnv) return;
+		haveWorldEnv = world;
+		memcpy(info.lightEnv.sunDir, env.sunDir, sizeof(env.sunDir));
+		memcpy(info.lightEnv.sunColor, env.sunColor, sizeof(env.sunColor));
+		memcpy(info.lightEnv.ambientColor, env.ambientColor, sizeof(env.ambientColor));
+		info.lightEnv.night = env.dnBalance;
+	};
 	auto markPass3dAo = [&](uint32_t cOff) {
 		if (!scanOnMain) return;
 		const bool scanIsRhw = scanDecl ? scanDecl->HasPositionT() : ((scanFvf & D3DFVF_POSITION_MASK) == D3DFVF_XYZRHW);
@@ -856,7 +867,7 @@ D3D11Executor::MainTargetInfo D3D11Executor::AnalyzeMainTarget(const FrameCmdBuf
 						info.overwritesMainFirst = true;
 					decidedFirst = true;
 				}
-				if ((g_cfg.ambientOcclusion > 0u || (m_skyRequest & 255u)) && !aoWorldLocked && c.itemCount > 0u && isPersp3d(c.env.proj) && isFullMainVp()) {
+				if ((m_lightActive || g_cfg.ambientOcclusion > 0u || (m_skyRequest & 255u)) && !aoWorldLocked && c.itemCount > 0u && isPersp3d(c.env.proj) && isFullMainVp()) {
 					const auto *items = buf.RetainedDrawsAt(c.itemArenaOff);
 					bool hasOpaque = false;
 					if (items) {
@@ -865,6 +876,7 @@ D3D11Executor::MainTargetInfo D3D11Executor::AnalyzeMainTarget(const FrameCmdBuf
 					}
 					if (hasOpaque) {
 						info.has3dAoWorld = true; info.last3dAoCmdOff = cmdOff; info.last3dProj = c.env.proj; info.last3dView = c.env.view;
+						captureLightEnv(c.env, true);
 						if (c.env.fogEnd > 5.0f && c.env.fogEnd > c.env.fogStart) info.last3dFogEnd = c.env.fogEnd;
 					}
 				}
@@ -1055,6 +1067,7 @@ D3D11Executor::MainTargetInfo D3D11Executor::AnalyzeMainTarget(const FrameCmdBuf
 				}
 				if (hasOpaque) {
 					info.has3dAoWorld = true; info.last3dAoCmdOff = cmdOff; info.last3dProj = c.env.proj; info.last3dView = c.env.view;
+					captureLightEnv(c.env, false);
 					if (c.env.fogEnd > 5.0f && c.env.fogEnd > c.env.fogStart) info.last3dFogEnd = c.env.fogEnd;
 				}
 			}

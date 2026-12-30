@@ -1112,6 +1112,7 @@ void D3D11Executor::ResetOnDeviceReset()
 	ReleaseSimColorSnapshots();
 	ReleaseHudLayers();
 	ReleaseSmallOffSnaps();
+	ReleaseLighting();
 	m_hbao.ReleaseRuntimeTargets();
 	if (m_retainedReady) {
 		m_retained.InvalidateHiZ();

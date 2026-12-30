@@ -5,6 +5,7 @@
 #include <windows.h>
 #include <d3dcompiler.h>
 #include "../src/gfx/sky_shader.h"
+#include "../src/gfx/light_shader.h"
 
 #include <atomic>
 #include <cstdint>
@@ -64,6 +65,7 @@ int main(int argc, char **argv)
 	const std::string wtFile   = ReadFile("src\\gfx\\world_text_gpu.cpp");
 	const std::string ovFile   = ReadFile("src\\ui\\overlay_renderer.cpp");
 
+	const std::string lighting = mc::gfx::kLightShader;
 	const std::string sky = mc::gfx::SkySource();
 	if (sky.empty()) return 1;
 	const std::string ffpVs  = ExtractRaw(ffpFile,  "kFfpVsHlsl",          "HLSL");
@@ -85,6 +87,9 @@ int main(int argc, char **argv)
 	}
 
 	std::vector<Job> jobs = {
+		{ "PsModernGlow",                "ps_5_0", &lighting },
+		{ "PsModernLight",               "ps_5_0", &lighting },
+		{ "PsModernLightMs",             "ps_5_0", &lighting },
 		{ "VsFfp3D",                     "vs_5_0", &ffpVs },
 		{ "VsFfpRHW",                    "vs_5_0", &ffpVs },
 		{ "PsFfp",                       "ps_5_0", &ffpPs },

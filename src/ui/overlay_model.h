@@ -25,6 +25,7 @@ enum class SettingId : int32_t {
 	PedTickHz,
 	CameraInterp,
 	AmbientOcclusion,
+	ModernLighting,
 	ExclusiveFullscreen,
 	Language,
 	MenuHotkey,

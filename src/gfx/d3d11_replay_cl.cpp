@@ -205,6 +205,7 @@ void D3D11Executor::Shutdown()
 	ReleaseSimColorSnapshots();
 	ReleasePreFrameBufBackups();
 	if (m_retainedReady) { m_retained.Shutdown(); m_retainedReady = false; }
+	ReleaseLighting();
 	m_hbao.Shutdown(); m_world2d.Shutdown();
 	m_worldText.Shutdown();
 	ShutdownGpuProfiler();
@@ -727,6 +728,8 @@ bool D3D11Executor::UploadReplayClCbs(const D3DMATRIX *liveViewOverride, float p
 {
 	if (m_retainedReady && !m_retained.UpdateReplayClFrameCbs(m_ctx, liveViewOverride, projScale, subTickBackAlpha, firstUpload, frameSeq, &outMaps))
 		return false;
+	if (m_clLightView.w && !UploadLighting(m_clLightView, liveViewOverride, projScale, outMaps))
+		return false;
 	if (m_clSkyWidth && !UploadSky(liveViewOverride ? *liveViewOverride : m_clSkyView, m_clSkyProj,
 	                               m_clSkyWidth, m_clSkyHeight, liveViewOverride ? projScale : 1.0f, &outMaps))
 		return false;
@@ -874,7 +877,7 @@ bool D3D11Executor::TryExecuteReplayCl(const FrameCmdBuffer &buf, bool isReplay,
 		return false;
 	ID3D11RenderTargetView *wantRtv = m_replayClDirectBb ? overrideMainRtv : mainRtv;
 	const bool curLivePose = mc::retained::HasLocalLivePoseForFrame(buf.FrameSeq());
-	if (m_clSkyRequest != m_skyRequest) { InvalidateReplayCl(); return false; }
+	if (m_clLightActive != m_lightActive || m_clSkyRequest != m_skyRequest) { InvalidateReplayCl(); return false; }
 	if (m_replayClSeq != buf.FrameSeq() || m_replayClRtv != wantRtv || !wantRtv || (m_replayClUsedMsaa2d && !m_msaa2dSrv) || (liveViewOverride != nullptr) != m_clRecordedWithLiveView || curLivePose != m_clRecordedWithLivePose || m_clHbaoQuality != g_cfg.ambientOcclusion) {
 		if (IsDebugSessionActive()) DebugSessionRecordClInvalidation(buf.FrameSeq(), (m_clHbaoQuality != g_cfg.ambientOcclusion) ? "hbao" : ((curLivePose != m_clRecordedWithLivePose) ? "livePose" : ((m_replayClSeq != buf.FrameSeq()) ? "seq" : ((m_replayClRtv != wantRtv) ? "rtv" : "liveView"))));
 		InvalidateReplayCl(); return false;
@@ -953,6 +956,8 @@ void D3D11Executor::BeginReplayClRecordCtx(const FrameCmdBuffer &buf, const Main
 	}
 	// A NO_OVERWRITE map may only follow a DISCARD of that resource in this recording.
 	for (auto &info : m_dynBufStats) info.clDiscardRecorded = false;
+	m_clLightView = {};
+	m_clLightActive = m_lightActive;
 	m_clSkyWidth = 0u; m_clSkyRequest = m_skyRequest;
 	m_recordingReplayCl = true; m_clAbort = false; m_clAbortReason = nullptr;
 	m_clVsFrameSlotCount = 0u; m_clPassMotionSlotCount = 0u;
