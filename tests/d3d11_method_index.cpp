@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: CC-BY-NC-SA-4.0 (see LICENSE).
 // The C form of the interfaces has the tables as structures, so the compiler itself can check the numbers.
 #define CINTERFACE
+#define D3D11_NO_HELPERS
 #include <d3d11.h>
 #include "gfx/d3d11_method_index.h"
 
