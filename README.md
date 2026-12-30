@@ -148,7 +148,7 @@ Look just above the horizon. The scene stays anchored as you turn. The selection
 | Command | What it does |
 | :--- | :--- |
 | `/mc` | Print command list in chat |
-| `/mc fps <0 \| 10-10000>` | Render FPS limit (`0` = uncapped) |
+| `/mc fps <auto \| 0 \| 10-10000>` | Render FPS limit (`0` = uncapped, `auto` = uncapped, but 120 FPS while the game's own ticks are late) |
 | `/mc tick <0 \| 20-1000>` | World sim tickrate (`100` default, `60-100` for PvP, `0` = classic 1:1) |
 | `/mc cbug <0 \| 20-1000>` | Alias of `/mc pedtick`: tick rate of the local player for on-foot `+C` input and car physics (`0` = off, the local player follows SimHz) |
 | `/mc ao <0 \| 1 \| 2>` | Built-in DX11 Ambient Occlusion (`0` off, `1` med, `2` high) |
