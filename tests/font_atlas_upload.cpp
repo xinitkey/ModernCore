@@ -5,6 +5,7 @@
 #include "../src/gfx/font_atlas.h"
 
 #pragma comment(lib, "gdi32.lib")
+#pragma comment(lib, "user32.lib")
 
 struct TestTexture {
 	uint32_t width = 1024;
@@ -156,6 +157,35 @@ struct TestFont final : mc::gfx::ID3DXFontRaw {
 	HRESULT STDMETHODCALLTYPE OnLostDevice() override { return D3D_OK; }
 	HRESULT STDMETHODCALLTYPE OnResetDevice() override { return D3D_OK; }
 };
+
+// Remembers how far to the left and to the right it has drawn.
+struct SignSprite final : mc::gfx::ID3DXSpriteRaw {
+	D3DMATRIX now{};
+	float     left = 1e9f, right = -1e9f;
+	unsigned  changes = 0;
+	SignSprite() { for (int i = 0; i < 4; ++i) now.m[i][i] = 1.0f; }
+	HRESULT STDMETHODCALLTYPE QueryInterface(REFIID, void **) override { return E_NOINTERFACE; }
+	ULONG STDMETHODCALLTYPE AddRef() override { return 2; }
+	ULONG STDMETHODCALLTYPE Release() override { return 1; }
+	HRESULT STDMETHODCALLTYPE GetDevice(TestDevice **) override { return E_NOTIMPL; }
+	HRESULT STDMETHODCALLTYPE GetTransform(D3DMATRIX *m) override { *m = now; return D3D_OK; }
+	HRESULT STDMETHODCALLTYPE SetTransform(const D3DMATRIX *m) override { now = *m; ++changes; return D3D_OK; }
+	HRESULT STDMETHODCALLTYPE SetWorldViewRH(const D3DMATRIX *, const D3DMATRIX *) override { return E_NOTIMPL; }
+	HRESULT STDMETHODCALLTYPE SetWorldViewLH(const D3DMATRIX *, const D3DMATRIX *) override { return E_NOTIMPL; }
+	HRESULT STDMETHODCALLTYPE Begin(DWORD) override { return D3D_OK; }
+	HRESULT STDMETHODCALLTYPE Draw(TestTexture *, const RECT *src, const mc::gfx::D3DXVec3 *, const mc::gfx::D3DXVec3 *at, D3DCOLOR) override
+	{
+		const float from = at->x * now.m[0][0] + now.m[3][0];
+		const float to   = (at->x + static_cast<float>(src->right - src->left)) * now.m[0][0] + now.m[3][0];
+		left  = (std::min)(left, from);
+		right = (std::max)(right, to);
+		return D3D_OK;
+	}
+	HRESULT STDMETHODCALLTYPE Flush() override { return D3D_OK; }
+	HRESULT STDMETHODCALLTYPE End() override { return D3D_OK; }
+	HRESULT STDMETHODCALLTYPE OnLostDevice() override { return D3D_OK; }
+	HRESULT STDMETHODCALLTYPE OnResetDevice() override { return D3D_OK; }
+};
 }
 
 int main()
@@ -288,6 +318,29 @@ int main()
 
 		if (prevObj) SelectObject(growReal.dc, prevObj);
 		if (bigFont) DeleteObject(bigFont);
+	}
+	// A road sign: the lower word is 293 pixels wide in Arial, its picture 256.
+	{
+		TestDevice signDev;
+		TestFont   signReal;
+		HFONT signFont = CreateFontW(58, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_TT_ONLY_PRECIS,
+		                             CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Arial");
+		HGDIOBJ prevObj = SelectObject(signReal.dc, signFont);
+		mc::gfx::ProxyID3DXFont sign(&signDev, &signReal);
+		constexpr DWORD kSign = DT_NOCLIP | DT_CENTER | DT_VCENTER;
+		const auto draw = [&](SignSprite &sprite, const wchar_t *text, RECT rc) {
+			sign.DrawTextW(&sprite, text, -1, &rc, kSign, 0xFF000000u);
+		};
+		SignSprite wide, fits, screen;
+		draw(wide, L"\u0412\u041F\u0415\u0420\u0415\u0414\u0418\n\u0411\u041B\u041E\u041A\u041F\u041E\u0421\u0422", { 0, 0, 256, 128 });
+		check(wide.left >= 0.0f && wide.right <= 256.0f && wide.right - wide.left > 248.0f, "the wide word of a sign is all on its picture");
+		check(wide.changes == 2u && wide.now.m[0][0] == 1.0f && wide.now.m[3][0] == 0.0f, "the sprite gets its own transform back");
+		draw(fits, L"\u0421\u0422\u041E\u041F", { 0, 0, 256, 128 });
+		check(fits.changes == 0u && fits.left > 0.0f && fits.right < 256.0f, "a word that fits is drawn as it was");
+		draw(screen, L"\u0411\u041B\u041E\u041A\u041F\u041E\u0421\u0422", { 0, 0, 200, 40 });
+		check(screen.changes == 0u && screen.right > 200.0f, "a text on the screen is drawn as it was");
+		SelectObject(signReal.dc, prevObj);
+		DeleteObject(signFont);
 	}
 	// Shared FontAtlasCore LRU cache across transient ID3DXFont create->draw->release bursts (#258 / #400093).
 	{

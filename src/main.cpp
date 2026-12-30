@@ -429,10 +429,10 @@ void PublishSimViewToCamera(const D3DMATRIX &simView, const D3DMATRIX &simProj, 
 			if (const auto texts = mc::sim::TakeArizonaTextCopyCounts(); texts.gpu + texts.cpu > 0u)
 				mc::LogInfo("TEXT_COPY: gpu=%u cpu=%u", texts.gpu, texts.cpu);
 			if (auto &fonts = mc::gfx::g_fontWork; fonts.made.load() + fonts.letters.load() + fonts.kept.load() > 0u)
-				mc::LogInfo("FONTS: made=%u (%.1fms) kept=%u letters=%u (%.1fms) copied=%u textures dropped=%u fonts dropped=%u", fonts.made.exchange(0u),
+				mc::LogInfo("FONTS: made=%u (%.1fms) kept=%u letters=%u (%.1fms) copied=%u textures dropped=%u fonts dropped=%u fitted=%u", fonts.made.exchange(0u),
 				            static_cast<float>(fonts.madeUs.exchange(0u)) / 1000.0f, fonts.kept.exchange(0u), fonts.letters.exchange(0u),
 				            static_cast<float>(fonts.lettersUs.exchange(0u)) / 1000.0f, fonts.remembered.exchange(0u), fonts.unloaded.exchange(0u),
-				            fonts.dropped.exchange(0u));
+				            fonts.dropped.exchange(0u), fonts.fitted.exchange(0u));
 			const float heap20 = mc::ProbeHeapUs(20u << 10), heap100 = mc::ProbeHeapUs(100u << 10), heap400 = mc::ProbeHeapUs(400u << 10);
 			if (heap20 > 20.0f || heap100 > 20.0f || heap400 > 20.0f)
 				mc::LogInfo("HEAP: a block of 20 KB %.1fus, 100 KB %.1fus, 400 KB %.1fus", heap20, heap100, heap400);

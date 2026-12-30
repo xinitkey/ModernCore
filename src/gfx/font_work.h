@@ -16,6 +16,7 @@ struct FontWork {
 	std::atomic<uint32_t> remembered{ 0u }; // copied from the letters drawn before
 	std::atomic<uint32_t> unloaded{ 0u };   // textures of fonts given back, their letters stay
 	std::atomic<uint32_t> dropped{ 0u };    // fonts thrown away together with their letters
+	std::atomic<uint32_t> fitted{ 0u };     // texts of signs made narrower to stay on their picture
 	std::atomic<uint32_t> madeUs{ 0u }, lettersUs{ 0u };
 };
 inline FontWork g_fontWork;

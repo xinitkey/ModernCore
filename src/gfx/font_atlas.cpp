@@ -4,6 +4,7 @@
 #include "font_atlas_dib.h"
 #include "font_work.h"
 #include "samp_text_encoding.h"
+#include "sign_text_fit.h"
 #include "../core/config.h"
 #include "../core/debug_diag.h"
 #include "../core/debug_session.h"
@@ -533,12 +534,68 @@ private:
 		return DrawTextW(sprite, wide, length, rect, format, color);
 	}
 
+	struct LineSpan { int startIdx, count, width; };
+
+	// Everything drawn with the sprite in the meantime gets narrower around a vertical line.
+	class SpriteSqueeze {
+	public:
+		SpriteSqueeze(ID3DXSpriteRaw *sprite, float scale, int anchor) noexcept
+		{
+			if (scale >= 1.0f || FAILED(sprite->GetTransform(&m_before))) return;
+			D3DMATRIX narrow = m_before;
+			const float move = static_cast<float>(anchor) * (1.0f - scale);
+			for (int i = 0; i < 4; ++i) {
+				narrow.m[0][i] = m_before.m[0][i] * scale;
+				narrow.m[3][i] = m_before.m[3][i] + m_before.m[0][i] * move;
+			}
+			if (FAILED(sprite->SetTransform(&narrow))) return;
+			m_sprite = sprite;
+			g_fontWork.fitted.fetch_add(1u, std::memory_order_relaxed);
+		}
+		~SpriteSqueeze()
+		{
+			if (m_sprite) m_sprite->SetTransform(&m_before);
+		}
+		SpriteSqueeze(const SpriteSqueeze &)            = delete;
+		SpriteSqueeze &operator=(const SpriteSqueeze &) = delete;
+
+	private:
+		ID3DXSpriteRaw *m_sprite = nullptr;
+		D3DMATRIX       m_before{};
+	};
+
+	static int SignAnchor(const RECT &rc, DWORD fmt) noexcept
+	{
+		return (fmt & DT_CENTER) ? (rc.left + rc.right) / 2 : (fmt & DT_RIGHT) ? rc.right : rc.left;
+	}
+
+	// How much narrower the words of a sign have to be to stay on its picture, see sign_text_fit.h.
+	template <class LineStart>
+	static float SignScale(const RECT &rc, DWORD fmt, const LineSpan *lines, int lineCnt, const wchar_t *chars,
+	                       const GlyphInfo *glyphs, LineStart lineStart) noexcept
+	{
+		if ((fmt & DT_NOCLIP) == 0 || !IsSignPicture(rc.left, rc.top, rc.right, rc.bottom)) return 1.0f;
+		int left = rc.right, right = rc.left, letters = 0;
+		for (int li = 0; li < lineCnt; ++li) {
+			int penX = lineStart(lines[li].width);
+			for (int k = lines[li].startIdx; k < lines[li].startIdx + lines[li].count; ++k) {
+				const GlyphInfo &g = glyphs[k];
+				if (g.hasPixels) {
+					left  = (std::min)(left, penX + g.bearingX);
+					right = (std::max)(right, penX + g.bearingX + g.w);
+					if ((k == 0 || chars[k] != chars[k - 1]) && IsCharAlphaNumericW(chars[k])) ++letters;
+				}
+				penX += g.advance;
+			}
+		}
+		return SignTextScale(rc.right, SignAnchor(rc, fmt), left, right, letters);
+	}
+
 	INT DrawCachedW(void *pSprite, const wchar_t *str, int len, LPRECT rc, DWORD fmt, D3DCOLOR col)
 	{
 		const bool allowPrefix = (fmt & DT_NOPREFIX) == 0;
 		const bool hidePrefix  = (fmt & DT_HIDEPREFIX) != 0;
 		constexpr int kMaxLines = 32;
-		struct LineSpan { int startIdx, count, width; };
 		LineSpan lines[kMaxLines];
 		int lineCnt = 0;
 		int maxLineW = 0;
@@ -655,6 +712,7 @@ private:
 		// transforms, alpha blending, and Z-order, completely bypassing Uniscribe / TextShaping.dll!
 		if (pSprite != nullptr) {
 			auto *spr = static_cast<ID3DXSpriteRaw *>(pSprite);
+			const SpriteSqueeze squeeze(spr, SignScale(*rc, fmt, lines, lineCnt, drawChars, gSnap, lineStartX), SignAnchor(*rc, fmt));
 			for (int li = 0; li < lineCnt; ++li) {
 				int penX = lineStartX(lines[li].width);
 				const int penY = baseY + li * m_lineHeight;
@@ -1017,6 +1075,28 @@ HRESULT WINAPI hkCreateFontW(IDirect3DDevice9 *dev, INT h, UINT w, UINT weight, 
 	return hr;
 }
 
+// Names the fonts this computer does not have. Their texts are drawn with another one, wider or narrower than it was meant.
+void NoteFontFace(ID3DXFontRaw *real, const wchar_t *asked) noexcept
+{
+	static SRWLOCK lock = SRWLOCK_INIT;
+	static wchar_t seen[32][LF_FACESIZE]{};
+	static size_t  count = 0u;
+	if (!real || !asked || !*asked) return;
+	AcquireSRWLockExclusive(&lock);
+	bool known = count == 32u;
+	for (size_t i = 0u; i < count && !known; ++i) known = _wcsnicmp(seen[i], asked, LF_FACESIZE - 1u) == 0;
+	if (!known) wcsncpy_s(seen[count++], asked, _TRUNCATE);
+	ReleaseSRWLockExclusive(&lock);
+	if (known) return;
+	const HDC dc = real->GetDC();
+	wchar_t   given[LF_FACESIZE]{};
+	if (!dc || GetTextFaceW(dc, LF_FACESIZE, given) <= 0 || _wcsnicmp(given, asked, LF_FACESIZE - 1u) == 0) return;
+	char askedText[LF_FACESIZE * 4]{}, givenText[LF_FACESIZE * 4]{};
+	WideToCodePage(asked, CP_UTF8, askedText, sizeof(askedText));
+	WideToCodePage(given, CP_UTF8, givenText, sizeof(givenText));
+	LogInfo("FontAtlas: there is no font '%s' on this computer, '%s' is used", askedText, givenText);
+}
+
 template <size_t Slot>
 HRESULT WINAPI hkCreateFontIndirectA(IDirect3DDevice9 *dev, const D3DXFontDescA *desc, ID3DXFontRaw **pp)
 {
@@ -1058,6 +1138,7 @@ HRESULT WINAPI hkCreateFontIndirectA(IDirect3DDevice9 *dev, const D3DXFontDescA 
 		if (pp) *pp = real;
 		return hr;
 	}
+	NoteFontFace(real, faceW);
 	if (fromSamp) {
 		ObserveSampFontCreate(desc->Height, desc->Width, desc->Weight, desc->MipLevels,
 		                      desc->Italic, desc->CharSet, desc->Quality, desc->PitchAndFamily,
@@ -1107,6 +1188,7 @@ HRESULT WINAPI hkCreateFontIndirectW(IDirect3DDevice9 *dev, const D3DXFontDescW 
 		if (pp) *pp = real;
 		return hr;
 	}
+	if (desc) NoteFontFace(real, desc->FaceName);
 	if (fromSamp) {
 		char faceA[32]{};
 		WideCharToMultiByte(CP_ACP, 0, desc->FaceName, -1, faceA, 32, nullptr, nullptr);
