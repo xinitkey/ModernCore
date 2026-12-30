@@ -195,11 +195,14 @@ void __fastcall hkVehDoHeadLightReflTwin(void *veh, void *edx, void *mat, uint32
 	}
 }
 
-// With the real shadows of the sun in the picture the game's own ones stay away: no spot under a car, no copy of a person on the road.
+// With the real shadows of the sun in the picture the game's own ones stay away: no spot under a car, no copy of a person
+// on the road, no stripe behind a lamp post.
 using PedShadowFn   = void(__cdecl *)(void *, float, float, float, float, float, float);
 using PedRtShadowFn = void(__fastcall *)(void *, void *, void *);
+using PoleShadowFn  = void(__cdecl *)(void *, float, float, float, float, float, uint32_t);
 PedShadowFn   g_origPedShadow   = nullptr;
 PedRtShadowFn g_origPedRtShadow = nullptr;
+PoleShadowFn  g_origPoleShadow  = nullptr;
 
 void __cdecl hkStoreShadowForPed(void *ped, float dx, float dy, float frontX, float frontY, float sideX, float sideY)
 {
@@ -209,6 +212,11 @@ void __cdecl hkStoreShadowForPed(void *ped, float dx, float dy, float frontX, fl
 void __fastcall hkPedRealTimeShadow(void *manager, void *edx, void *ped)
 {
 	if (!lighting::SunShown()) g_origPedRtShadow(manager, edx, ped);
+}
+
+void __cdecl hkStoreShadowForPole(void *entity, float x, float y, float z, float height, float width, uint32_t id)
+{
+	if (!lighting::SunShown()) g_origPoleShadow(entity, x, y, z, height, width, id);
 }
 
 // Points one call of the game to `hook`, but only when it still goes to `target`: another plugin may have been here first.
@@ -982,6 +990,10 @@ bool InstallIm3DCapture(mc::gfx::ProxyD3D11Device9 *dev)
 		g_origPedShadow   = reinterpret_cast<PedShadowFn>(gta::kShadowsStoreForPed);
 		g_origPedRtShadow = reinterpret_cast<PedRtShadowFn>(gta::kRealTimeShadowThisFrame);
 		RedirectGameCall(gta::kPedCallStoreShadow, gta::kShadowsStoreForPed, reinterpret_cast<void *>(&hkStoreShadowForPed));
+		// CEntity::PreRender: lamp posts and traffic lights.
+		g_origPoleShadow = reinterpret_cast<PoleShadowFn>(gta::kShadowsStoreForPole);
+		for (uintptr_t site : { 0x005369A5u, 0x005369EEu, 0x00536A28u, 0x00536A9Cu, 0x00536AD0u, 0x00536B07u, 0x00536B3Bu, 0x00536B78u })
+			RedirectGameCall(site, gta::kShadowsStoreForPole, reinterpret_cast<void *>(&hkStoreShadowForPole));
 		RedirectGameCall(gta::kPedCallRealTimeShadow, gta::kRealTimeShadowThisFrame, reinterpret_cast<void *>(&hkPedRealTimeShadow));
 		okRndShd = PatchTrampoline(gta::kShadowsRenderStored, 6, kExpRndShd,
 		                           reinterpret_cast<void *>(&hkRenderStoredShadows),

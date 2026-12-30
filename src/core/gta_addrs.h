@@ -270,6 +270,7 @@ constexpr uintptr_t kVehDoHeadLightReflSingle  = 0x006E1600u;
 constexpr uintptr_t kVehDoHeadLightReflTwin    = 0x006E1720u;
 constexpr uintptr_t kShadowsStoreForVehicle    = 0x0070BDA0u;
 constexpr uintptr_t kShadowsStoreForPed        = 0x00707B40u; // CShadows::StoreShadowForPedObject
+constexpr uintptr_t kShadowsStoreForPole       = 0x0070C750u; // CShadows::StoreShadowForPole
 constexpr uintptr_t kRealTimeShadowThisFrame   = 0x00706BA0u; // CRealTimeShadowManager::DoShadowThisFrame
 constexpr uintptr_t kPedCallStoreShadow        = 0x005E6900u;
 constexpr uintptr_t kPedCallRealTimeShadow     = 0x005E68A8u;
