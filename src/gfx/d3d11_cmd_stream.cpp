@@ -1121,7 +1121,7 @@ bool D3D11Executor::ExecuteFrame(const FrameCmdBuffer &buf, bool isReplay,
 		// after opaque world geometry and before UI, never into a reflection or a menu.
 		if (skyShader && !m_prepSkipDraw && mtInfo.has3dAoWorld && cmdOff == mtInfo.last3dAoCmdOff &&
 		    m_curRtv && m_curRtv == effectiveMainRtv && m_curDsv && !m_hudCapturing &&
-		    m_skyCb && m_skyBlend && m_skyDs && m_blitRast && m_vp.X == 0 && m_vp.Y == 0 &&
+		    m_skyVolume && m_skySampler && m_skyCb && m_skyBlend && m_skyDs && m_blitRast && m_vp.X == 0 && m_vp.Y == 0 &&
 		    m_vp.Width == m_curRtW && m_vp.Height == m_curRtH && m_curRtW && m_curRtH) {
 			flushSimDynPrimBatch();
 			if (m_recordingReplayCl) {
@@ -1140,6 +1140,9 @@ bool D3D11Executor::ExecuteFrame(const FrameCmdBuffer &buf, bool isReplay,
 				m_ctx->IASetInputLayout(nullptr);
 				m_ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 				m_ctx->VSSetShader(m_shaders.vsBlit, nullptr, 0);
+				ID3D11ShaderResourceView *const skyMaps[] = {m_skyVolume, m_skyDragon};
+				m_ctx->PSSetShaderResources(0, 2, skyMaps);
+				m_ctx->PSSetSamplers(0, 1, &m_skySampler);
 				m_ctx->PSSetConstantBuffers(11, 1, &m_skyCb);
 				m_ctx->PSSetShader(skyShader, nullptr, 0);
 				m_ctx->Draw(3, 0);

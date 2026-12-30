@@ -1,6 +1,9 @@
 // Copyright (c) 2026 Softik Inquisitor (https://t.me/softik_inquisitor). SPDX-License-Identifier: CC-BY-NC-SA-4.0 (see LICENSE).
 #include "d3d11_cmd_stream.h"
 #include "device_loss_policy.h"
+#include "sky_volume.h"
+#include <memory>
+#include <new>
 #include "stretch_liveness_policy.h"
 #include "../core/config.h"
 #include "../core/debug_session.h"
@@ -13,6 +16,61 @@
 namespace mc::gfx {
 
 namespace {
+
+ID3D11ShaderResourceView *CreateSkyDragon(ID3D11Device *dev, ID3D11DeviceContext *ctx)
+{
+	// Resource 301 is packed by tools/pack_sky.ps1. No file access or image codecs in the game.
+	static const int kModuleAnchor = 0;
+	HMODULE module = nullptr;
+	constexpr DWORD flags = GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT;
+	if (!GetModuleHandleExW(flags, reinterpret_cast<LPCWSTR>(&kModuleAnchor), &module)) return nullptr;
+	HRSRC res = FindResourceW(module, MAKEINTRESOURCEW(301), MAKEINTRESOURCEW(10));
+	constexpr UINT width = 1536u, height = 1024u, pitch = 4u * width;
+	if (!res || SizeofResource(module, res) != height * pitch) return nullptr;
+	HGLOBAL data = LoadResource(module, res);
+	const void *pixels = data ? LockResource(data) : nullptr;
+	if (!pixels) return nullptr;
+
+	D3D11_TEXTURE2D_DESC desc{};
+	desc.Width = width;
+	desc.Height = height;
+	desc.ArraySize = 1;
+	desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+	desc.SampleDesc.Count = 1;
+	desc.Usage = D3D11_USAGE_DEFAULT;
+	desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
+	desc.MiscFlags = D3D11_RESOURCE_MISC_GENERATE_MIPS;
+	ID3D11Texture2D *texture = nullptr;
+	if (FAILED(dev->CreateTexture2D(&desc, nullptr, &texture))) return nullptr;
+	ID3D11ShaderResourceView *srv = nullptr;
+	if (SUCCEEDED(dev->CreateShaderResourceView(texture, nullptr, &srv))) {
+		ctx->UpdateSubresource(texture, 0, nullptr, pixels, pitch, 0);
+		ctx->GenerateMips(srv);
+	}
+	texture->Release();
+	return srv;
+}
+
+ID3D11ShaderResourceView *CreateSkyVolume(ID3D11Device *dev)
+{
+	std::unique_ptr<uint32_t[]> data(new (std::nothrow) uint32_t[cloud::kTexels]);
+	if (!data) return nullptr;
+	cloud::BuildVolume(data.get());
+	constexpr UINT side = cloud::kSide;
+	D3D11_TEXTURE3D_DESC desc{};
+	desc.Width = desc.Height = desc.Depth = side;
+	desc.MipLevels = 1;
+	desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+	desc.Usage = D3D11_USAGE_IMMUTABLE;
+	desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+	const D3D11_SUBRESOURCE_DATA src{data.get(), 4u*side, 4u*side*side};
+	ID3D11Texture3D *texture = nullptr;
+	if (FAILED(dev->CreateTexture3D(&desc, &src, &texture))) return nullptr;
+	ID3D11ShaderResourceView *srv = nullptr;
+	const HRESULT hr = dev->CreateShaderResourceView(texture, nullptr, &srv);
+	texture->Release();
+	return SUCCEEDED(hr) ? srv : nullptr;
+}
 
 bool IsD3d11UsingWineD3d()
 {
@@ -174,7 +232,20 @@ bool D3D11Executor::Init(ID3D11Device *dev, ID3D11DeviceContext *ctx, HybridChec
 	skyDs.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ZERO;
 	m_dev->CreateDepthStencilState(&skyDs, &m_skyDs);
 	m_skyCb = CreateDynCB(m_dev, sizeof(SkyFrame));
-	if (!m_skyCb || !m_skyBlend || !m_skyDs) LogInfo("Animated sky unavailable: failed to create D3D11 state");
+	D3D11_SAMPLER_DESC skyFilter{};
+	skyFilter.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
+	skyFilter.AddressU = skyFilter.AddressV = skyFilter.AddressW = D3D11_TEXTURE_ADDRESS_WRAP;
+	skyFilter.ComparisonFunc = D3D11_COMPARISON_NEVER;
+	skyFilter.MaxAnisotropy = 1u;
+	skyFilter.MaxLOD = D3D11_FLOAT32_MAX;
+	m_dev->CreateSamplerState(&skyFilter, &m_skySampler);
+	if (m_shaders.psSky) {
+		m_skyVolume = CreateSkyVolume(m_dev);
+		m_skyDragon = CreateSkyDragon(m_dev, m_ctx);
+		if (!m_skyDragon) LogInfo("Dragon sky texture unavailable");
+	}
+	if (!m_skyVolume || !m_skySampler || !m_skyCb || !m_skyBlend || !m_skyDs)
+		LogInfo("Animated sky unavailable: failed to create D3D11 state");
 
 	D3D11_BLEND_DESC hbd{};
 	hbd.RenderTarget[0].BlendEnable           = TRUE;

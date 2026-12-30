@@ -64,8 +64,11 @@ if not defined MODE_FLAGS (
 	cl /nologo /MP /c /O2 /GL /Gw /arch:SSE2 /MT /GR- /EHs-c- /W4 /WX /std:c++20 /utf-8 /DNDEBUG /DNOMINMAX %MC_EXTRA_CFLAGS% %MC_PRECOMP_FLAGS% /DMC_OFFLINE /FI"%CD%\%OUT_DIR%\build_identity.h" /Isrc /Fo"%OBJ_DIR%\\" src\core\issue_reporter.cpp src\core\debug_session.cpp || exit /b 1
 )
 
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\pack_sky.ps1 || exit /b 1
+rc /nologo /i build /fo "%OBJ_DIR%\sky.res" tools\sky.rc || exit /b 1
+
 link /nologo /DLL /LTCG /OPT:REF /OPT:ICF /INCREMENTAL:NO /MAP:"%OUT_DIR%\ModernCore.map" /OUT:"%OUT_ASI%" ^
-	"%OBJ_DIR%\*.obj" ^
+	"%OBJ_DIR%\*.obj" "%OBJ_DIR%\sky.res" ^
 	/DELAYLOAD:dxgi.dll /DELAYLOAD:d3d11.dll /DELAYLOAD:D3DCOMPILER_47.dll ^
 	delayimp.lib user32.lib gdi32.lib kernel32.lib advapi32.lib shell32.lib psapi.lib winmm.lib dxgi.lib d3d11.lib dxguid.lib d3dcompiler.lib || exit /b 1
 

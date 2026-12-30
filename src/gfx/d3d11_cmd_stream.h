@@ -773,6 +773,9 @@ private:
 	uint32_t m_skyRequest = 0, m_clSkyRequest = 0, m_clSkyWidth = 0, m_clSkyHeight = 0;
 	D3DMATRIX m_clSkyView{}, m_clSkyProj{};
 	ID3D11Buffer *m_skyCb = nullptr;
+	ID3D11ShaderResourceView *m_skyVolume = nullptr;
+	ID3D11ShaderResourceView *m_skyDragon = nullptr;
+	ID3D11SamplerState *m_skySampler = nullptr;
 	ID3D11DepthStencilState *m_skyDs = nullptr;
 	ID3D11BlendState *m_skyBlend = nullptr;
 	FfpShaders            m_shaders;

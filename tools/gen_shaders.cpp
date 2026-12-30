@@ -4,6 +4,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <d3dcompiler.h>
+#include "../src/gfx/sky_shader.h"
 
 #include <atomic>
 #include <cstdint>
@@ -63,7 +64,7 @@ int main(int argc, char **argv)
 	const std::string wtFile   = ReadFile("src\\gfx\\world_text_gpu.cpp");
 	const std::string ovFile   = ReadFile("src\\ui\\overlay_renderer.cpp");
 
-	const std::string sky = ExtractRaw(ReadFile("src\\gfx\\sky_shader.h"), "kSkyHlsl", "HLSL");
+	const std::string sky = mc::gfx::SkySource();
 	if (sky.empty()) return 1;
 	const std::string ffpVs  = ExtractRaw(ffpFile,  "kFfpVsHlsl",          "HLSL");
 	const std::string ffpPs  = ExtractRaw(ffpFile,  "kFfpPsHlsl",          "HLSL");

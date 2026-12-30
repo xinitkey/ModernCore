@@ -8,6 +8,7 @@
 #include <windows.h>
 #include <d3d11.h>
 #include <d3dcompiler.h>
+#include "../src/gfx/sky_shader.h"
 #include <d3d11shader.h>
 
 #include <atomic>
@@ -221,9 +222,9 @@ void TestAllBuiltinShaders()
 	const std::string wtFile   = ReadWholeFile("src\\gfx\\world_text_gpu.cpp");
 	const std::string ovFile   = ReadWholeFile("src\\ui\\overlay_renderer.cpp");
 
-	const std::string skySource = ExtractRaw(ReadWholeFile("src\\gfx\\sky_shader.h"), "kSkyHlsl", "HLSL");
+	const std::string skySource = mc::gfx::SkySource();
 	Check(!skySource.empty(), "Extract sky HLSL");
-	VerifyShaderReflection("PsSky", "ps_5_0", skySource, {{"SkyFrame", 11u, 64u}});
+	VerifyShaderReflection("PsSky", "ps_5_0", skySource, {{"SkyFrame", 11u, 64u}, {"skyVolume", 0u, 0u}, {"skyDragon", 1u, 0u}, {"skySampler", 0u, 0u}});
 	const std::string ffpVs  = ExtractRaw(ffpFile,  "kFfpVsHlsl",          "HLSL");
 	const std::string ffpPs  = ExtractRaw(ffpFile,  "kFfpPsHlsl",          "HLSL");
 	const std::string ret1A  = ExtractRaw(retFile,  "kRetainedHlslPart1A", "HLSL");

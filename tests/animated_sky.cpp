@@ -1,7 +1,9 @@
 // Copyright (c) 2026 Softik Inquisitor (https://t.me/softik_inquisitor). SPDX-License-Identifier: CC-BY-NC-SA-4.0 (see LICENSE).
 #include "../src/core/sky.h"
 #include "../src/gfx/sky_frame.h"
+#include "../src/gfx/sky_volume.h"
 #include <stdio.h>
+#include <vector>
 #include <initializer_list>
 
 #define CHECK(x) do { if (!(x)) { fprintf(stderr, "FAIL %d: %s\n", __LINE__, #x); return 1; } } while (0)
@@ -53,6 +55,25 @@ int main()
 	CHECK(MakeSkyFrame(frame, pose, c, 266, 3200));
 	CHECK(frame.heading[0] == 0 && frame.heading[1] == 1);
 	CHECK(!MakeSkyFrame(frame, pose, c, 11, 3300));
+	using namespace mc::gfx::cloud;
+	std::vector<uint32_t> texels(kTexels);
+	BuildVolume(texels.data());
+	uint64_t sums[4]{};
+	uint32_t wrap = 0, inner = 0;
+	for (uint32_t i = 0; i < kTexels; ++i) {
+		for (unsigned j = 0; j < 4; ++j)
+			sums[j] += (texels[i] >> (8 * j)) & 255u;
+		if (i % kSide == 0) {
+			const int a = static_cast<int>(texels[i] & 255u);
+			wrap += static_cast<uint32_t>(abs(a - static_cast<int>(texels[i+kSide-1] & 255u)));
+			inner += static_cast<uint32_t>(abs(a - static_cast<int>(texels[i+1] & 255u)));
+		}
+	}
+	for (auto n : sums) CHECK(n > kTexels*36u && n < kTexels*224u);
+	CHECK(inner > 0 && wrap < inner*2 && inner < wrap*2);
+	CHECK(Voxel(0, 0, 0) == Voxel(kSide, kSide, kSide));
+	CHECK(texels.back() == Voxel(kSide-1, kSide-1, kSide-1));
+	puts("PASS: repeatable cloud density, erosion, fine detail and tiling");
 	puts("PASS: sky commands, wrap, aliases, reset, projection, heading lock, time and re-centering");
 	return 0;
 }
