@@ -101,7 +101,7 @@ bool D3D11Executor::ExecuteFrame(const FrameCmdBuffer &buf, bool isReplay,
 	if (FAILED(m_deviceLostHr)) return false;
 	m_skyRequest = sky::Request();
 	const uint32_t skyId = m_skyRequest & 255u;
-	ID3D11PixelShader *const skyShader = skyId ? m_shaders.psSky : nullptr;
+	ID3D11PixelShader *const skyShader = skyId ? PrepareSky(skyId) : nullptr;
 	const bool dumping = DebugDumpBeginRenderExec(buf.FrameSeq(), isReplay);
 	const bool manual = g_manualTrace.load(std::memory_order_relaxed);
 	DebugDriveScope drive(manual && !preserveReplay ? g_debugCaptureId.load(std::memory_order_acquire) : 0u,

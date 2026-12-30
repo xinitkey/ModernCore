@@ -775,7 +775,10 @@ private:
 	// [RenderThread] A recorded list binds the same buffer, refreshed on each execution.
 	bool UploadSky(const D3DMATRIX &view, const D3DMATRIX &proj, uint32_t w, uint32_t h,
 	               float scale, uint32_t *maps);
+	// [RenderThread] Makes what the scene needs the first time it is on. Null: this sky cannot be shown.
+	ID3D11PixelShader *PrepareSky(uint32_t id);
 	SkyPose m_skyPose{};
+	bool m_skyVolumeTried = false, m_skyDragonTried = false;
 	uint32_t m_skyRequest = 0, m_clSkyRequest = 0, m_clSkyWidth = 0, m_clSkyHeight = 0;
 	D3DMATRIX m_clSkyView{}, m_clSkyProj{};
 	ID3D11Buffer *m_skyCb = nullptr;

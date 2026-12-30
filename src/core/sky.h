@@ -12,6 +12,7 @@ inline constexpr const char *kNames[] = {
 	"aurora", "saturn", "lotus", "eye", "jelly"
 };
 inline constexpr int kCount = 10;
+inline constexpr uint32_t kDragon = 3u; // the one with a picture of its own
 static_assert(sizeof(kNames) / sizeof(kNames[0]) == kCount + 1);
 inline constexpr int kInvalid = -1, kList = -2;
 

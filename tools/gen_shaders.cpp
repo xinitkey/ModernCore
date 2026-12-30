@@ -85,7 +85,16 @@ int main(int argc, char **argv)
 	}
 
 	std::vector<Job> jobs = {
-		{ "PsSky",                       "ps_5_0", &sky },
+		{ "PsSky1",                      "ps_5_0", &sky },
+		{ "PsSky2",                      "ps_5_0", &sky },
+		{ "PsSky3",                      "ps_5_0", &sky },
+		{ "PsSky4",                      "ps_5_0", &sky },
+		{ "PsSky5",                      "ps_5_0", &sky },
+		{ "PsSky6",                      "ps_5_0", &sky },
+		{ "PsSky7",                      "ps_5_0", &sky },
+		{ "PsSky8",                      "ps_5_0", &sky },
+		{ "PsSky9",                      "ps_5_0", &sky },
+		{ "PsSky10",                     "ps_5_0", &sky },
 		{ "VsFfp3D",                     "vs_5_0", &ffpVs },
 		{ "VsFfpRHW",                    "vs_5_0", &ffpVs },
 		{ "PsFfp",                       "ps_5_0", &ffpPs },

@@ -134,6 +134,23 @@ bool DetectVirtualWddmGpu(ID3D11Device *dev, D3D11Executor::HybridCheckFn hybrid
 
 } // namespace
 
+ID3D11PixelShader *D3D11Executor::PrepareSky(uint32_t id)
+{
+	ID3D11PixelShader *const shader = m_shaders.Sky(m_dev, id);
+	if (!shader) return nullptr;
+	if (!m_skyVolume && !m_skyVolumeTried) {
+		m_skyVolumeTried = true;
+		m_skyVolume = CreateSkyVolume(m_dev);
+		if (!m_skyVolume) LogWarn("Animated sky unavailable: no room for its clouds");
+	}
+	if (id == sky::kDragon && !m_skyDragon && !m_skyDragonTried) {
+		m_skyDragonTried = true;
+		m_skyDragon = CreateSkyDragon(m_dev, m_ctx);
+		if (!m_skyDragon) LogWarn("Animated sky: the dragon's picture is missing");
+	}
+	return m_skyVolume ? shader : nullptr;
+}
+
 bool D3D11Executor::Init(ID3D11Device *dev, ID3D11DeviceContext *ctx, HybridCheckFn hybridCheckFn, void *hybridCheckUser)
 {
 	m_dev = dev; m_ctx = ctx; m_deviceLostHr = S_OK;
@@ -239,12 +256,7 @@ bool D3D11Executor::Init(ID3D11Device *dev, ID3D11DeviceContext *ctx, HybridChec
 	skyFilter.MaxAnisotropy = 1u;
 	skyFilter.MaxLOD = D3D11_FLOAT32_MAX;
 	m_dev->CreateSamplerState(&skyFilter, &m_skySampler);
-	if (m_shaders.psSky) {
-		m_skyVolume = CreateSkyVolume(m_dev);
-		m_skyDragon = CreateSkyDragon(m_dev, m_ctx);
-		if (!m_skyDragon) LogInfo("Dragon sky texture unavailable");
-	}
-	if (!m_skyVolume || !m_skySampler || !m_skyCb || !m_skyBlend || !m_skyDs)
+	if (!m_skySampler || !m_skyCb || !m_skyBlend || !m_skyDs)
 		LogInfo("Animated sky unavailable: failed to create D3D11 state");
 
 	D3D11_BLEND_DESC hbd{};

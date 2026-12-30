@@ -975,17 +975,27 @@ bool FfpShaders::Init(ID3D11Device *dev)
 		Shutdown();
 		return false;
 	}
-	std::vector<uint8_t> skyDxbc;
-#if defined(MC_HAS_PRECOMPILED_SHADERS)
-	const std::string skySource;
-#else
-	const std::string skySource = SkySource();
-#endif
-	if (!CompileHlsl(skySource.c_str(), skySource.size(), "PsSky", "ps_5_0", skyDxbc) ||
-	    FAILED(dev->CreatePixelShader(skyDxbc.data(), skyDxbc.size(), nullptr, &psSky)))
-		LogInfo("Animated sky unavailable: PsSky creation failed");
 	ShaderCacheFlush();
 	return true;
+}
+
+ID3D11PixelShader *FfpShaders::Sky(ID3D11Device *dev, uint32_t id)
+{
+	if (!dev || id == 0u || id > static_cast<uint32_t>(sky::kCount)) return nullptr;
+	if (psSky[id] || (skyTried & (1u << id))) return psSky[id];
+	skyTried |= 1u << id;
+#if defined(MC_HAS_PRECOMPILED_SHADERS)
+	const std::string source;
+#else
+	const std::string source = SkySource();
+#endif
+	char entry[16]{};
+	_snprintf_s(entry, _TRUNCATE, "PsSky%u", id);
+	std::vector<uint8_t> dxbc;
+	if (!CompileHlsl(source.c_str(), source.size(), entry, "ps_5_0", dxbc) ||
+	    FAILED(dev->CreatePixelShader(dxbc.data(), dxbc.size(), nullptr, &psSky[id])))
+		LogWarn("Animated sky %u unavailable: its shader could not be made", id);
+	return psSky[id];
 }
 
 void FfpShaders::Shutdown()
@@ -993,7 +1003,8 @@ void FfpShaders::Shutdown()
 	ShaderCacheFlush();
 	if (vs3d)            { vs3d->Release();            vs3d            = nullptr; }
 	if (vsRhw)           { vsRhw->Release();           vsRhw           = nullptr; }
-	if (psSky)             { psSky->Release();             psSky             = nullptr; }
+	for (auto *&ps : psSky) if (ps) { ps->Release(); ps = nullptr; }
+	skyTried = 0u;
 	if (psFfp)             { psFfp->Release();             psFfp             = nullptr; }
 	if (psFfpATMsaa)       { psFfpATMsaa->Release();       psFfpATMsaa       = nullptr; }
 	if (psFfpTexModNoAT)   { psFfpTexModNoAT->Release();   psFfpTexModNoAT   = nullptr; }

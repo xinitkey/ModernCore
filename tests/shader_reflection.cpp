@@ -224,7 +224,9 @@ void TestAllBuiltinShaders()
 
 	const std::string skySource = mc::gfx::SkySource();
 	Check(!skySource.empty(), "Extract sky HLSL");
-	VerifyShaderReflection("PsSky", "ps_5_0", skySource, {{"SkyFrame", 11u, 64u}, {"skyVolume", 0u, 0u}, {"skyDragon", 1u, 0u}, {"skySampler", 0u, 0u}});
+	for (int id = 1; id <= mc::sky::kCount; ++id)
+		VerifyShaderReflection(("PsSky" + std::to_string(id)).c_str(), "ps_5_0", skySource,
+		                       {{"SkyFrame", 11u, 64u}, {"skyVolume", 0u, 0u}, {"skyDragon", 1u, 0u}, {"skySampler", 0u, 0u}});
 	const std::string ffpVs  = ExtractRaw(ffpFile,  "kFfpVsHlsl",          "HLSL");
 	const std::string ffpPs  = ExtractRaw(ffpFile,  "kFfpPsHlsl",          "HLSL");
 	const std::string ret1A  = ExtractRaw(retFile,  "kRetainedHlslPart1A", "HLSL");

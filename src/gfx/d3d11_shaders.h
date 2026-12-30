@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Softik Inquisitor (https://t.me/softik_inquisitor). SPDX-License-Identifier: CC-BY-NC-SA-4.0 (see LICENSE).
 #pragma once
 
+#include "../core/sky.h"
 #include "d3d11_resources.h"
 
 #include <d3d11.h>
@@ -16,7 +17,6 @@ struct HudTileVert {
 struct FfpShaders {
 	ID3D11VertexShader  *vs3d            = nullptr;
 	ID3D11VertexShader  *vsRhw           = nullptr;
-	ID3D11PixelShader   *psSky           = nullptr;
 	ID3D11PixelShader   *psFfp           = nullptr;
 	ID3D11PixelShader   *psFfpATMsaa     = nullptr;
 	ID3D11PixelShader   *psFfpTexModNoAT = nullptr;
@@ -42,8 +42,12 @@ struct FfpShaders {
 	ID3D11PixelShader   *psHudComp       = nullptr;
 	std::vector<uint8_t> vs3dDxbc;
 	std::vector<uint8_t> vsRhwDxbc;
+	ID3D11PixelShader   *psSky[sky::kCount + 1]{};
+	uint32_t             skyTried        = 0u;
 
 	bool Init(ID3D11Device *dev);
+	// [RenderThread] The shader of one animated sky, made when that sky is first asked for.
+	ID3D11PixelShader *Sky(ID3D11Device *dev, uint32_t id);
 	void Shutdown();
 };
 
