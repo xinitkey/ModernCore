@@ -215,8 +215,8 @@ bool D3D11Executor::DrawLighting(const FrameCmdBuffer &buf, const MainTargetInfo
 
 	if (m_retainedReady) m_retained.BindSunShadows(m_retained.DrawSunMovers());
 	const D3D11_VIEWPORT vp{0.f,0.f,static_cast<float>(frame.w),static_cast<float>(frame.h),0.f,1.f};
-	const D3D11_VIEWPORT small{0.f,0.f,static_cast<float>((frame.w+3u)/4u),static_cast<float>((frame.h+3u)/4u),0.f,1.f};
-	m_ctx->RSSetViewports(1, &small);
+	const D3D11_VIEWPORT quarter{0.f,0.f,static_cast<float>((frame.w+3u)/4u),static_cast<float>((frame.h+3u)/4u),0.f,1.f};
+	m_ctx->RSSetViewports(1, &quarter);
 	m_ctx->RSSetState(m_blitRast);
 	m_ctx->OMSetDepthStencilState(m_blitDs, 0);
 	m_ctx->OMSetBlendState(m_lightBlend, nullptr, 0xFFFFFFFFu);
