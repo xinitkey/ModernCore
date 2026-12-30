@@ -102,7 +102,8 @@ public:
 			}
 			const size_t pixOff = m_pendingAlpha.size(), size = static_cast<size_t>(drawn->w) * static_cast<size_t>(drawn->h);
 			const uint8_t *pixels = m_drawn.Pixels(*drawn);
-			m_pendingAlpha.insert(m_pendingAlpha.end(), pixels, pixels + size);
+			m_pendingAlpha.resize(pixOff + size);
+			memcpy(m_pendingAlpha.data() + pixOff, pixels, size);
 			return PlaceGlyphLocked(ch, gi, static_cast<uint32_t>(pixOff));
 		}
 
@@ -326,11 +327,13 @@ public:
 	// overwritten by the letters after it, and the letter came out as a mess or empty.
 	bool GrowForLetterLocked(uint32_t &pixOff)
 	{
-		const std::vector<uint8_t> own(m_pendingAlpha.begin() + static_cast<ptrdiff_t>(pixOff), m_pendingAlpha.end());
+		std::vector<uint8_t> own(m_pendingAlpha.size() - pixOff);
+		memcpy(own.data(), m_pendingAlpha.data() + pixOff, own.size());
 		m_pendingAlpha.resize(pixOff);
 		const bool grown = FlushPendingBatchLocked() && GrowAtlasLocked();
 		pixOff = static_cast<uint32_t>(m_pendingAlpha.size());
-		m_pendingAlpha.insert(m_pendingAlpha.end(), own.begin(), own.end());
+		m_pendingAlpha.resize(pixOff + own.size());
+		memcpy(m_pendingAlpha.data() + pixOff, own.data(), own.size());
 		return grown;
 	}
 

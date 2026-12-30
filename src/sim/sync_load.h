@@ -20,6 +20,9 @@ struct SyncLoadCounts {
 	double   ms       = 0.0;
 	double   flushMs  = 0.0; // of it: finishing what was already being read
 	double   maxMs    = 0.0;
+	double   readMs   = 0.0; // of it: waiting for the disk, the rest is making models and textures of what was read
+	double   tickMs   = 0.0; // the most in one tick, and how many calls that was
+	uint32_t tickCalls = 0u;
 };
 SyncLoadCounts TakeSyncLoadCounts();
 

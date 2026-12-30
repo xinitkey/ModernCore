@@ -4,6 +4,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <string.h>
 #include <unordered_map>
 #include <vector>
 
@@ -34,10 +35,14 @@ public:
 	{
 		if (m_letters.find(ch) != m_letters.end()) return;
 		letter.pixels = m_pixels.size();
-		if (alpha && letter.w > 0 && letter.h > 0)
-			m_pixels.insert(m_pixels.end(), alpha, alpha + static_cast<size_t>(letter.w) * static_cast<size_t>(letter.h));
-		else
+		if (alpha && letter.w > 0 && letter.h > 0) {
+			// Not insert(): the build has no exceptions, and MSVC warns about the handler in it.
+			const size_t size = static_cast<size_t>(letter.w) * static_cast<size_t>(letter.h);
+			m_pixels.resize(letter.pixels + size);
+			memcpy(m_pixels.data() + letter.pixels, alpha, size);
+		} else {
 			letter.w = letter.h = 0;
+		}
 		m_letters.emplace(ch, letter);
 	}
 

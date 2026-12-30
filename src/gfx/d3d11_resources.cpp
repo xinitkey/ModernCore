@@ -11,6 +11,7 @@
 #include "../core/debug_session.h"
 #include "../core/sentinel.h"
 #include "../core/srw_seh_guard.h"
+#include "raw_pool.h"
 #include <intrin.h>
 
 #include <algorithm>
@@ -20,23 +21,23 @@
 namespace mc::gfx {
 
 namespace {
-struct RawPoolSlot { uint8_t *ptr = nullptr; size_t sz = 0; };
-constexpr size_t kRawPoolCap           = 24u;
-constexpr size_t kRawPoolMinBytes      = 65536u;
 constexpr size_t kRawPoolMaxEntryBytes = 40u * 1024u * 1024u; // covers up to 3840x2160 4K BGRA8 CEF HUD textures
-constexpr size_t kRawPoolMaxBytes      = 64u * 1024u * 1024u;
-SRWLOCK     g_rawPoolLock = SRWLOCK_INIT;
-RawPoolSlot g_rawPool[kRawPoolCap]{};
-size_t      g_rawPoolCnt        = 0;
-size_t      g_rawPoolBytes      = 0;
-size_t      g_rawPoolLimitBytes = kRawPoolMaxBytes; // [g_rawPoolLock] Shared by upload producers and slot retirement.
-RawPoolSlot TakeRawSlot(size_t i)
+SRWLOCK g_rawPoolLock = SRWLOCK_INIT;
+RawPool g_rawPool;                                 // [g_rawPoolLock]
+size_t  g_rawPoolLimitBytes = kRawPoolMaxBytes;    // [g_rawPoolLock] Shared by upload producers and slot retirement.
+std::atomic<uint32_t> g_rawPoolReused{ 0u }, g_rawPoolFresh{ 0u };
+
+// Takes buffers out, the oldest first, until `done` says so, and frees them outside of the lock.
+template <class Done, class Then>
+void EvictRawPool(Done done, Then then) noexcept
 {
-	const RawPoolSlot slot = g_rawPool[i];
-	g_rawPoolBytes -= slot.sz;
-	for (size_t j = i + 1; j < g_rawPoolCnt; ++j) g_rawPool[j - 1] = g_rawPool[j];
-	--g_rawPoolCnt;
-	return slot;
+	uint8_t *evict[RawPool::kSlots];
+	size_t   count = 0;
+	AcquireSRWLockExclusive(&g_rawPoolLock);
+	while (g_rawPool.Count() > 0u && !done()) evict[count++] = g_rawPool.TakeOldest();
+	then();
+	ReleaseSRWLockExclusive(&g_rawPoolLock);
+	for (size_t i = 0; i < count; ++i) delete[] evict[i];
 }
 } // namespace
 
@@ -47,84 +48,61 @@ uint8_t *RawByteBufAlloc(size_t n, size_t *capacity) noexcept
 		return new (std::nothrow) uint8_t[n];
 
 	AcquireSRWLockExclusive(&g_rawPoolLock);
-	for (size_t i = 0; i < g_rawPoolCnt; ++i) {
-		if (g_rawPool[i].sz == n) {
-			const auto slot = TakeRawSlot(i);
-			ReleaseSRWLockExclusive(&g_rawPoolLock);
-			return slot.ptr;
-		}
-	}
+	uint8_t *p = g_rawPool.TakeExact(n);
 	ReleaseSRWLockExclusive(&g_rawPoolLock);
-	auto *p = new (std::nothrow) uint8_t[n];
+	(p ? g_rawPoolReused : g_rawPoolFresh).fetch_add(1u, std::memory_order_relaxed);
+	if (!p) p = new (std::nothrow) uint8_t[n];
 	if (p || !capacity) return p;
 
 	// Under VA pressure only owners tracking capacity can recycle an oversized block correctly.
 	AcquireSRWLockExclusive(&g_rawPoolLock);
-	size_t best = g_rawPoolCnt;
-	for (size_t i = 0; i < g_rawPoolCnt; ++i) {
-		if (g_rawPool[i].sz >= n && (best == g_rawPoolCnt || g_rawPool[i].sz < g_rawPool[best].sz))
-			best = i;
-	}
-	if (best < g_rawPoolCnt) {
-		const auto slot = TakeRawSlot(best);
-		*capacity = slot.sz;
-		p = slot.ptr;
-	}
+	const RawPool::Slot slot = g_rawPool.TakeSmallestFitting(n);
 	ReleaseSRWLockExclusive(&g_rawPoolLock);
-	return p;
+	if (slot.ptr) *capacity = slot.size;
+	return slot.ptr;
 }
 
 void RawByteBufRecycle(uint8_t *p, size_t n) noexcept
 {
 	if (!p) return;
 	if (n >= kRawPoolMinBytes && n <= kRawPoolMaxEntryBytes) {
-		uint8_t *evict[kRawPoolCap]{};
-		size_t   evictCnt = 0;
-		AcquireSRWLockExclusive(&g_rawPoolLock);
 		// Respect dynamic VA-pressure limit; under critical VA (limit == 0), never hoard staging buffers.
-		const size_t limit = g_rawPoolLimitBytes;
 		// An oversized return cannot enter the pool. Keep reusable buffers for the next UI upload.
-		while (n <= limit && g_rawPoolCnt > 0u && (g_rawPoolCnt >= kRawPoolCap || g_rawPoolBytes + n > limit))
-			evict[evictCnt++] = TakeRawSlot(0).ptr;
-		if (g_rawPoolCnt < kRawPoolCap && g_rawPoolBytes + n <= limit) {
-			g_rawPool[g_rawPoolCnt++] = { p, n };
-			g_rawPoolBytes += n;
+		EvictRawPool([&] { return n > g_rawPoolLimitBytes || g_rawPool.HasRoom(n, g_rawPoolLimitBytes); }, [&] {
+			if (!g_rawPool.HasRoom(n, g_rawPoolLimitBytes)) return;
+			g_rawPool.Add(p, n);
 			p = nullptr;
-		}
-		ReleaseSRWLockExclusive(&g_rawPoolLock);
-		for (size_t i = 0; i < evictCnt; ++i) delete[] evict[i];
-		if (!p) return;
+		});
 	}
 	delete[] p;
 }
 
 size_t UpdateRawPoolPressure(uint32_t freeVaMB) noexcept
 {
-	uint8_t *evict[kRawPoolCap]{};
-	size_t count = 0;
+	size_t before = 0;
+	bool   first  = true;
 	const size_t nextLimit = ComputeRawPoolMaxBytes(freeVaMB, kLowVaCritThresholdMB, kLowVaSoftThresholdMB);
-	AcquireSRWLockExclusive(&g_rawPoolLock);
-	const size_t before = g_rawPoolBytes;
-	g_rawPoolLimitBytes = nextLimit;
-	while (g_rawPoolCnt > 0u && g_rawPoolBytes > g_rawPoolLimitBytes)
-		evict[count++] = TakeRawSlot(0).ptr;
-	ReleaseSRWLockExclusive(&g_rawPoolLock);
-	for (size_t i = 0; i < count; ++i) delete[] evict[i];
+	const auto fits = [&] {
+		if (first) before = g_rawPool.Bytes();
+		first = false;
+		return g_rawPool.Bytes() <= nextLimit;
+	};
+	EvictRawPool(fits, [&] { g_rawPoolLimitBytes = nextLimit; });
 	return before;
 }
 
 void RawByteBufTrim() noexcept
 {
-	uint8_t *evict[kRawPoolCap]{};
-	size_t   evictCnt = 0;
-	AcquireSRWLockExclusive(&g_rawPoolLock);
-	for (size_t i = 0; i < g_rawPoolCnt; ++i) evict[evictCnt++] = g_rawPool[i].ptr;
-	g_rawPoolCnt   = 0;
-	g_rawPoolBytes = 0;
-	ReleaseSRWLockExclusive(&g_rawPoolLock);
-	for (size_t i = 0; i < evictCnt; ++i) delete[] evict[i];
+	EvictRawPool([] { return false; }, [] {});
 }
 
+RawPoolCounts TakeRawPoolCounts() noexcept
+{
+	AcquireSRWLockShared(&g_rawPoolLock);
+	const size_t bytes = g_rawPool.Bytes();
+	ReleaseSRWLockShared(&g_rawPoolLock);
+	return { g_rawPoolReused.exchange(0u), g_rawPoolFresh.exchange(0u), static_cast<uint32_t>(bytes >> 20u) };
+}
 
 // -----------------------------------------------------------------------------
 // DeferredReleaseQueue

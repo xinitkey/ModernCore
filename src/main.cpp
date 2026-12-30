@@ -439,8 +439,8 @@ void PublishSimViewToCamera(const D3DMATRIX &simView, const D3DMATRIX &simProj, 
 			if (const auto names = mc::sim::TakeModelNameCounts(); names.misses > 0u)
 				mc::LogInfo("MODEL_NAMES: not found=%u, table made anew=%u", names.misses, names.rebuilds);
 			if (const auto load = mc::sim::TakeSyncLoadCounts(); load.calls > 0u)
-				mc::LogInfo("SYNC_LOAD: calls=%u (%.1fms, flush=%.1f, max=%.1f) trimmed=%u waited for=%u left=%u again=%u other callers=%u",
-				            load.calls, load.ms, load.flushMs, load.maxMs, load.trimmed, load.asked, load.left, load.again, load.others);
+				mc::LogInfo("SYNC_LOAD: calls=%u (%.1fms, reading=%.1f, flush=%.1f, max=%.1f, in one tick %.1f for %u) trimmed=%u waited for=%u left=%u again=%u other callers=%u",
+				            load.calls, load.ms, load.readMs, load.flushMs, load.maxMs, load.tickMs, load.tickCalls, load.trimmed, load.asked, load.left, load.again, load.others);
 			if (const auto gone = mc::sim::TakeModelRemovalCounts(); gone.removed + gone.skipped > 0u)
 				mc::LogInfo("MODEL_REMOVAL: removed=%u, twice in 10 s: models=%u txds=%u, client cleaning: done=%u skipped=%u in parts=%u, used=%uMB",
 				            gone.removed, gone.models, gone.txds, gone.cleaned, gone.skipped, gone.inParts, gone.usedMb);
@@ -467,6 +467,8 @@ void PublishSimViewToCamera(const D3DMATRIX &simView, const D3DMATRIX &simProj, 
 			mc::LogInfo("GFX_PLAIN: size/levels%s", list);
 		}
 		if (char reads[256]; mc::sim::DescribeStreamCopy(reads, sizeof(reads))) mc::LogInfo("STREAM_COPY: %s", reads);
+		if (const auto pool = mc::gfx::TakeRawPoolCounts(); pool.reused + pool.fresh >= 50u)
+			mc::LogInfo("TEX_BUFFERS: used again=%u new=%u waiting=%uMB", pool.reused, pool.fresh, pool.heldMB);
 		if (const auto az = mc::sim::GetArizonaGraphicsState(); az.present) {
 			uint32_t reached = 0u, captured = 0u;
 			mc::retained::TakeBuildingCaptureCounts(reached, captured);

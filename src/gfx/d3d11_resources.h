@@ -20,6 +20,8 @@ uint8_t *RawByteBufAlloc(size_t n, size_t *capacity = nullptr) noexcept;
 void     RawByteBufRecycle(uint8_t *p, size_t n) noexcept;
 void     RawByteBufTrim() noexcept;
 size_t   UpdateRawPoolPressure(uint32_t freeVaMB) noexcept;
+struct RawPoolCounts { uint32_t reused, fresh, heldMB; };
+RawPoolCounts TakeRawPoolCounts() noexcept; // since the last call, for the log
 
 // Copy-on-write ref-counted byte buffer backed by RawByteBufAlloc/RawByteBufRecycle:
 // eliminates 8-33 MB CEF/dynamic-texture memcpy on UnlockRect while preserving full D3D9 partial-write semantics.

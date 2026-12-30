@@ -25,6 +25,8 @@ uint32_t       g_idCount = 0u;
 bool           g_trimmed = false;
 LONGLONG       g_startedAt = 0;
 double         g_msPerTick = 0.0;
+uint32_t       g_tick = 0u, g_tickCalls = 0u; // the tick the last call was in
+double         g_tickMs = 0.0;
 
 constexpr const wchar_t *kCallers[] = { L"samp.dll", L"vorbisFile.dll", L"core.asi" }; // all ask for their models with flags
 
@@ -64,6 +66,29 @@ bool QueueEnds(uint32_t &start, uint32_t &end)
 	start /= kQueueEntrySize;
 	end   /= kQueueEntrySize;
 	return true;
+}
+
+// Replaces the call that waits until a channel has been read.
+int32_t __cdecl WaitForRead(int32_t channel)
+{
+	const LONGLONG start  = Now();
+	const int32_t  result = reinterpret_cast<int32_t(__cdecl *)(int32_t)>(gta::kCdStreamSync)(channel);
+	if (__readfsdword(0x24u) == g_thread) g_counts.readMs += static_cast<double>(Now() - start) * g_msPerTick;
+	return result;
+}
+
+void CountInTick(double ms)
+{
+	if (const uint32_t tick = ReadVar(gta::kTimerFrameCounter); tick != g_tick) {
+		g_tick      = tick;
+		g_tickCalls = 0u;
+		g_tickMs    = 0.0;
+	}
+	++g_tickCalls;
+	g_tickMs += ms;
+	if (g_tickMs <= g_counts.tickMs) return;
+	g_counts.tickMs    = g_tickMs;
+	g_counts.tickCalls = g_tickCalls;
 }
 
 void Flush() { reinterpret_cast<void(__cdecl *)()>(gta::kFlushChannels)(); }
@@ -118,6 +143,7 @@ bool __cdecl OnLoadAllEnd(uint32_t *call)
 	const double ms = static_cast<double>(Now() - g_startedAt) * g_msPerTick;
 	g_counts.ms += ms;
 	if (ms > g_counts.maxMs) g_counts.maxMs = ms;
+	CountInTick(ms);
 	return false;
 }
 
@@ -171,7 +197,8 @@ __declspec(naked) void HkFlushLast()
 	}
 }
 
-bool PatchCall(uintptr_t at, const uint8_t *now, void (*to)())
+template <class Fn>
+bool PatchCall(uintptr_t at, const uint8_t *now, Fn *to)
 {
 	uint8_t call[5] = { 0xE8u, 0u, 0u, 0u, 0u };
 	const uint32_t rel = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(to) - (at + 5u));
@@ -199,6 +226,7 @@ void InstallSyncLoad()
 	if (!SafeReadBytes(reinterpret_cast<const void *>(gta::kLoadAllRequestedModels), all, sizeof(all)) ||
 	    !SafeReadBytes(reinterpret_cast<const void *>(gta::kRequestModel), request, sizeof(request))) return;
 	const uint8_t *const first = all + (gta::kLoadAllFlushFirst - gta::kLoadAllRequestedModels);
+	const uint8_t *const wait  = all + (gta::kLoadAllWaitRead - gta::kLoadAllRequestedModels);
 	const uint8_t *const more  = all + (gta::kLoadAllReadMore - gta::kLoadAllRequestedModels);
 	const uint8_t *const last  = all + (gta::kLoadAllFlushLast - gta::kLoadAllRequestedModels);
 	g_layout = ReadQueueLayout(all, request);
@@ -210,6 +238,8 @@ void InstallSyncLoad()
 	// The beginning last: without it the other two change nothing.
 	const bool ok = PatchCall(gta::kLoadAllFlushLast, last, &HkFlushLast) && PatchCall(gta::kLoadAllReadMore, more, &HkReadMore) &&
 	                PatchCall(gta::kLoadAllFlushFirst, first, &HkFlushFirst);
+	// Only for the log. Somebody else's reader stays where it is, the time is 0 then.
+	if (ok && IsCall(wait, gta::kLoadAllWaitRead, gta::kCdStreamSync)) PatchCall(gta::kLoadAllWaitRead, wait, &WaitForRead);
 	LogInfo("SYNC_LOAD: %s, table=%08X textures=%d", ok ? "only what is asked for is waited for" : "could not patch the game",
 	        g_layout.table, g_layout.infos != 0u);
 }
