@@ -1140,8 +1140,7 @@ bool D3D11Executor::ExecuteFrame(const FrameCmdBuffer &buf, bool isReplay,
 				m_ctx->IASetInputLayout(nullptr);
 				m_ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 				m_ctx->VSSetShader(m_shaders.vsBlit, nullptr, 0);
-				ID3D11ShaderResourceView *const skyMaps[] = {m_skyVolume, m_skyDragon};
-				m_ctx->PSSetShaderResources(0, 2, skyMaps);
+				m_ctx->PSSetShaderResources(0, 1, &m_skyVolume);
 				m_ctx->PSSetSamplers(0, 1, &m_skySampler);
 				m_ctx->PSSetConstantBuffers(11, 1, &m_skyCb);
 				m_ctx->PSSetShader(skyShader, nullptr, 0);

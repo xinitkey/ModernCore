@@ -17,40 +17,6 @@ namespace mc::gfx {
 
 namespace {
 
-ID3D11ShaderResourceView *CreateSkyDragon(ID3D11Device *dev, ID3D11DeviceContext *ctx)
-{
-	// Resource 301 is packed by tools/pack_sky.ps1. No file access or image codecs in the game.
-	static const int kModuleAnchor = 0;
-	HMODULE module = nullptr;
-	constexpr DWORD flags = GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT;
-	if (!GetModuleHandleExW(flags, reinterpret_cast<LPCWSTR>(&kModuleAnchor), &module)) return nullptr;
-	HRSRC res = FindResourceW(module, MAKEINTRESOURCEW(301), MAKEINTRESOURCEW(10));
-	constexpr UINT width = 1536u, height = 1024u, pitch = 4u * width;
-	if (!res || SizeofResource(module, res) != height * pitch) return nullptr;
-	HGLOBAL data = LoadResource(module, res);
-	const void *pixels = data ? LockResource(data) : nullptr;
-	if (!pixels) return nullptr;
-
-	D3D11_TEXTURE2D_DESC desc{};
-	desc.Width = width;
-	desc.Height = height;
-	desc.ArraySize = 1;
-	desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
-	desc.SampleDesc.Count = 1;
-	desc.Usage = D3D11_USAGE_DEFAULT;
-	desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
-	desc.MiscFlags = D3D11_RESOURCE_MISC_GENERATE_MIPS;
-	ID3D11Texture2D *texture = nullptr;
-	if (FAILED(dev->CreateTexture2D(&desc, nullptr, &texture))) return nullptr;
-	ID3D11ShaderResourceView *srv = nullptr;
-	if (SUCCEEDED(dev->CreateShaderResourceView(texture, nullptr, &srv))) {
-		ctx->UpdateSubresource(texture, 0, nullptr, pixels, pitch, 0);
-		ctx->GenerateMips(srv);
-	}
-	texture->Release();
-	return srv;
-}
-
 ID3D11ShaderResourceView *CreateSkyVolume(ID3D11Device *dev)
 {
 	std::unique_ptr<uint32_t[]> data(new (std::nothrow) uint32_t[cloud::kTexels]);
@@ -142,11 +108,6 @@ ID3D11PixelShader *D3D11Executor::PrepareSky(uint32_t id)
 		m_skyVolumeTried = true;
 		m_skyVolume = CreateSkyVolume(m_dev);
 		if (!m_skyVolume) LogWarn("Animated sky unavailable: no room for its clouds");
-	}
-	if (id == sky::kDragon && !m_skyDragon && !m_skyDragonTried) {
-		m_skyDragonTried = true;
-		m_skyDragon = CreateSkyDragon(m_dev, m_ctx);
-		if (!m_skyDragon) LogWarn("Animated sky: the dragon's picture is missing");
 	}
 	return m_skyVolume ? shader : nullptr;
 }

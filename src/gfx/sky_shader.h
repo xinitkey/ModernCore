@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Softik Inquisitor (https://t.me/softik_inquisitor). SPDX-License-Identifier: CC-BY-NC-SA-4.0 (see LICENSE).
 #pragma once
 #include "../core/sky.h"
+#include "sky_panorama.h"
 
 #include <string>
 
@@ -11,7 +12,7 @@ namespace mc::gfx {
 inline std::string SkySource()
 {
 	std::string src;
-	src.reserve(49152);
+	src.reserve(65536);
 	src += R"HLSL(
 cbuffer SkyFrame : register(b11) {
 	float4 rayStart;
@@ -20,7 +21,6 @@ cbuffer SkyFrame : register(b11) {
 	float4 heading;
 };
 Texture3D<float4> skyVolume : register(t0);
-Texture2D<float4> skyDragon : register(t1);
 SamplerState skySampler : register(s0);
 
 float4 field(float3 q) { return skyVolume.SampleLevel(skySampler,q,0.0); }
@@ -131,6 +131,38 @@ Air skyAir(int id,float2 facing)
 		a.shade=float3(.18,.078,.29); a.light=float3(1.,.6,.46);
 		a.night=.32; altitude=.29;
 	}
+	if(id>=11) {
+		// Sky and cloud lighting share a palette even when the focal subject is behind the camera.
+		a.night=1.; a.zenith=float3(.009,.014,.046); a.horizon=float3(.124,.184,.319);
+		a.shade=float3(.015,.023,.066); a.light=float3(.39,.55,.81);
+		if(id==12 || id==22 || id==30) {
+			a.zenith=float3(.16,.15,.26); a.horizon=float3(.98,.46,.21); a.night=.08;
+			a.shade=float3(.21,.091,.083); a.light=float3(1.,.61,.27);
+			altitude=.31; sunDir=spin(facing,-.36);
+			if(id==12) { a.shade*=.49; a.night=.77; }
+			if(id==22) { a.horizon=float3(.96,.67,.39); a.zenith=float3(.52,.29,.22); }
+		} else if(id==14 || id==18 || id==28) {
+			a.zenith=float3(.028,.186,.42); a.horizon=float3(.93,.85,.71); a.night=0.;
+			a.shade=float3(.21,.31,.52); a.light=float3(1.,.9,.72);
+			altitude=.77; sunDir=spin(facing,.49);
+			if(id==18) { sunDir=facing; altitude=.532; a.light=float3(.96,.97,1.); }
+			if(id==28) { a.zenith=float3(.126,.104,.29); a.horizon=float3(1.,.57,.36);
+				altitude=.59; sunDir=spin(facing,.13); a.light=float3(1.,.65,.387); a.shade=float3(.35,.19,.32); }
+		} else if(id==16 || id==24 || id==25) {
+			a.zenith=float3(.031,.107,.176); a.horizon=float3(.89,.81,.621); a.night=.095;
+			a.shade=float3(.083,.142,.158); a.light=float3(.99,.882,.609);
+			if(id==24) { a.zenith=float3(.04,.203,.398); a.horizon=float3(.6,.73,.86);
+				a.light=float3(.91,.964,1.); a.shade=float3(.186,.247,.33); sunDir=-facing; }
+			if(id==25) { a.horizon=float3(.42,.62,.72); a.light=float3(.61,.81,.93); }
+		} else if(id==13 || id==27 || id==23) {
+			a.horizon=float3(.433,.128,.106); a.light=float3(.91,.334,.214);
+		} else if(id==15 || id==21 || id==26) {
+			a.horizon=float3(.26,.108,.344); a.light=float3(.563,.225,.688);
+		} else if(id==20 || id==11) {
+			a.zenith=float3(.021,.092,.19); a.horizon=float3(.276,.545,.734);
+			a.shade=float3(.063,.111,.184); a.light=float3(.42,.724,.963);
+		}
+	}
 	a.sun=normalize(float3(sunDir,altitude));
 	return a;
 }
@@ -165,7 +197,11 @@ float3 atmosphere(float3 d,Air air,int id,float t)
 	float overcast=(id==4 || id==9)?.032:0.;
 	float cover=.49+.108*air.night-overcast+.06*height+.13*(flow.a-.5);
 	if(id==6 || id==7 || id==10) cover+=.043;
-	if(id==3) cover-=.044;
+	if(id==3 || id==16 || id==24) cover-=.055;
+	if(id>=11) {
+		if(air.night>.9) cover+=.118;
+		if(id==14 || id==18 || id==22 || id==25 || id==28) cover+=.084;
+	}
 	float3 ambient=air.shade+.094*sky;
 	float3 lit=air.light*(.72+.53*pow(mu,11.));
 	[loop] for(int i=0;i<9;++i) {
@@ -263,7 +299,6 @@ float3 saturn(float2 p,float t,float3 sky)
 	float3 axis=float3(0,cs,tilt);
 	float3 ringP=float3(q,-q.y*cs/tilt);
 	float rr=length(ringP);
-	float3 haze=float3(1.,.53,.28);
 	sky+=float3(.49,.46,1.)*.27*bell(r-rad,23.);
 	float z=sqrt(saturate(1.-dot(q,q)/(rad*rad)));
 	float3 n=float3(q/rad,z);
@@ -394,179 +429,6 @@ float3 moth(float2 p,float t,float3 sky)
 	sky=lerp(sky,black,disk(ant)*disk(abs(p.y-.24)-.124));
 	sky+=gold*(.36*bell(body,278.)+disk(length(float2(x-.132,p.y-.362))-.008));
 	return sky;
-}
-
-)HLSL";
-	src += R"HLSL(
-float4 dragonSkin(float2 uv,float lod)
-{
-	return skyDragon.SampleLevel(skySampler,uv,lod);
-}
-
-// The rig is in units of the texture height. The spine recedes from skull to
-// tail, with the forelegs on opposite sides of the chest in camera space.
-float3 dragonSurface(float2 q,float t)
-{
-	float head=smoothstep(.012,.332,q.x+.46*q.y);
-	float tail=1.-smoothstep(-.59,-.24,q.x);
-	float leg=1.-smoothstep(-.365,-.137,q.y);
-	float nearLeg=leg*smoothstep(-.56,-.29,q.x)*(1.-smoothstep(-.21,.028,q.x));
-	float farLeg=leg*smoothstep(.018,.17,q.x);
-	float arch=sin(1.55*t-4.2*q.x);
-	float wave=sin(2.12*t-7.1*q.x);
-	float z=.18*q.x+.101*head-.21*tail+.066*arch+.165*nearLeg-.14*farLeg;
-	float2 neck=q-float2(.279,.136);
-	float2 v=q+(spin(neck,.153*sin(t*1.37)+.044*sin(2.51*t))-neck)*head;
-	v.y+=.046*arch+.087*wave*tail;
-	v.x+=.033*tail*cos(1.81*t-5.7*q.x);
-	float2 pivot=q-float2(-.302,-.185);
-	v+=nearLeg*(spin(pivot,.246*sin(1.67*t+.5))-pivot);
-	pivot=q-float2(.139,-.101);
-	v+=farLeg*(spin(pivot,.213*sin(1.67*t+3.2))-pivot);
-	float breath=.5+.5*sin(2.14*t);
-	v.y-=.014*breath*(1.-head)*(1.-tail);
-	float jaw=smoothstep(.429,.56,q.x)*(1.-smoothstep(-.013,.025,q.y+(q.x-.49)*.492-.042));
-	v.y-=.016*breath*jaw;
-	// Small yaw and pitch retain the silhouette while the paws cross in depth.
-	float2 lateral=spin(float2(v.x,z),.15*sin(.77*t));
-	float2 vertical=spin(float2(v.y,lateral.y),.094*cos(1.03*t));
-	return float3(lateral.x,vertical.x,vertical.y);
-}
-
-// Advect hot gas and cooler soot at different speeds. The leading and trailing
-// edges travel down the jet so the plume detaches when the jaw closes.
-float3 dragonBreath(float3 sky,float2 v,float seconds,float t)
-{
-	if(seconds<2.15 || seconds>6.72 || v.x<-.31 || v.x>1.48 || abs(v.y)>.74) return sky;
-	float3 base=sky;
-	float falloff=smoothstep(-.31,-.013,v.x)*(1.-smoothstep(1.23,1.48,v.x))*(1.-smoothstep(.47,.74,abs(v.y)));
-	float x=max(v.x,0.);
-	float age=seconds-2.56-.97*x;
-	float jet=smoothstep(-.18,.11,age)*(1.-smoothstep(1.18,1.51,age));
-	float wake=smoothstep(.11,.58,age)*(1.-smoothstep(1.35,2.59,age));
-	float width=.026+x*.22;
-	float3 wind=float3(1.23*x-1.48*t,v.y*1.91,.123*t);
-	float4 curl=field(wind*.69);
-	float4 eddy=field(wind*2.01+curl.agr*.26);
-	float4 coal=field(wind*4.18+eddy.rgb*.21);
-	float rise=x*x*.24;
-	float y=v.y-rise-(curl.r-.5)*width*1.34-.13*width*sin(18.*x-21.*t);
-	float soot=bell(y-.11*wake,5.)*wake*smoothstep(.05,.74,x)*(1.-smoothstep(.77,1.31,x));
-	float3 smoke=lerp(float3(.182,.147,.117),float3(.54,.49,.45),eddy.r);
-	sky=lerp(sky,smoke,soot*smoothstep(.14,.71,curl.a+coal.b*.19));
-	float4 flame=field(float3(.76*x-t*1.43,y*4.13,.31*t)+.134*eddy.rgb);
-	float spread=.37*curl.a+.49*eddy.r+.41*coal.b+.58*flame.a;
-	float branch=abs(y/width-.65*sin(6.1*x-8.7*t+3.8*curl.r));
-	float lengthFade=1.-smoothstep(.39,1.22,x);
-	float core=1.06-abs(y)/width-.44*x;
-	float fingers=.64-branch+sin(14.*x-16.*t)*.19;
-	float heat=(max(core,fingers)+1.84*(spread-.95)+.28*(.51-coal.g))*jet;
-	heat*=1.-smoothstep(.47+.34*eddy.g,1.11+.16*flame.b,x);
-	heat+=jet*bell(y,34.)*(1.-smoothstep(.09,.49,x))*.61;
-	heat*=smoothstep(-.029,.027,v.x);
-	float3 gas=lerp(float3(.681,.061,.012),float3(1.49,.412,.052),smoothstep(.0,.58,heat));
-	gas=lerp(gas,float3(2.51,1.73,.83),smoothstep(.49,1.31,heat));
-	sky=lerp(sky,gas,smoothstep(.014,.28,heat));
-	sky+=float3(1.,.26,.038)*jet*bell(y,9.)*lengthFade*.38;
-	[loop] for(int j=0;j<14;++j) {
-		float f=float(j);
-		float k=frac(t*(.96+.056*f)+.357*f);
-		float a=.32*sin(f*29.1)+.27*k;
-		float2 ember=spin(v-float2(k*cos(a),k*sin(a)),-a);
-		float streak=bell(ember.x,67.)*bell(ember.y,454.)*sq(sin(k*3.14159));
-		sky+=float3(1.45,.61,.118)*streak*max(jet,wake);
-	}
-	return lerp(base,sky,falloff);
-}
-
-float4 dragonTexel(float2 q,float lod)
-{
-	float2 uv=float2(.5+q.x/1.5,.5-q.y);
-	if(any(uv<=0.) || any(uv>=1.)) return float4(0,0,0,0);
-	return dragonSkin(uv,lod);
-}
-
-float jawEdge(float2 q)
-{
-	float x=q.x-.467;
-	return q.y-.041+x*(.71-.941*x);
-}
-
-float3 dragon(float2 p,float t,float3 sky,float pixelWidth)
-{
-	float cycle=t*.74799825;
-	float seconds=8.4*frac(t/8.4);
-	float gather=smoothstep(1.58,2.9,seconds)*(1.-smoothstep(4.17,5.76,seconds));
-	float openJaw=smoothstep(2.02,2.75,seconds)*(1.-smoothstep(3.98,4.69,seconds));
-	float fire=smoothstep(2.48,2.73,seconds)*(1.-smoothstep(3.82,4.23,seconds));
-	float pulse=exp2(-sq((frac(t*.119+.411)-.5)*24.));
-	float3 sun=float3(1.,.81,.51);
-	float3 storm=float3(.65,.81,1.);
-	float2 bearing=float2(.208*sin(cycle-.61)-.098-.434*gather,.084*sin(cycle*2.-.61)-.059+.066*gather);
-	float range=1.307+.153*cos(cycle+1.81)+.155*gather;
-	float bank=.123*sin(cycle*2.-.98)-.054+.058*gather;
-	float2 eyeRay=spin(p-bearing,-bank)*range;
-	sky+=storm*pulse*.215*bell(p.x+.53,2.7);
-	float3 muzzle=dragonSurface(float2(.641,-.094),t);
-	float2 nozzle=muzzle.xy/(1.-.34*muzzle.z);
-	float2 jet=spin(eyeRay-nozzle,.237+.076*sin(t*4.)+.029*sin(t*8.));
-	sky=dragonBreath(sky,jet,seconds,t);
-	if(abs(eyeRay.x)>1.1 || abs(eyeRay.y)>.85) return sky;
-
-	float2 q=eyeRay;
-	[unroll] for(int i=0;i<5;++i) {
-		float3 s=dragonSurface(q,t);
-		q+=eyeRay*(1.-.34*s.z)-s.xy;
-	}
-	float3 surface=dragonSurface(q,t);
-	float lod=clamp(log2(pixelWidth*1024.*range*(1.-.34*surface.z))-.33,0.,3.);
-	float4 skin=dragonTexel(q,lod);
-	if(q.x>.457 && q.y<.054) {
-		float2 hinge=float2(.468,.041);
-		float2 jaw=spin(q-hinge,.325*openJaw)+hinge;
-		float split=smoothstep(.466,.489,q.x);
-		float gapEdge=jawEdge(q)+.0041*sin(q.x*225.)+.0018*sin(q.x*351.);
-		float lip=1.-smoothstep(-.005,.001,gapEdge);
-		float4 lower=dragonTexel(jaw,lod);
-		float gap=lip*smoothstep(-.004,.004,jawEdge(jaw));
-		float enamel=lower.a*(1.-smoothstep(-.002,.002,jawEdge(jaw)));
-		float4 sparks=field(float3(q*6.83+float2(-2.1*t,0.),.5*t));
-		float glow=smoothstep(.487,.694,q.x)*(.21+.84*sparks.g+.36*sparks.r);
-		float3 throat=float3(.119,.027,.019)+float3(1.63,.61,.09)*fire*glow;
-		throat+=float3(1.,.57,.18)*fire*glow*bell(jawEdge(q)+.024,63.);
-		float inner=gap*(1.-smoothstep(.607,.686,q.x));
-		float4 mouth=lerp(float4(throat*inner,inner),lower,enamel);
-		skin=lerp(skin,mouth,split*lip*openJaw);
-	}
-	if(skin.a<.001) return sky;
-
-	// Pin the eyelids and the catchlight to the orbit on the skull.
-	float2 eyePos=spin(q-float2(.527,.148),.50);
-	float blink=exp2(-sq((frac(t*.192+.146)-.5)*64.));
-	float eyeMask=disk(ellipse(eyePos,float2(.020,.010)));
-	float3 c=skin.rgb/max(skin.a,.001);
-	float4 scud=field(float3(.74*p+float2(.031*t,.071),.022*t));
-	float amber=smoothstep(.33,.76,scud.r);
-	float striation=field(float3(p.x-.213*p.y+.046*t,.12*p.y,.27)).r;
-	float3 key=lerp(float3(.68,.81,.92),float3(1.37,1.18,.93),amber);
-	float gloss=smoothstep(.41,.84,c.r);
-	c*=key*(.82+.38*striation);
-	c+=sun*gloss*(.11+.22*amber)+storm*pulse*(.082+.76*gloss);
-	c+=float3(1.,.48,.085)*eyeMask*(.12+.37*smoothstep(.15,.52,c.r));
-	c=lerp(c,float3(.143,.12,.096),eyeMask*blink);
-	c+=sun*(1.-blink)*.71*exp2(-dot(eyePos+.004,eyePos+.004)*218000.);
-
-	// Sunlit fog covers the distant tail first, passing in front of the chest.
-	float dist=1.-smoothstep(-.48,.26,surface.z);
-	float mist=field(float3(1.48*p+float2(.062*t,.017*t),.037*t)+scud.rgb*.16).r;
-	float veil=smoothstep(.48,.91,mist+.15*dist-.25*surface.z-.18*p.y);
-	float3 fog=lerp(float3(.33,.46,.49),float3(.88,.8,.65),striation);
-	float hot=fire*(.78+.22*sin(31.*t));
-	float flameLight=bell(length(q-float2(.636,-.07)),5.1);
-	c+=float3(1.,.207,.029)*hot*flameLight*(.83+gloss);
-	c=lerp(c,fog,.043+.235*dist*dist);
-	c=lerp(c,sky*.88+fog*.12,.68*veil);
-	return lerp(sky,c,skin.a);
 }
 
 )HLSL";
@@ -769,9 +631,11 @@ float3 lotus(float2 p,float t,float3 sky)
 	return col;
 }
 )HLSL";
+	AppendPanoramas(src);
 	src += R"HLSL(
-float3 scene(float3 dir,float2 facing,float t,int id,float pixelWidth)
+float3 scene(float3 dir,float2 facing,float t,int id)
 {
+	if(id<=10 && id!=3) t*=.80;
 	Air air=skyAir(id,facing);
 	float3 base=atmosphere(dir,air,id,t);
 	float f=dot(dir.xy,facing);
@@ -783,7 +647,7 @@ float3 scene(float3 dir,float2 facing,float t,int id,float pixelWidth)
 	else if (z>.52) {
 		[branch] if (id==1) col=moth(p,t,col);
 		else if (id==2) col=prism(p,t,col);
-		else if (id==3) col=dragon(p,t,col,pixelWidth);
+		else if (id==3 || id>=11) col=panorama(id,p,t,col);
 		else if (id==4) col=eclipse(p,t,col);
 		else if (id==5) col=armillary(p,t,col);
 		else if (id==7) col=saturn(p,t,col);
@@ -807,7 +671,7 @@ float4 skyPixel(float2 pos,int id)
 	float opacity=smoothstep(-.04,.115,dir.z)*smoothstep(.0,.48,rayStart.w);
 	float4 color=float4(0,0,0,0);
 	[branch] if(opacity>0.) // nothing to work out below the horizon
-		color=float4(scene(dir,heading.xy,rayStart.w,id,length(rayStepX.xyz)),opacity);
+		color=float4(scene(dir,heading.xy,rayStart.w,id),opacity);
 	return color;
 }
 )HLSL";
