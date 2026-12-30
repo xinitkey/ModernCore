@@ -9,7 +9,6 @@
 #include "../core/debug_session.h"
 #include "../core/log.h"
 #include <algorithm>
-#include <chrono>
 #include <math.h>
 #include <stddef.h>
 #include <string.h>
@@ -714,10 +713,12 @@ bool D3D11Executor::UploadSky(const D3DMATRIX &view, const D3DMATRIX &proj, uint
 		{view._11, view._21, view._31}, {view._12, view._22, view._32}, {view._13, view._23, view._33},
 		proj._11 * scale, proj._22 * scale, proj._31, proj._32, 0, 0, static_cast<float>(w), static_cast<float>(h)
 	};
-	const auto now = std::chrono::steady_clock::now().time_since_epoch();
-	const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(now).count();
+	LARGE_INTEGER now{}, perSecond{};
+	QueryPerformanceCounter(&now);
+	QueryPerformanceFrequency(&perSecond);
+	const uint64_t ms = static_cast<uint64_t>(static_cast<double>(now.QuadPart) * 1000.0 / static_cast<double>(perSecond.QuadPart));
 	SkyFrame cb{};
-	return MakeSkyFrame(cb, m_skyPose, camera, m_skyRequest, static_cast<uint64_t>(ms)) &&
+	return MakeSkyFrame(cb, m_skyPose, camera, m_skyRequest, ms) &&
 	       MapWriteDiscardCl(m_ctx, m_skyCb, &cb, sizeof(cb), maps);
 }
 
