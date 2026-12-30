@@ -138,6 +138,13 @@ int main()
 	Check(ui::GetSettingBool(lightRow), "lighting menu writes the same mode");
 	ui::ApplySettingToggle(lightRow, false);
 	Check(!ui::GetSettingBool(lightRow), "lighting toggle off");
+	const auto shadowRow = static_cast<int32_t>(ui::SettingId::SunShadows);
+	ui::ApplySettingToggle(shadowRow, true);
+	lighting::SetShadows(true);
+	LoadConfig();
+	Check(!ui::GetSettingBool(shadowRow), "the menu turns the shadows of the sun off");
+	ui::ApplySettingToggle(shadowRow, true);
+	Check(ui::GetSettingBool(shadowRow) && !lighting::Enabled(), "and on again, without touching the light");
 	ui::hkCmdMc("light on");
 	ui::hkCmdMc("lang en ");
 	Check(g_cfg.language == 1u, "lang with a trailing space");

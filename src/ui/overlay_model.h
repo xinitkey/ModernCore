@@ -26,6 +26,7 @@ enum class SettingId : int32_t {
 	CameraInterp,
 	AmbientOcclusion,
 	ModernLighting,
+	SunShadows,
 	ExclusiveFullscreen,
 	Language,
 	MenuHotkey,

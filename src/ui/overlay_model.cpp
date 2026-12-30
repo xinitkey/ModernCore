@@ -101,6 +101,17 @@ static constexpr SettingDescriptor kSettings[kSettingCount] = {
 		"为可见表面添加接触阴影、高光和间接光，会增加显卡负载。关闭后恢复游戏原有光照。",
 		0u, 1u, 1u
 	},
+	{
+		SettingId::SunShadows,
+		ControlKind::Toggle,
+		nullptr, nullptr, nullptr,
+		"Тени от солнца", "Sun shadows", "太阳阴影",
+		"Тени от солнца", "Sun shadows", "太阳阴影",
+		"Дома, деревья, машины и люди отбрасывают настоящие тени. Работает днём и только вместе со «Свет ModernCore».",
+		"Buildings, trees, cars and people cast real shadows. Works by day and only together with ModernCore lighting.",
+		"建筑、树木、车辆和人物会投射真实阴影。仅在白天且开启 ModernCore 光照时有效。",
+		0u, 1u, 1u
+	},
 	// Exclusive Fullscreen
 	{
 		SettingId::ExclusiveFullscreen,
@@ -277,7 +288,7 @@ float ComputeDrawerScale(uint32_t sw, uint32_t sh)
 	if (s < 0.72f) s = 0.72f;
 	if (s > 1.15f) s = 1.15f;
 	// Guarantee vertical fit inside viewport with breathing room.
-	const float maxFitScale = (std::max)(1.0f, static_cast<float>(sh) - 12.0f) / 1016.0f;
+	const float maxFitScale = (std::max)(1.0f, static_cast<float>(sh) - 12.0f) / 1058.0f;
 	return (std::min)(s, maxFitScale);
 }
 
@@ -438,6 +449,7 @@ bool GetSettingBool(int32_t row)
 	case SettingId::HudEnabled:          return g_cfg.hudEnabled;
 	case SettingId::CameraInterp:        return g_cfg.cameraInterp;
 	case SettingId::ModernLighting:      return lighting::Enabled();
+	case SettingId::SunShadows:          return lighting::Shadows();
 	case SettingId::ExclusiveFullscreen: return g_cfg.exclusiveFullscreen;
 	case SettingId::Telemetry:           return g_cfg.telemetry;
 	default:                             return false;
@@ -552,6 +564,10 @@ void ApplySettingToggle(int32_t row, bool persistNow)
 	case SettingId::ModernLighting:
 		lighting::Set(!lighting::Enabled());
 		LogInfo("OverlayMenu: ModernLighting=%d", lighting::Enabled() ? 1 : 0);
+		break;
+	case SettingId::SunShadows:
+		lighting::SetShadows(!lighting::Shadows());
+		LogInfo("OverlayMenu: SunShadows=%d", lighting::Shadows() ? 1 : 0);
 		break;
 	case SettingId::ExclusiveFullscreen:
 		g_cfg.exclusiveFullscreen = !g_cfg.exclusiveFullscreen;
