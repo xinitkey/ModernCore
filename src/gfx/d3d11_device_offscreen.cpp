@@ -83,8 +83,10 @@ void ProxyD3D11Device9::FlushOffscreenCmdIfDirty()
 		ExitOffscreenIso();
 	if (!m_offscreenDirty)
 		return;
-	if (m_offscreenCmd.CmdBytes() > 0u)
+	if (m_offscreenCmd.CmdBytes() > 0u) {
+		SyncHeldDeviceRefs();
 		m_presenter.ExecuteOffscreenCmdSync(m_offscreenCmd, m_mainColor ? m_mainColor->Rtv() : nullptr, nullptr, nullptr, m_offscreenNeedsStaticDrain);
+	}
 	m_offscreenCmd.Reset(0u);
 	m_offscreenDirty = false;
 	m_offscreenNeedsStaticDrain = false;
@@ -115,8 +117,10 @@ void ProxyD3D11Device9::AbortOffscreenIsoToMain()
 			m_replayBlocks.current |= ReplayBlockTrace::OffscreenConflict;
 		}
 	}
-	if (m_offscreenCmd.CmdBytes() > 0u)
+	if (m_offscreenCmd.CmdBytes() > 0u) {
+		SyncHeldDeviceRefs();
 		m_presenter.ExecuteOffscreenCmdSync(m_offscreenCmd, m_mainColor ? m_mainColor->Rtv() : nullptr);
+	}
 	m_offscreenCmd.Reset(0u);
 	m_offscreenDirty = false;
 	m_offscreenNeedsStaticDrain = false;
@@ -310,6 +314,7 @@ bool ProxyD3D11Device9::TryReadbackFromOffscreenIso(D11Surface9 *surf, uint32_t 
 		bool             ok;
 	} rctx{ &m_presenter, surf->D3DTex(), surf->Subresource(), w, h, rbPitch, rbDst, times, false };
 	const bool needStaticDrain = m_offscreenNeedsStaticDrain || surf->HasInflightUploads();
+	SyncHeldDeviceRefs();
 	m_presenter.ExecuteOffscreenCmdSync(
 		m_offscreenCmd, m_mainColor ? m_mainColor->Rtv() : nullptr,
 		[](void *u, ID3D11Device *dev, ID3D11DeviceContext *dctx) {
