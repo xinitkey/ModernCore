@@ -104,13 +104,16 @@ float3 volcano(float2 p,float t,float3 sky)
 		float h=q.y+.03;
 		float width=.072+.36*max(h,0.);
 		float3 v=float3(q.x-.59*h*h,h-.089*t,z);
+		float away=length(float2(v.x,z));
+		[branch] if(h<-.037 || away-width>.124) continue; // no smoke here whatever the noise says
 		float4 a=field(v*.73);
 		float4 b=field(v*2.147+a.rgb*.138);
-		float d=length(float2(v.x,z))+.157*(a.r-.54)+.075*(b.g-.52);
+		float d=away+.157*(a.r-.54)+.075*(b.g-.52);
 		float opacity=saturate((width-d)*17.)*smoothstep(-.037,.061,h);
 		hot+=trans*opacity*(.31+1.9*b.r)*bell(h,11.);
 		ash+=trans*opacity*(.11+.39*b.r+.19*a.g);
 		trans*=1.-opacity;
+		[branch] if(trans<.01) break;
 	}
 	sky=sky*trans+float3(.627,.453,.497)*ash+fire*hot;
 	float x=abs(q.x);
@@ -125,7 +128,7 @@ float3 volcano(float2 p,float t,float3 sky)
 	sky=lerp(sky,mountain,disk(y));
 	float glow=bell(length(q*float2(.82,1.12)),9.);
 	sky+=fire*glow*(.71+.19*sin(4.1*t));
-	[loop] for(int j=0;j<26;++j) {
+	[unroll] for(int j=0;j<26;++j) {
 		float k=float(j);
 		float age=frac(.47*t+k*.614);
 		float2 ember=q-float2(.62*age*sin(31.*k),age*(1.11+.35*cos(51.*k)-1.83*age));
@@ -195,6 +198,7 @@ float3 heights(float2 p,float t,float3 sky,int id)
 		if(dunes) mountain=.126*sin(duneAngle)+.023*cos(7.1*x+.41*k)-.104*k-.071;
 		if(id==30) mountain=.56*(y-.48)+.29*abs(p.x)-.392*exp2(-sq(p.x*2.62))-.078*k+.072;
 		float h=p.y-mountain;
+		[branch] if(h>.36) continue; // far above this ridge, not even its mist is left
 		float2 face=float2(p.x-.69*sign(summit)*p.y,p.y*.59);
 		float4 strata=field(float3(face*.91,d));
 		float4 rock=field(float3(face*3.11,d)+strata.rgb*.118);
@@ -555,6 +559,7 @@ float3 cyclone(float2 p,float t,float3 sky)
 		c*=.36+.35*curl.a+.24*fine.b+.546*cells.r;
 		sum+=density*c*(.49+.71*fine.r);
 		trans-=density;
+		[branch] if(trans<.01) break;
 	}
 	return sky*trans+sum+float3(.611,.867,1.)*.62*bell(length(q),7.);
 }
@@ -574,10 +579,12 @@ float3 pillars(float2 p,float t,float3 sky)
 			float z=.19-.054*float(i);
 			float3 coord=float3(q.x,q.y-.021*t,z+f);
 			float4 a=field(coord*.803);
+			float width=.047+.112*saturate(-q.y*1.68)+.076*bell(q.y,9.)+.093*(a.a-.47);
+			// Too far for the finest noise to bring any light here.
+			[branch] if(length(float3(q.x+.055*sin(8.*q.y+f),max(0.,q.y),z))-width+.208*(a.r-.5)>.36) continue;
 			float4 b=field(coord*2.29+.073*a.rgb);
 			float4 dust=field(coord*5.3+.11*b.rgb);
-			float width=.047+.112*saturate(-q.y*1.68)+.076*bell(q.y,9.);
-			width+=.093*(a.a-.47)+.051*(dust.r-.49);
+			width+=.051*(dust.r-.49);
 			float d=length(float3(q.x+.055*sin(8.*q.y+f),max(0.,q.y),z))-width;
 			d+=.208*(a.r-.5)+.089*(b.r-.46);
 			float alpha=smoothstep(-.039,.024,-d);
@@ -585,6 +592,7 @@ float3 pillars(float2 p,float t,float3 sky)
 			rim+=gas*bell(d-.073,32.)*.108*dust.a;
 			density+=trans*(rim+.412*alpha*float3(.633,.237,.209)*(.16+a.a));
 			trans*=1.-alpha;
+			[branch] if(trans<.01) break;
 		}
 		col=col*trans+density;
 	}
@@ -608,9 +616,12 @@ float3 inversion(float2 p,float t,float3 sky)
 		float z=1./(1.45-h);
 		float3 v=float3(p.x*z+.019*t,h*1.227+.026*t,p.y*z+.018*t);
 		float4 billow=field(v*.714);
+		float top=-.481+.392*h+.442*(billow.r-.493);
+		[branch] if(p.y-top>.18) continue; // above this layer whatever the finer noise says
 		float4 anvil=field(v*2.41+billow.rgb*.09);
-		float top=-.481+.392*h+.442*(billow.r-.493)+.176*(anvil.r-.48);
+		top+=.176*(anvil.r-.48);
 		float d=p.y-top;
+		[branch] if(d>.087) continue;
 		float4 edgeNoise=field(v*3.78+billow.rgb*.16);
 		float alpha=.74*smoothstep(-.044,.079,-d+.084*(edgeNoise.b-.5));
 		float4 upwind=field(v*.714+float3(-.024,.027,.058));
@@ -620,6 +631,7 @@ float3 inversion(float2 p,float t,float3 sky)
 		c+=glow*sunward*bell(d,29.)*bell(p.x+.117,2.)*(.51+h);
 		sum+=trans*alpha*c;
 		trans*=1.-alpha;
+		[branch] if(trans<.01) break;
 	}
 	return col*trans+sum;
 }
@@ -630,7 +642,7 @@ float3 meteors(float2 p,float t,float3 sky)
 	float4 w=field(float3(v*float2(.56,1.02),.024*t));
 	float milky=bell(v.y+.066+.37*(w.r-.52),6.)*w.g;
 	col+=(float3(.49,.513,.853)*.78+stars(v*132.,t))*milky;
-	[loop] for(int i=0;i<22;++i) {
+	[unroll] for(int i=0;i<22;++i) {
 		float k=float(i);
 		float f=frac(t*(.163+.123*hash21(float2(k,31.)))+.619*k);
 		float angle=.481+.37*hash21(float2(k,7.));
