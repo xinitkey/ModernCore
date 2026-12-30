@@ -1,5 +1,5 @@
 // Copyright (c) 2026 Softik Inquisitor (https://t.me/softik_inquisitor). SPDX-License-Identifier: CC-BY-NC-SA-4.0 (see LICENSE).
-// Internal implementation header included exclusively by src/gfx/font_atlas.cpp (after ID3DXFontRaw & GlyphInfo).
+// Internal implementation header included exclusively by src/gfx/font_atlas.cpp (after drawn_letters.h, ID3DXFontRaw & GlyphInfo).
 #pragma once
 
 #include "glyph_scratch_size.h"
@@ -26,6 +26,16 @@ public:
 
 	bool HasLiveAtlasTex() const noexcept { return m_hasAtlasTex.load(std::memory_order_acquire); }
 	size_t EstimatedAtlasBytes() const noexcept { return m_atlasBytes.load(std::memory_order_relaxed); }
+	size_t LetterBytes() const noexcept { return m_letterBytes.load(std::memory_order_relaxed); }
+
+	// Gives up the texture and keeps the letters. The caller releases the texture outside of the lock of the font cache.
+	IDirect3DTexture9 *DetachAtlasLocked()
+	{
+		IDirect3DTexture9 *const tex = m_atlasTex;
+		m_atlasTex = nullptr;
+		ForgetAtlasLocked();
+		return tex;
+	}
 
 	void Lock() noexcept { AcquireSRWLockExclusive(&m_lock); }
 	void Unlock() noexcept { ReleaseSRWLockExclusive(&m_lock); }
@@ -66,10 +76,8 @@ public:
 			return m_fastCyr[ch - 0x0400u]->missing ? nullptr : m_fastCyr[ch - 0x0400u];
 
 		auto cacheAndReturn = [&](const GlyphInfo &val) -> const GlyphInfo * {
-			const GlyphInfo *ptr = &(m_glyphs[ch] = val);
-			if (ch < 128u) m_fastAscii[ch] = ptr;
-			else if (ch >= 0x0400u && ch < 0x0460u) m_fastCyr[ch - 0x0400u] = ptr;
-			return ptr;
+			KeepLetterLocked(ch, val, nullptr);
+			return CacheGlyphLocked(ch, val);
 		};
 
 		auto it = m_glyphs.find(ch);
@@ -77,6 +85,25 @@ public:
 			if (ch < 128u) m_fastAscii[ch] = &it->second;
 			else if (ch >= 0x0400u && ch < 0x0460u) m_fastCyr[ch - 0x0400u] = &it->second;
 			return it->second.missing ? nullptr : &it->second;
+		}
+
+		if (const DrawnLetter *drawn = m_drawn.Find(ch)) {
+			g_fontWork.remembered.fetch_add(1u, std::memory_order_relaxed);
+			GlyphInfo gi{};
+			gi.bearingX = drawn->bearingX;
+			gi.bearingY = drawn->bearingY;
+			gi.w        = drawn->w;
+			gi.h        = drawn->h;
+			gi.advance  = drawn->advance;
+			gi.missing  = drawn->missing;
+			if (drawn->w == 0) {
+				const GlyphInfo *blank = CacheGlyphLocked(ch, gi);
+				return gi.missing ? nullptr : blank;
+			}
+			const size_t pixOff = m_pendingAlpha.size(), size = static_cast<size_t>(drawn->w) * static_cast<size_t>(drawn->h);
+			const uint8_t *pixels = m_drawn.Pixels(*drawn);
+			m_pendingAlpha.insert(m_pendingAlpha.end(), pixels, pixels + size);
+			return PlaceGlyphLocked(ch, gi, static_cast<uint32_t>(pixOff));
 		}
 
 		HDC realDc = real ? real->GetDC() : nullptr;
@@ -231,12 +258,38 @@ public:
 		}
 		g_sharedGlyphDib.Unlock();
 
+		gi.bearingX = minX - padX;
+		gi.bearingY = minY - padY;
+		gi.w        = static_cast<int>(gw);
+		gi.h        = static_cast<int>(gh);
+		KeepLetterLocked(ch, gi, m_pendingAlpha.data() + pixOff);
+		return PlaceGlyphLocked(ch, gi, pixOff);
+	}
+
+	const GlyphInfo *CacheGlyphLocked(wchar_t ch, const GlyphInfo &val)
+	{
+		const GlyphInfo *ptr = &(m_glyphs[ch] = val);
+		if (ch < 128u) m_fastAscii[ch] = ptr;
+		else if (ch >= 0x0400u && ch < 0x0460u) m_fastCyr[ch - 0x0400u] = ptr;
+		return ptr;
+	}
+
+	void KeepLetterLocked(wchar_t ch, const GlyphInfo &gi, const uint8_t *alpha)
+	{
+		m_drawn.Keep(ch, DrawnLetter{ gi.bearingX, gi.bearingY, gi.w, gi.h, gi.advance, gi.missing }, alpha);
+		m_letterBytes.store(m_drawn.Bytes(), std::memory_order_relaxed);
+	}
+
+	// Finds room on the texture for a letter whose pixels are the last ones of m_pendingAlpha.
+	const GlyphInfo *PlaceGlyphLocked(wchar_t ch, GlyphInfo gi, uint32_t pixOff)
+	{
+		const uint32_t gw = static_cast<uint32_t>(gi.w), gh = static_cast<uint32_t>(gi.h);
 		if (!EnsureAtlasLocked()) {
 			m_pendingAlpha.resize(pixOff);
 			return nullptr;
 		}
 		if (gw + 2u >= m_atlasW || gh + 2u >= m_atlasH) {
-			if (!FlushPendingBatchLocked() || !GrowAtlasLocked() || gw + 2u >= m_atlasW || gh + 2u >= m_atlasH) {
+			if (!GrowForLetterLocked(pixOff) || gw + 2u >= m_atlasW || gh + 2u >= m_atlasH) {
 				m_pendingAlpha.resize(pixOff);
 				return nullptr;
 			}
@@ -247,7 +300,7 @@ public:
 			m_rowH = 0;
 		}
 		if (m_penY + gh + 2u >= m_atlasH) {
-			if (!FlushPendingBatchLocked() || !GrowAtlasLocked() || m_penY + gh + 2u >= m_atlasH) {
+			if (!GrowForLetterLocked(pixOff) || m_penY + gh + 2u >= m_atlasH) {
 				m_pendingAlpha.resize(pixOff);
 				return nullptr;
 			}
@@ -265,12 +318,20 @@ public:
 		gi.v1        = static_cast<float>(gy + gh) / static_cast<float>(m_atlasH);
 		gi.srcRect   = { static_cast<LONG>(gx), static_cast<LONG>(gy),
 		                 static_cast<LONG>(gx + gw), static_cast<LONG>(gy + gh) };
-		gi.bearingX  = minX - padX;
-		gi.bearingY  = minY - padY;
-		gi.w         = static_cast<int>(gw);
-		gi.h         = static_cast<int>(gh);
 		gi.hasPixels = true;
-		return cacheAndReturn(gi);
+		return CacheGlyphLocked(ch, gi);
+	}
+
+	// The upload empties m_pendingAlpha, and the letter that did not fit has its pixels there too. Without this they were
+	// overwritten by the letters after it, and the letter came out as a mess or empty.
+	bool GrowForLetterLocked(uint32_t &pixOff)
+	{
+		const std::vector<uint8_t> own(m_pendingAlpha.begin() + static_cast<ptrdiff_t>(pixOff), m_pendingAlpha.end());
+		m_pendingAlpha.resize(pixOff);
+		const bool grown = FlushPendingBatchLocked() && GrowAtlasLocked();
+		pixOff = static_cast<uint32_t>(m_pendingAlpha.size());
+		m_pendingAlpha.insert(m_pendingAlpha.end(), own.begin(), own.end());
+		return grown;
 	}
 
 	bool FlushPendingBatchLocked()
@@ -366,7 +427,11 @@ private:
 
 	void ReleaseAtlasLocked()
 	{
-		if (m_atlasTex) { m_atlasTex->Release(); m_atlasTex = nullptr; }
+		if (IDirect3DTexture9 *const tex = DetachAtlasLocked()) tex->Release();
+	}
+
+	void ForgetAtlasLocked()
+	{
 		m_hasAtlasTex.store(false, std::memory_order_release);
 		m_atlasBytes.store(0u, std::memory_order_relaxed);
 		std::vector<uint32_t>().swap(m_atlasCpu);
@@ -477,6 +542,8 @@ private:
 	IDirect3DTexture9                      *m_atlasTex   = nullptr;
 	std::atomic<bool>                       m_hasAtlasTex{ false };
 	std::atomic<size_t>                     m_atlasBytes{ 0u };
+	std::atomic<size_t>                     m_letterBytes{ 0u };
+	DrawnLetters                            m_drawn;
 	std::vector<uint32_t>                   m_atlasCpu;
 	uint32_t                                m_atlasW     = 0;
 	uint32_t                                m_atlasH     = 0;

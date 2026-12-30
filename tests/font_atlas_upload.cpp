@@ -387,5 +387,114 @@ int main()
 		mc::gfx::UnregisterFontAtlasCacheDevice(&lendDev);
 		check(mc::gfx::BorrowCachedRealFont(lk, 1u, &lendDev, 1u) == nullptr, "unregister releases cached idle native font");
 	}
+	// The letter that makes the texture grow has to come out whole, wherever it stands in its text.
+	{
+		TestFont real28;
+		HFONT font28 = CreateFontW(-28, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+		                           ANTIALIASED_QUALITY, DEFAULT_PITCH | FF_SWISS, L"Arial");
+		HGDIOBJ prevObj = font28 ? SelectObject(real28.dc, font28) : nullptr;
+		TEXTMETRICW tm{};
+		::GetTextMetricsW(real28.dc, &tm);
+		std::vector<wchar_t> letters;
+		for (wchar_t c = 0x21; c <= 0x7E; ++c) letters.push_back(c);
+		for (wchar_t c = 0x0410; c <= 0x044F; ++c) letters.push_back(c);
+		using Core = mc::gfx::FontAtlasCore;
+		const auto draw = [&](Core &core, mc::gfx::ID3DXFontRaw *with, size_t from, size_t to) {
+			core.BeginBatchLocked();
+			bool ok = true;
+			for (size_t i = from; i < to; ++i) ok = core.GetOrRasterizeGlyphLocked(with, letters[i]) != nullptr && ok;
+			return core.FlushPendingBatchLocked() && ok;
+		};
+		const auto pixels = [](TestDevice &on, const mc::gfx::GlyphInfo &g) {
+			std::vector<uint32_t> out;
+			for (LONG y = g.srcRect.top; y < g.srcRect.bottom; ++y)
+				for (LONG x = g.srcRect.left; x < g.srcRect.right; ++x)
+					out.push_back(on.texture.pixels[static_cast<size_t>(y) * on.texture.width + static_cast<size_t>(x)]);
+			return out;
+		};
+		std::vector<std::vector<uint32_t>> alone;
+		for (size_t i = 0; i < letters.size(); ++i) {
+			TestDevice oneDev;
+			Core one(&oneDev, tm);
+			const bool ok = draw(one, &real28, i, i + 1u);
+			const auto *g = one.FindGlyphLocked(letters[i]);
+			alone.push_back(ok && g ? pixels(oneDev, *g) : std::vector<uint32_t>{});
+		}
+		const auto wrongLetters = [&](TestDevice &on, const Core &core) {
+			unsigned wrong = 0u;
+			for (size_t i = 0; i < letters.size(); ++i) {
+				const auto *g = core.FindGlyphLocked(letters[i]);
+				wrong += !g || alone[i].empty() || pixels(on, *g) != alone[i];
+			}
+			return wrong;
+		};
+		unsigned grownInside = 0u, wrong = 0u;
+		for (size_t first = 0u; first < letters.size(); first += 8u) {
+			TestDevice manyDev;
+			Core many(&manyDev, tm);
+			bool ok = true;
+			for (size_t i = 0; i < first; ++i) ok = draw(many, &real28, i, i + 1u) && ok;
+			const unsigned before = manyDev.createCount;
+			ok = draw(many, &real28, first, letters.size()) && ok;
+			grownInside += before == 1u && manyDev.createCount == 2u;
+			wrong += wrongLetters(manyDev, many) + !ok;
+		}
+		std::printf("texture grew inside a text %u times, wrong letters: %u\n", grownInside, wrong);
+		check(grownInside >= 3u && wrong == 0u, "the letter that makes the texture grow keeps its pixels");
+
+		// The texture may go, the letters come back without GDI: there is no native font to draw them with here.
+		TestDevice againDev;
+		Core again(&againDev, tm);
+		check(draw(again, &real28, 0u, letters.size()), "all letters are drawn");
+		TestTexture *const given = again.DetachAtlasLocked();
+		check(given == &againDev.texture && !again.HasLiveAtlasTex() && again.EstimatedAtlasBytes() == 0u &&
+		      again.DetachAtlasLocked() == nullptr, "a texture is given back once");
+		check(again.LetterBytes() > 0u && again.LetterBytes() < 256u * 1024u, "the letters take a small part of the texture's size");
+		const uint32_t drawnBefore = mc::gfx::g_fontWork.letters.load();
+		check(draw(again, nullptr, 0u, letters.size()) && wrongLetters(againDev, again) == 0u &&
+		      mc::gfx::g_fontWork.letters.load() == drawnBefore, "letters drawn once are copied to the new texture as they were");
+		if (prevObj) SelectObject(real28.dc, prevObj);
+		if (font28) DeleteObject(font28);
+	}
+	// A town has more signs than textures fit: the textures go one after another, the fonts and their letters stay.
+	{
+		TestDevice townDev;
+		TestFont townReal;
+		HFONT signFont = CreateFontW(-110, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+		                             ANTIALIASED_QUALITY, DEFAULT_PITCH | FF_SWISS, L"Arial");
+		HGDIOBJ prevObj = signFont ? SelectObject(townReal.dc, signFont) : nullptr;
+		mc::gfx::RegisterFontAtlasCacheDevice(&townDev);
+		const auto keyOf = [&](int sign) {
+			mc::gfx::FontAtlasKey k{};
+			k.dev = &townDev; k.height = 1000 + sign; k.weight = FW_BOLD; k.charSet = DEFAULT_CHARSET;
+			mc::gfx::NormalizeFontFaceLower(k.faceName, L"Arial");
+			return k;
+		};
+		const auto drawSign = [&](int sign) {
+			const mc::gfx::FontAtlasKey k = keyOf(sign);
+			mc::gfx::ProxyID3DXFont f(&townDev, &townReal, false, &k, &townDev, 1u, 1u, true);
+			RECT r{ 0, 0, 900, 200 };
+			return f.DrawTextW(nullptr, L"24/7 Shop", -1, &r, DT_CALCRECT, 0xFFFFFFFFu) > 0;
+		};
+		bool drawn = true;
+		for (int sign = 0; sign < 60; ++sign) drawn = drawSign(sign) && drawn;
+		check(drawn && townDev.createCount == 60u && townDev.texture.releases >= 60u - 25u && townDev.texture.releases < 60u,
+		      "60 signs of 1 MB keep about 24 MB of textures");
+		const uint32_t lettersBefore = mc::gfx::g_fontWork.letters.load();
+		for (int round = 0; round < 3; ++round)
+			for (int sign = 0; sign < 60; ++sign) drawn = drawSign(sign) && drawn;
+		check(drawn && mc::gfx::g_fontWork.letters.load() == lettersBefore, "signs seen before need no letter from GDI");
+		check(townDev.createCount - townDev.texture.releases <= 25u, "textures made again for known fonts count against the limit too");
+		auto *kept = mc::gfx::BorrowCachedRealFont(keyOf(0), 1u, &townDev, 1u);
+		check(kept == &townReal, "the native font of the first sign is still there");
+		mc::gfx::ReturnCachedRealFont(keyOf(0), 1u, &townDev, 1u, kept);
+		for (int sign = 60; sign < 260; ++sign) drawn = drawSign(sign) && drawn;
+		check(drawn && mc::gfx::BorrowCachedRealFont(keyOf(1), 1u, &townDev, 1u) == nullptr &&
+		      mc::gfx::BorrowCachedRealFont(keyOf(259), 1u, &townDev, 1u) == &townReal, "the number of fonts is limited, the oldest goes first");
+		mc::gfx::UnregisterFontAtlasCacheDevice(&townDev);
+		check(townDev.createCount == townDev.texture.releases, "no texture is left behind");
+		if (prevObj) SelectObject(townReal.dc, prevObj);
+		if (signFont) DeleteObject(signFont);
+	}
 	return failures != 0;
 }

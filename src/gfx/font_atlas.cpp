@@ -1,5 +1,6 @@
 // Copyright (c) 2026 Softik Inquisitor (https://t.me/softik_inquisitor). SPDX-License-Identifier: CC-BY-NC-SA-4.0 (see LICENSE).
 #include "font_atlas.h"
+#include "drawn_letters.h"
 #include "font_atlas_dib.h"
 #include "font_work.h"
 #include "samp_text_encoding.h"
@@ -108,8 +109,9 @@ struct TextVert {
 
 constexpr uint32_t kMaxAtlasDim           = 1024u;
 constexpr uint32_t kFontFallbackMinVaMb   = 160u;
-constexpr size_t   kMaxCachedFontAtlases  = 32u;
+constexpr size_t   kMaxCachedFontAtlases  = 160u;                 // a font without its texture is some KB
 constexpr size_t   kMaxCachedAtlasBytes   = 24u * 1024u * 1024u;
+constexpr size_t   kMaxCachedLetterBytes  = 8u * 1024u * 1024u;
 constexpr size_t   kFallbackFontCount     = 4u;
 
 SharedGlyphDib g_sharedGlyphDib;
@@ -270,10 +272,49 @@ void ReturnCachedRealFont(const FontAtlasKey &key, size_t slot, const void *call
 	if (!stored) real->Release();
 }
 
+struct FontCacheLeftovers {
+	std::vector<std::shared_ptr<FontAtlasCore>> cores;
+	std::vector<ID3DXFontRaw *>                 reals;
+	std::vector<IDirect3DTexture9 *>            textures;
+};
+
+// Too many textures: the font nobody used for the longest time gives its texture back and keeps its letters. A town has more signs
+// than textures fit here, and drawing the letters of a font again takes GDI some ms. Too many fonts or letters: the whole font goes.
+void TrimFontCacheLocked(FontCacheLeftovers &out)
+{
+	for (;;) {
+		size_t textures = 0u, letters = 0u;
+		for (const auto &e : g_fontAtlasCache) {
+			if (!e.core) continue;
+			textures += e.core->EstimatedAtlasBytes();
+			letters  += e.core->LetterBytes();
+		}
+		const bool whole = g_fontAtlasCache.size() > kMaxCachedFontAtlases || letters > kMaxCachedLetterBytes;
+		if (!whole && textures <= kMaxCachedAtlasBytes) return;
+		size_t victim = g_fontAtlasCache.size();
+		uint64_t oldest = UINT64_MAX;
+		for (size_t i = 0; i < g_fontAtlasCache.size(); ++i) {
+			const auto &e = g_fontAtlasCache[i];
+			if (e.core.use_count() != 1 || e.lastUse >= oldest || (!whole && e.core->EstimatedAtlasBytes() == 0u)) continue;
+			oldest = e.lastUse;
+			victim = i;
+		}
+		if (victim >= g_fontAtlasCache.size()) return;
+		auto &e = g_fontAtlasCache[victim];
+		if (!whole) {
+			// Nobody else can have this one: it is only handed out under the lock of the cache.
+			if (IDirect3DTexture9 *tex = e.core->DetachAtlasLocked()) out.textures.push_back(tex);
+			continue;
+		}
+		if (e.idleReal) out.reals.push_back(e.idleReal);
+		out.cores.push_back(std::move(e.core));
+		g_fontAtlasCache.erase(g_fontAtlasCache.begin() + static_cast<ptrdiff_t>(victim));
+	}
+}
+
 std::shared_ptr<FontAtlasCore> AcquireSharedFontAtlasCore(const FontAtlasKey &key, IDirect3DDevice9 *dev, const TEXTMETRICW &tm)
 {
-	std::vector<std::shared_ptr<FontAtlasCore>> evicted;
-	std::vector<ID3DXFontRaw *> evictedReals;
+	FontCacheLeftovers left;
 	std::shared_ptr<FontAtlasCore> result;
 	AcquireSRWLockExclusive(&g_fontCacheLock);
 	const uint64_t tick = ++g_fontCacheTick;
@@ -287,33 +328,17 @@ std::shared_ptr<FontAtlasCore> AcquireSharedFontAtlasCore(const FontAtlasKey &ke
 	if (!result) {
 		result = std::make_shared<FontAtlasCore>(dev, tm);
 		g_fontAtlasCache.push_back({ key, result, nullptr, nullptr, 0u, 0u, tick });
-		// Evict oldest idle entries whenever count > cap or total cached atlas bytes > 24 MB.
-		auto totalBytes = [&]() -> size_t {
-			size_t sum = 0u;
-			for (const auto &e : g_fontAtlasCache) sum += e.core ? e.core->EstimatedAtlasBytes() : 0u;
-			return sum;
-		};
-		while (g_fontAtlasCache.size() > kMaxCachedFontAtlases || totalBytes() > kMaxCachedAtlasBytes) {
-			size_t victim = g_fontAtlasCache.size();
-			uint64_t oldest = UINT64_MAX;
-			for (size_t i = 0; i + 1u < g_fontAtlasCache.size(); ++i) {
-				if (g_fontAtlasCache[i].core.use_count() == 1 && g_fontAtlasCache[i].lastUse < oldest) {
-					oldest = g_fontAtlasCache[i].lastUse;
-					victim = i;
-				}
-			}
-			if (victim >= g_fontAtlasCache.size()) break;
-			if (g_fontAtlasCache[victim].idleReal) evictedReals.push_back(g_fontAtlasCache[victim].idleReal);
-			evicted.push_back(std::move(g_fontAtlasCache[victim].core));
-			g_fontAtlasCache.erase(g_fontAtlasCache.begin() + static_cast<ptrdiff_t>(victim));
-		}
-		g_fontCacheActiveCount.store(static_cast<uint32_t>(g_fontAtlasCache.size()), std::memory_order_release);
 	}
+	// A font without a texture gets one with its first letter, so there has to be room for it as well.
+	if (!result->HasLiveAtlasTex()) TrimFontCacheLocked(left);
+	g_fontCacheActiveCount.store(static_cast<uint32_t>(g_fontAtlasCache.size()), std::memory_order_release);
 	ReleaseSRWLockExclusive(&g_fontCacheLock);
-	// Release evicted textures & native fonts outside g_fontCacheLock so Device::Release never re-enters lock.
-	if (!evicted.empty()) g_fontWork.dropped.fetch_add(static_cast<uint32_t>(evicted.size()), std::memory_order_relaxed);
-	for (auto *r : evictedReals) r->Release();
-	evicted.clear();
+	// Release textures & native fonts outside g_fontCacheLock so Device::Release never re-enters lock.
+	g_fontWork.dropped.fetch_add(static_cast<uint32_t>(left.cores.size()), std::memory_order_relaxed);
+	g_fontWork.unloaded.fetch_add(static_cast<uint32_t>(left.textures.size()), std::memory_order_relaxed);
+	for (auto *t : left.textures) t->Release();
+	for (auto *r : left.reals) r->Release();
+	left.cores.clear();
 	return result;
 }
 
@@ -1242,7 +1267,9 @@ void TrimIdleFontAtlasCache(const void *devPtr)
 
 void ReleaseFontAtlasCacheIfOnlyRefs(const void *devPtr, uint32_t remainingRefs)
 {
-	if (!devPtr || g_fontCacheActiveCount.load(std::memory_order_acquire) == 0u) return;
+	// Called for every Release of the device. A cached font holds two references at most, so in the game this ends here.
+	const uint32_t cached = g_fontCacheActiveCount.load(std::memory_order_acquire);
+	if (!devPtr || cached == 0u || remainingRefs > 2u * cached) return;
 	std::vector<std::shared_ptr<FontAtlasCore>> doomed;
 	std::vector<ID3DXFontRaw *> doomedReals;
 	AcquireSRWLockExclusive(&g_fontCacheLock);

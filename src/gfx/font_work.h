@@ -13,7 +13,9 @@ struct FontWork {
 	std::atomic<uint32_t> made{ 0u };    // fonts d3dx9 had to create
 	std::atomic<uint32_t> kept{ 0u };    // fonts that were still there
 	std::atomic<uint32_t> letters{ 0u }; // drawn by GDI
-	std::atomic<uint32_t> dropped{ 0u }; // sets of drawn letters thrown away
+	std::atomic<uint32_t> remembered{ 0u }; // copied from the letters drawn before
+	std::atomic<uint32_t> unloaded{ 0u };   // textures of fonts given back, their letters stay
+	std::atomic<uint32_t> dropped{ 0u };    // fonts thrown away together with their letters
 	std::atomic<uint32_t> madeUs{ 0u }, lettersUs{ 0u };
 };
 inline FontWork g_fontWork;
