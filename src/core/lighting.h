@@ -9,6 +9,11 @@ inline std::atomic<bool> g_shadows{true}; // real shadows of the sun, a part of 
 inline bool Enabled() { return g_enabled.load(std::memory_order_relaxed); }
 inline void Set(bool enabled) { g_enabled.store(enabled, std::memory_order_relaxed); }
 inline bool Shadows() { return g_shadows.load(std::memory_order_relaxed); }
+// [RenderThread writes, SimThread reads] The shadows of the sun are in the picture: the game's own spots under cars and people
+// would be second ones.
+inline std::atomic<bool> g_sunShown{false};
+inline bool SunShown() { return g_sunShown.load(std::memory_order_relaxed); }
+inline void SetSunShown(bool on) { g_sunShown.store(on, std::memory_order_relaxed); }
 inline void SetShadows(bool on) { g_shadows.store(on, std::memory_order_relaxed); }
 
 inline int Parse(std::string_view word, bool current)

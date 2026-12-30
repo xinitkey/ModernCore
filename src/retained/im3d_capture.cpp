@@ -12,6 +12,7 @@
 #include "../core/config.h"
 #include "../core/gta_addrs.h"
 #include "../core/job_system.h"
+#include "../core/lighting.h"
 #include "../core/log.h"
 #include "../core/patch.h"
 #include "../core/rw_types.h"
@@ -194,8 +195,39 @@ void __fastcall hkVehDoHeadLightReflTwin(void *veh, void *edx, void *mat, uint32
 	}
 }
 
+// With the real shadows of the sun in the picture the game's own ones stay away: no spot under a car, no copy of a person on the road.
+using PedShadowFn   = void(__cdecl *)(void *, float, float, float, float, float, float);
+using PedRtShadowFn = void(__fastcall *)(void *, void *, void *);
+PedShadowFn   g_origPedShadow   = nullptr;
+PedRtShadowFn g_origPedRtShadow = nullptr;
+
+void __cdecl hkStoreShadowForPed(void *ped, float dx, float dy, float frontX, float frontY, float sideX, float sideY)
+{
+	if (!lighting::SunShown()) g_origPedShadow(ped, dx, dy, frontX, frontY, sideX, sideY);
+}
+
+void __fastcall hkPedRealTimeShadow(void *manager, void *edx, void *ped)
+{
+	if (!lighting::SunShown()) g_origPedRtShadow(manager, edx, ped);
+}
+
+// Points one call of the game to `hook`, but only when it still goes to `target`: another plugin may have been here first.
+bool RedirectGameCall(uintptr_t site, uintptr_t target, void *hook)
+{
+	uint8_t cur[5]{};
+	if (!SafeReadBytes(reinterpret_cast<const void *>(site), cur, 5) || cur[0] != 0xE8u) return false;
+	int32_t rel = 0;
+	memcpy(&rel, cur + 1, 4);
+	if (static_cast<uintptr_t>(static_cast<intptr_t>(site + 5u) + rel) != target) return false;
+	uint8_t patch[5] = { 0xE8u };
+	rel = static_cast<int32_t>(reinterpret_cast<intptr_t>(hook) - static_cast<intptr_t>(site + 5u));
+	memcpy(patch + 1, &rel, 4);
+	return PatchBytes(site, cur, patch, 5);
+}
+
 void __cdecl hkStoreShadowForVehicle(void *veh, int vehType)
 {
+	if (lighting::SunShown()) return;
 	const uint16_t before = *reinterpret_cast<const uint16_t *>(gta::kShadowsStoredCount);
 	g_origStoreShadowVeh(veh, vehType);
 	if (veh && g_dev && IsSubTickInterpActive()) {
@@ -943,21 +975,14 @@ bool InstallIm3DCapture(mc::gfx::ProxyD3D11Device9 *dev)
 		};
 		g_origStoreShadowVeh = reinterpret_cast<StoreShadowVehFn>(gta::kShadowsStoreForVehicle);
 		uint32_t shdSitesOk = 0u;
-		for (uintptr_t site : kStoreShdCallSites) {
-			uint8_t curCall[5]{};
-			if (!SafeReadBytes(reinterpret_cast<const void *>(site), curCall, 5) || curCall[0] != 0xE8u)
-				continue;
-			int32_t rel = 0; memcpy(&rel, curCall + 1, 4);
-			const uintptr_t tgt = static_cast<uintptr_t>(static_cast<intptr_t>(site + 5u) + rel);
-			if (tgt == gta::kShadowsStoreForVehicle) {
-				uint8_t patch[5] = { 0xE8u };
-				const int32_t newRel = static_cast<int32_t>(
-					reinterpret_cast<intptr_t>(&hkStoreShadowForVehicle) - static_cast<intptr_t>(site + 5u));
-				memcpy(patch + 1, &newRel, 4);
-				if (PatchBytes(site, curCall, patch, 5)) ++shdSitesOk;
-			}
-		}
+		for (uintptr_t site : kStoreShdCallSites)
+			if (RedirectGameCall(site, gta::kShadowsStoreForVehicle, reinterpret_cast<void *>(&hkStoreShadowForVehicle))) ++shdSitesOk;
 		okShdVeh = (shdSitesOk > 0u);
+		// CPed::PreRenderAfterTest asks for a real-time shadow first and, without one, for a spot.
+		g_origPedShadow   = reinterpret_cast<PedShadowFn>(gta::kShadowsStoreForPed);
+		g_origPedRtShadow = reinterpret_cast<PedRtShadowFn>(gta::kRealTimeShadowThisFrame);
+		RedirectGameCall(gta::kPedCallStoreShadow, gta::kShadowsStoreForPed, reinterpret_cast<void *>(&hkStoreShadowForPed));
+		RedirectGameCall(gta::kPedCallRealTimeShadow, gta::kRealTimeShadowThisFrame, reinterpret_cast<void *>(&hkPedRealTimeShadow));
 		okRndShd = PatchTrampoline(gta::kShadowsRenderStored, 6, kExpRndShd,
 		                           reinterpret_cast<void *>(&hkRenderStoredShadows),
 		                           reinterpret_cast<void **>(&g_origRenderStoredShd));

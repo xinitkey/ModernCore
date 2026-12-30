@@ -5,6 +5,7 @@
 //    moves together with its owner between two ticks of the game.
 #include "retained_gpu.h"
 #include "sun_shadow.h"
+#include "../core/lighting.h"
 #include "../core/local_live_pose_iface.h"
 #include "../core/log.h"
 #include "../input/camera_1000hz.h"
@@ -21,13 +22,29 @@ constexpr uint32_t kSunMapSize      = 2048u;
 constexpr uint32_t kSunMovingSize   = 1536u;
 constexpr float    kSunNearHalf     = 46.0f;   // 4.5 cm a texel
 constexpr float    kSunFarHalf      = 190.0f;  // 18.6 cm a texel
-constexpr float    kSunMovingHalf   = 38.0f;   // 5 cm a texel
+constexpr float    kSunMovingHalf   = 46.0f;   // 6 cm a texel
 constexpr float    kSunDepth        = 260.0f;  // half of what a map covers along the light
 constexpr float    kSunKeep         = 300.0f;  // casters further from the camera are forgotten
 constexpr float    kSunEnd          = 165.0f;  // the shadows are gone at this distance from the camera
 constexpr uint32_t kSunRunsPerTick  = 400u;    // a map is drawn over several ticks, never in one long one
 constexpr uint32_t kSunMovingMax    = 2048u;
 constexpr uint32_t kSunRetries      = 4u;      // leaves whose picture was not here yet get another try
+
+// Adds the time spent in a scope: the shadows must not cost more of a tick than they are worth.
+struct SunClock {
+	int64_t &sum, &most;
+	LARGE_INTEGER from{};
+	SunClock(int64_t &total, int64_t &longest) : sum(total), most(longest) { QueryPerformanceCounter(&from); }
+	~SunClock()
+	{
+		LARGE_INTEGER to{};
+		QueryPerformanceCounter(&to);
+		sum += to.QuadPart - from.QuadPart;
+		most = (std::max)(most, static_cast<int64_t>(to.QuadPart - from.QuadPart));
+	}
+	SunClock(const SunClock &) = delete;
+	SunClock &operator=(const SunClock &) = delete;
+};
 
 template <class T> void Drop(T *&p) { if (p) { p->Release(); p = nullptr; } }
 
@@ -80,6 +97,7 @@ struct RetainedGpuRenderer::SunState {
 	ID3D11RasterizerState  *rs = nullptr;
 	ID3D11SamplerState     *compare = nullptr, *point = nullptr;
 	uint32_t ticks = 0, builds[2] = {}, runsDrawn = 0, moversMost = 0; // a line in the log once a minute
+	int64_t  spent = 0, longest = 0;
 };
 
 void RetainedGpuRenderer::SetSunShadows(bool on)
@@ -164,6 +182,7 @@ void RetainedGpuRenderer::ReleaseSun()
 		Drop(m->itemsSrv); Drop(m->items); Drop(m->cb);
 	}
 	Drop(s.frameCb); Drop(s.ds); Drop(s.rs); Drop(s.compare); Drop(s.point);
+	lighting::SetSunShown(false);
 	delete m_sun;
 	m_sun = nullptr;
 }
@@ -368,6 +387,7 @@ void RetainedGpuRenderer::SortSunBatches(bool movers)
 void RetainedGpuRenderer::PrepareSunTick()
 {
 	SunState &s = *m_sun;
+	const SunClock clock(s.spent, s.longest);
 	s.prepared = true;
 	s.ready = false;
 	if (!s.hasEnv) return;
@@ -518,7 +538,10 @@ bool RetainedGpuRenderer::UpdateSunMaps()
 	if (!m_sun) return false;
 	SunState &s = *m_sun;
 	if (!s.prepared) PrepareSunTick();
+	lighting::SetSunShown(s.ready && s.power > 0.5f);
 	if (!s.hasEnv || s.power <= 0.0f) return false;
+	if (++s.ticks >= 3600u) LogSun();
+	const SunClock clock(s.spent, s.longest);
 	if (!s.batches.empty()) SortSunBatches(false); // what came after the picture was lit
 
 	const D3DMATRIX vp = [&] {
@@ -584,13 +607,21 @@ bool RetainedGpuRenderer::UpdateSunMaps()
 	}
 	if (drew) FinishSunPass();
 	if (flipped) s.ready = s.still[0].front >= 0 && s.still[1].front >= 0 && UploadSunFrame();
-	if (++s.ticks >= 3600u) {
-		LogInfo("SUN: kept=%u moving=%u drawings=%u maps near=%u far=%u runs=%u/%u without a picture=%u", static_cast<uint32_t>(s.set.All().size()),
-		        s.moversMost, s.runsDrawn, s.builds[0], s.builds[1], static_cast<uint32_t>(s.still[0].runs.size()),
-		        static_cast<uint32_t>(s.still[1].runs.size()), s.still[1].bare);
-		s.ticks = s.runsDrawn = s.builds[0] = s.builds[1] = s.moversMost = 0;
-	}
 	return drew;
+}
+
+void RetainedGpuRenderer::LogSun()
+{
+	SunState &s = *m_sun;
+	LARGE_INTEGER hz{};
+	QueryPerformanceFrequency(&hz);
+	const double ms = hz.QuadPart > 0 ? 1000.0 / static_cast<double>(hz.QuadPart) : 0.0;
+	LogInfo("SUN: kept=%u moving=%u drawings=%u maps near=%u far=%u runs=%u/%u without a picture=%u, %.2f ms a tick, longest %.1f",
+	        static_cast<uint32_t>(s.set.All().size()), s.moversMost, s.runsDrawn, s.builds[0], s.builds[1],
+	        static_cast<uint32_t>(s.still[0].runs.size()), static_cast<uint32_t>(s.still[1].runs.size()), s.still[1].bare,
+	        static_cast<double>(s.spent) * ms / s.ticks, static_cast<double>(s.longest) * ms);
+	s.ticks = s.runsDrawn = s.builds[0] = s.builds[1] = s.moversMost = 0u;
+	s.spent = s.longest = 0;
 }
 
 bool RetainedGpuRenderer::UploadRecordedSunView(ID3D11DeviceContext *ctx, float backAlpha)

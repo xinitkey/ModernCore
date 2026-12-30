@@ -535,6 +535,7 @@ private:
 	void BindSunHoles(ID3D11Buffer *cb, uint32_t bucket, bool first);
 	bool UploadSunFrame();
 	void FinishSunPass();
+	void LogSun();
 	bool InitSkinnedAndIm3DResources();
 	void ShutdownSkinnedAndIm3DResources();
 	void UploadDrawItems(uint32_t drawBase, const GpuDrawItem *src, uint32_t count);

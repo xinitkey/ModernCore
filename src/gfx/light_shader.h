@@ -383,7 +383,8 @@ float4 relight(float2 pixel,bool ms)
 	float shoulder=max(0.,peak-.74);
 	lit*=(peak-shoulder+.26*shoulder/(.26+shoulder))/max(.00001,peak);
 	float fade=1.-smoothstep(.61*depthRange.z,depthRange.z,z);
-	fade*=1.-.86*smoothstep(.61,.987,brightness);
+	// By night a bright spot is a lamp or a window. By day it is a white wall, and a shadow falls on that too.
+	fade*=1.-.86*smoothstep(lerp(.61,.90,real),.995,brightness);
 	return float4(lerp(src,sqrt(max(lit,0.)),fade),1.);
 }
 
