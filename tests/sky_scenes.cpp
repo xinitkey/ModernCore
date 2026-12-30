@@ -145,8 +145,7 @@ int main()
 		Check(ground, "below the horizon nothing is painted over", id);
 		Check(faint, "it fades in from nothing", id);
 		const uint32_t all = kWidth * kHeight;
-		if (id != static_cast<int>(mc::sky::kDragon)) // its picture is a resource of the finished mod only
-			Check(Difference(scene, away) > all / 12u, "the scene stands where the player looked", id);
+		Check(Difference(scene, away) > all / 12u, "the scene stands where the player looked", id);
 		Check(Difference(scene, later) > all / 60u, "it moves", id);
 		if (!previous.empty()) Check(Difference(scene, previous) > all / 5u, "it is not the one before", id);
 		previous = scene;

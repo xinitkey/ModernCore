@@ -8,11 +8,16 @@
 namespace mc::sky {
 
 inline constexpr const char *kNames[] = {
-	"off", "moth", "prism", "dragon", "eclipse", "clock",
-	"aurora", "saturn", "lotus", "eye", "jelly"
+	"off", "moth", "prism", "tempest", "eclipse",
+	"clock", "aurora", "saturn", "lotus", "eye",
+	"jelly", "moon", "volcano", "abyss", "alps",
+	"galaxy", "twister", "earth", "halo", "comet",
+	"frost", "nova", "dunes", "binary", "rainbow",
+	"cyclone", "pillars", "mars", "cloudsea", "meteors",
+	"fjord"
 };
-inline constexpr int kCount = 10;
-inline constexpr uint32_t kDragon = 3u; // the one with a picture of its own
+inline constexpr int kCount = 30;
+static_assert(kCount < 32); // FfpShaders tracks attempted shader creation in a 32-bit mask.
 static_assert(sizeof(kNames) / sizeof(kNames[0]) == kCount + 1);
 inline constexpr int kInvalid = -1, kList = -2;
 
@@ -33,7 +38,10 @@ inline int Parse(std::string_view arg, int current)
 	if (Matches(arg, "next")) return current >= kCount ? 1 : current + 1;
 	if (Matches(arg, "prev")) return current <= 1 ? kCount : current - 1;
 	if (Matches(arg, "here")) return current ? current : kInvalid;
-	if (arg == "10") return 10;
+	if (arg.size() == 2 && arg[0] >= '1' && arg[0] <= '9' && arg[1] >= '0' && arg[1] <= '9') {
+		const int id = (arg[0] - '0') * 10 + arg[1] - '0';
+		return id <= kCount ? id : kInvalid;
+	}
 	if (arg.size() == 1 && arg[0] >= '0' && arg[0] <= '9') return arg[0] - '0';
 	for (int i = 0; i <= kCount; ++i)
 		if (Matches(arg, kNames[i])) return i;

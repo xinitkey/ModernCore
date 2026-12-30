@@ -197,8 +197,8 @@ void D3D11Executor::Shutdown()
 	rel(m_upVb); rel(m_upIb); rel(m_fanIb); rel(m_dummyVb);
 	rel(m_blitSmp); rel(m_blitPointSmp); rel(m_blitBlend); rel(m_clearNoColor); rel(m_cursorBlend);
 	rel(m_hudCompBlend); rel(m_cfFoldBlend);
-	rel(m_skyCb); rel(m_skyDs); rel(m_skyBlend); rel(m_skyVolume); rel(m_skyDragon); rel(m_skySampler);
-	m_skyVolumeTried = m_skyDragonTried = false;
+	rel(m_skyCb); rel(m_skyDs); rel(m_skyBlend); rel(m_skyVolume); rel(m_skySampler);
+	m_skyVolumeTried = false;
 	rel(m_blitDs); rel(m_clearDsZ); rel(m_clearDsS); rel(m_clearDsZS); rel(m_blitRast); rel(m_unboundTexSrv);
 	rel(m_curRtRes); rel(m_ctx1); rel(m_gammaLutSrv); rel(m_gammaLutTex);
 	ReleaseHudLayers();

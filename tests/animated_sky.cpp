@@ -11,16 +11,16 @@ int main()
 {
 	using namespace mc::sky;
 	CHECK(Parse("off", 7) == 0 && Parse("0", 9) == 0);
-	CHECK(Parse("next", 0) == 1 && Parse("prev", 0) == 10);
-	CHECK(Parse("prev", 1) == 10 && Parse("NEXT", 10) == 1);
+	CHECK(Parse("next", 0) == 1 && Parse("prev", 0) == 30);
+	CHECK(Parse("prev", 1) == 30 && Parse("NEXT", 30) == 1);
 	CHECK(Parse("HeRe", 3) == 3 && Parse("here", 0) == kInvalid);
 	CHECK(Parse("list", 4) == kList && Parse("", 6) == kList);
-	for (int i = 1; i <= 10; ++i) {
+	for (int i = 1; i <= 30; ++i) {
 		char id[8]{};
 		snprintf(id, sizeof(id), "%d", i);
 		CHECK(Parse(id, 0) == i && Parse(kNames[i], 0) == i);
 	}
-	for (auto text : {"11", "12", "1x", "01", "+1", "9999999999999999", "-1", "next sky", "1 2"})
+	for (auto text : {"31", "99", "001", "123", "00", "1x", "01", "+1", "9999999999999999", "-1", "next sky", "1 2"})
 		CHECK(Parse(text, 7) == kInvalid);
 	CHECK(Current() == 0u);
 	Set(2);
@@ -28,7 +28,10 @@ int main()
 	CHECK(Current() == 2u);
 	Set(2);
 	CHECK(Request() != before && Current() == 2u);
-	Set(11);
+	CHECK(Parse("TEMPEST", 0) == 3 && Parse("fjord", 0) == 30);
+	Set(30);
+	CHECK(Current() == 30u);
+	Set(31);
 	CHECK(Current() == 0u);
 
 	using namespace mc::gfx;
@@ -54,7 +57,8 @@ int main()
 	c.forward[0] = 0; c.forward[1] = 0; c.forward[2] = 1;
 	CHECK(MakeSkyFrame(frame, pose, c, 266, 3200));
 	CHECK(frame.heading[0] == 0 && frame.heading[1] == 1);
-	CHECK(!MakeSkyFrame(frame, pose, c, 11, 3300));
+	CHECK(MakeSkyFrame(frame, pose, c, 30, 3300) && frame.dx[3] == 30);
+	CHECK(!MakeSkyFrame(frame, pose, c, 31, 3300));
 	using namespace mc::gfx::cloud;
 	std::vector<uint32_t> texels(kTexels);
 	BuildVolume(texels.data());

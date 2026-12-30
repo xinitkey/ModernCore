@@ -45,7 +45,7 @@ Built for **GTA:SA 1.0 US & SA-MP** (<!-- AUTO:version -->`ModernCore v1.5`<!-- 
 
 GTA: San Andreas is a 2004 single-threaded DirectX 9 game. On a modern PC in crowded areas or big PvP fights, your GPU sits at 10-15% usage while one CPU core chokes on 2,000 draw calls per frame, old DX9 driver emulation, and PS2-era CPU occlusion. Even if you somehow push 300+ FPS, physics, swimming, and car braking break because game logic is hardcoded to 1 frame = 1 tick.
 
-**ModernCore** is a standalone x86 `.asi` plugin (<!-- AUTO:lines -->107,093 lines<!-- /AUTO:lines --> of C++20 and HLSL) for **GTA:SA 1.0 US and SA-MP** that moves the entire game onto Direct3D 11.1, splits simulation from rendering, and moves world batching and occlusion onto the GPU.
+**ModernCore** is a standalone x86 `.asi` plugin (<!-- AUTO:lines -->108,989 lines<!-- /AUTO:lines --> of C++20 and HLSL) for **GTA:SA 1.0 US and SA-MP** that moves the entire game onto Direct3D 11.1, splits simulation from rendering, and moves world batching and occlusion onto the GPU.
 
 No texture downscaling, no deleted map objects, and **no frame generation**. Every frame at 1500-3000+ FPS is a real 3D frame rendered with live 1000 Hz mouse input and GPU-interpolated vehicles, wheels, peds, and particles.
 
@@ -130,18 +130,29 @@ This feature belongs to the xinitkey/ModernCore fork. The upstream archive does 
 | Command | Action |
 | --- | --- |
 | `/mc sky` or `/mc sky list` | Show all names and the current choice |
-| `/mc sky 1` … `/mc sky 10` | Pick a scene by number or name |
+| `/mc sky 1` … `/mc sky 30` | Pick a scene by number or name |
 | `/mc sky next` and `/mc sky prev` | Cycle through scenes |
 | `/mc sky here` | Restart the scene in the current viewing direction |
 | `/mc sky off` or `/mc sky 0` | Restore the standard sky |
 
-Names in order are `moth`, `prism`, `dragon`, `eclipse`, `clock`, `aurora`, `saturn`, `lotus`, `eye` and `jelly`.
+Try `/mc sky 3` or `/mc sky tempest` for a thunderstorm. Press Enter, then look just above the horizon.
 
-Try `/mc sky dragon` to see the dragon climb through the clouds, turn its head and breathe fire. The build embeds the texture in `ModernCore.asi`. No extra sky files are needed when installing the mod.
+| 1–10 | 11–20 | 21–30 |
+| --- | --- | --- |
+| 1. Butterfly `moth` | 11. Moon `moon` | 21. Supernova `nova` |
+| 2. Prism `prism` | 12. Eruption `volcano` | 22. Dunes `dunes` |
+| 3. Thunderstorm `tempest` | 13. Black hole `abyss` | 23. Binary star `binary` |
+| 4. Eclipse `eclipse` | 14. Alps `alps` | 24. Double rainbow `rainbow` |
+| 5. Celestial clock `clock` | 15. Spiral galaxy `galaxy` | 25. Cyclone `cyclone` |
+| 6. Aurora `aurora` | 16. Tornado `twister` | 26. Pillars of gas `pillars` |
+| 7. Saturn `saturn` | 17. Earth `earth` | 27. Mars `mars` |
+| 8. Lotus `lotus` | 18. Solar halo `halo` | 28. Cloud sea `cloudsea` |
+| 9. Fiery eye `eye` | 19. Comet `comet` | 29. Meteor shower `meteors` |
+| 10. Jellyfish `jelly` | 20. Ice crystal `frost` | 30. Fjord `fjord` |
 
-All ten skies have drifting volumetric clouds. High resolutions can increase GPU load and lower the frame rate. Use `/mc sky off` to compare performance.
+Slot 3 now selects a thunderstorm. The other nine original scenes keep their numbers and play 20% slower. The mod loads each shader on first use. All 30 skies feature volumetric clouds. High resolutions can increase GPU load and lower the frame rate. Use `/mc sky off` to compare performance.
 
-Look just above the horizon. The scene stays anchored as you turn. The selection is saved as `SkyPreset` in the `[ModernCore]` section of `ModernCore.ini`. The default and reset value is `0`. This pass draws only over uncovered depth in the main view. It leaves object lighting and reflections unchanged. Other sky mods can cover the effect.
+The scene stays anchored as you turn. The selection is saved as `SkyPreset` in the `[ModernCore]` section of `ModernCore.ini`. The default and reset value is `0`. This pass draws only over uncovered depth in the main view. It leaves object lighting and reflections unchanged. Other sky mods can cover the effect.
 
 ### Chat commands
 
@@ -202,14 +213,14 @@ Built with `/W4 /WX /GR- /EHs-c-`.
 <!-- AUTO:tree -->
 ```text
 src/
-  core/  config, logging, boot sentinel, auto-degrade (L0-L5), SA-MP hooks, profiler  (95 files, 18,381 lines)
-  gfx/  D3D9Bridge, D3D11.1 executor, shader transpiler, Mega-Draw, Hi-Z, HBAO, HUD cache  (151 files, 52,421 lines)
+  core/  config, logging, boot sentinel, auto-degrade (L0-L5), SA-MP hooks, profiler  (95 files, 18,399 lines)
+  gfx/  D3D9Bridge, D3D11.1 executor, shader transpiler, Mega-Draw, Hi-Z, HBAO, HUD cache  (162 files, 54,298 lines)
   input/  1000 Hz RawInput thread, camera orbit & aim transition math  (9 files, 2,875 lines)
   retained/  RenderWare leaf capture (buildings, cars, skinned peds, Im3D, World2D anchors)  (42 files, 14,098 lines)
   sim/  decoupled loop, subtick engine, SSE2 math, O(1) model hash, CPU optimizations  (76 files, 14,365 lines)
-  ui/  in-game F12 menu & D3D11 telemetry HUD  (10 files, 4,198 lines)
-  Total: 384 files, 107,093 lines
-  Tests: 300
+  ui/  in-game F12 menu & D3D11 telemetry HUD  (10 files, 4,199 lines)
+  Total: 395 files, 108,989 lines
+  Tests: 304
 ```
 <!-- /AUTO:tree -->
 
