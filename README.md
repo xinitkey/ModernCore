@@ -125,7 +125,7 @@ On supported clients, change `/mc` in the **Chat command** field next to the men
 
 ### Animated skies
 
-Build the local `feature/animated-skies` branch to use this feature. The upstream archive does not include it. On clients with ModernCore chat support try `/mc sky 1` for a butterfly.
+This feature belongs to the xinitkey/ModernCore fork. The upstream archive does not include it. On clients with ModernCore chat support try `/mc sky 1` for a butterfly.
 
 | Command | Action |
 | --- | --- |
