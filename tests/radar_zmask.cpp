@@ -122,6 +122,13 @@ void RetainedGpuRenderer::EvictTexture(uint64_t) {}
 void RetainedGpuRenderer::TrimPools(bool) {}
 void RetainedGpuRenderer::BeginFrame(uint32_t, bool, float, bool) {}
 void RetainedGpuRenderer::InvalidateCache() {}
+void RetainedGpuRenderer::SetSunShadows(bool) {}
+void RetainedGpuRenderer::BeginSunTick(const float *) {}
+void RetainedGpuRenderer::NoteSunBatch(const RetainedFrameEnv &, const RetainedDrawSubmit *, uint32_t) {}
+bool RetainedGpuRenderer::DrawSunMovers() { return false; }
+void RetainedGpuRenderer::BindSunShadows(bool) {}
+bool RetainedGpuRenderer::UpdateSunMaps() { return false; }
+bool RetainedGpuRenderer::UploadRecordedSunView(ID3D11DeviceContext *, float) { return true; }
 void RetainedGpuRenderer::ExecuteBatch(const RetainedFrameEnv &, const RetainedDrawSubmit *, uint32_t,
                                        ID3D11RenderTargetView *, ID3D11DepthStencilView *, ID3D11ShaderResourceView *, bool, uint32_t) {}
 void RetainedGpuRenderer::ExecuteSkinnedBatch(const RetainedFrameEnv &, const SkinnedDrawSubmit *, uint32_t,

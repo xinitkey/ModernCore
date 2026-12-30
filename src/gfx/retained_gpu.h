@@ -5,6 +5,7 @@
 #include "retained_vram_budget.h"
 #include "world_lights.h"
 #include "../core/debug_skin.h"
+#include "sun_casters.h"
 #include "tex_array_pool.h"
 
 #include <d3d9.h>
@@ -111,7 +112,7 @@ struct RetainedDrawSubmit {
 	RetainedPass              pass;
 	uint8_t                   cullMode;  // 0=CCW, 1=NONE, 2=CW
 	uint8_t                   texValidMips;
-	uint8_t                   pad;
+	uint8_t                   stillWorld; // 1 = a part of the world that stands still (no car, no person, nothing in a hand)
 	uint32_t                  motionId;  // 0 = static/none, >=1 index into GpuMotionDelta table
 	ID3D11ShaderResourceView *envSrv;    // Optional EnvMap1 SRV (nullptr for non-envmap draws)
 	uint32_t                  envScaleUv;   // half2(sx, sy)
@@ -286,6 +287,17 @@ public:
 	void ExecuteIm3DBatch(const RetainedFrameEnv &env, const WorldIm3DVertex *verts, uint32_t vertCount,
 	                      const uint32_t *indices, uint32_t indexCount,
 	                      const Im3DDrawSubmit *draws, uint32_t drawCount, bool isReplay, uint32_t cmdOff);
+
+	// [RenderThread] Shadows of the sun, see retained_sun.cpp. A tick: BeginSunTick with the camera of the world, NoteSunBatch for each batch of the world, then
+	// DrawSunMovers and BindSunShadows for every picture on the screen, UpdateSunMaps once the tick is over.
+	void SetSunShadows(bool on);
+	bool SunShadows() const { return m_sun != nullptr; }
+	void BeginSunTick(const float *camera); // nullptr: no world in this tick
+	void NoteSunBatch(const RetainedFrameEnv &env, const RetainedDrawSubmit *items, uint32_t count);
+	bool DrawSunMovers();
+	void BindSunShadows(bool on);
+	bool UpdateSunMaps();
+	bool UploadRecordedSunView(ID3D11DeviceContext *ctx, float backAlpha);
 
 	uint32_t LastDrawCalls() const { return m_lastDrawCalls; }
 	uint32_t LastSubmitted() const { return m_lastSubmitted; }
@@ -505,6 +517,24 @@ private:
 		std::vector<Im3DMergedRun> runs;
 	};
 
+	struct SunMap;
+	struct SunState;
+	SunState             *m_sun       = nullptr; // [RenderThread] exists only while the shadows are on
+	bool                  m_sunFailed = false;
+	SunVertexMap          m_sunVertices;
+	std::vector<uint32_t> m_sunLost;
+	std::vector<const SunDraw *> m_sunPtrs;
+	bool CreateSun();
+	void ReleaseSun();
+	void NoteSunMesh(bool indices, uint32_t start, uint32_t count);
+	void SortSunBatches(bool movers);
+	void PrepareSunTick();
+	void FillSunMap(SunMap &m, const uint32_t *motion);
+	bool UploadSunView(ID3D11DeviceContext *ctx, SunMap &m, uint32_t slot, float backAlpha);
+	void DrawSunRuns(SunMap &m, uint32_t slot, uint32_t most, bool clear);
+	void BindSunHoles(ID3D11Buffer *cb, uint32_t bucket, bool first);
+	bool UploadSunFrame();
+	void FinishSunPass();
 	bool InitSkinnedAndIm3DResources();
 	void ShutdownSkinnedAndIm3DResources();
 	void UploadDrawItems(uint32_t drawBase, const GpuDrawItem *src, uint32_t count);

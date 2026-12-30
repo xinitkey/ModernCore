@@ -728,7 +728,8 @@ bool D3D11Executor::UploadReplayClCbs(const D3DMATRIX *liveViewOverride, float p
 {
 	if (m_retainedReady && !m_retained.UpdateReplayClFrameCbs(m_ctx, liveViewOverride, projScale, subTickBackAlpha, firstUpload, frameSeq, &outMaps))
 		return false;
-	if (m_clLightView.w && !UploadLighting(m_clLightView, liveViewOverride, projScale, outMaps))
+	if (m_clLightView.w && (!UploadLighting(m_clLightView, liveViewOverride, projScale, outMaps) ||
+	                        (m_retainedReady && !m_retained.UploadRecordedSunView(m_ctx, subTickBackAlpha))))
 		return false;
 	if (m_clSkyWidth && !UploadSky(liveViewOverride ? *liveViewOverride : m_clSkyView, m_clSkyProj,
 	                               m_clSkyWidth, m_clSkyHeight, liveViewOverride ? projScale : 1.0f, &outMaps))

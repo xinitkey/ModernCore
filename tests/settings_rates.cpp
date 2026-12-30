@@ -121,6 +121,16 @@ int main()
 	ui::hkCmdMc("light");
 	LoadConfig();
 	Check(!lighting::Enabled(), "switch back to GTA lighting");
+	Check(lighting::Shadows(), "shadows of the sun are a part of the light");
+	ui::hkCmdMc("light shadows off ");
+	lighting::SetShadows(true);
+	LoadConfig();
+	Check(!lighting::Shadows() && !lighting::Enabled(), "shadows off is kept, the light is another matter");
+	ui::hkCmdMc("light shadows maybe");
+	Check(!lighting::Shadows(), "an unknown word changes nothing");
+	ui::hkCmdMc("light shadows");
+	LoadConfig();
+	Check(lighting::Shadows(), "shadows back on");
 	const auto lightRow = static_cast<int32_t>(ui::SettingId::ModernLighting);
 	ui::ApplySettingToggle(lightRow, true);
 	lighting::Set(false);

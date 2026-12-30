@@ -131,6 +131,8 @@ public:
 	uint64_t                  EstimatedBytes() const { return m_totalBytes; }
 	uint64_t                  EstimatedMipGenBytes() const { return m_mipGenBytes; }
 	ID3D11ShaderResourceView *BucketSrv(uint32_t bucketId) const;
+	// Where a texture lies now, without asking for it: an invalid handle when it is not here.
+	TexArrayHandle            Peek(uint64_t key) { const EntrySlot *s = FindSlot(key); return s ? s->val.handle : TexArrayHandle{}; }
 	uint32_t                  Epoch() const { return m_epoch; }
 
 private:

@@ -606,7 +606,8 @@ bool TryCaptureBuildingAtomic(rw::RpAtomic *atomic, uint32_t geomFlags, bool isD
 		item.sortOrder   = g_sortSeq++;
 		item.persistSlot = HashPersistSlot(atomic, m);
 		item.cullMode    = cullCode;
-		item.pad         = 0u;
+		item.stillWorld  = (motionId == 0u && !isCarPipe && !PedAttachLock::IsInVehicleRender() && !PedAttachLock::IsInPedRender() &&
+		                    !PedAttachLock::IsInPedWeaponRender()) ? 1u : 0u;
 
 		if (pTex) {
 			g_dev->RetainTextureInCmd(pTex);

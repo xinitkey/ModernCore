@@ -131,6 +131,8 @@ The sun drives directional highlights, contact shadows and shafts through gaps i
 
 This Direct3D 11 screen-space effect runs before the HUD and requires readable scene depth. Reflections and short shadows can fade at screen edges. Transparent and off-camera geometry cannot be fully reconstructed. The effect uses no hardware ray tracing. Higher resolutions and MSAA increase GPU cost.
 
+By day the city throws real sun shadows: houses, trees, posts, cars and people. The mod draws a map of the city from where the sun stands, so a house behind you casts its shadow too. A shadow is sharp at its base and soft further away, and sunbeams show where there is a gap between houses and trees. Shadows end about 165 metres from the camera and are absent at night and indoors. If you need the frames, switch off only them: `/mc light shadows off` or `SunShadows=0` in `ModernCore.ini`.
+
 ### Animated skies
 
 This feature belongs to the xinitkey/ModernCore fork. The upstream archive does not include it. On clients with ModernCore chat support try `/mc sky 1` for a butterfly.
@@ -171,6 +173,7 @@ The scene stays anchored as you turn. The selection is saved as `SkyPreset` in t
 | `/mc tick <0 \| 20-1000>` | World sim tickrate (`100` default, `60-100` for PvP, `0` = classic 1:1) |
 | `/mc cbug <0 \| 20-1000>` | Alias of `/mc pedtick`: tick rate of the local player for on-foot `+C` input and car physics (`0` = off, the local player follows SimHz) |
 | `/mc light` · `/mc light on` · `/mc light off` | Toggle lighting · enable ModernCore lighting · restore the original lighting |
+| `/mc light shadows` | Sun shadows on or off while the ModernCore lighting is on |
 | `/mc ao <0 \| 1 \| 2>` | Built-in DX11 Ambient Occlusion (`0` off, `1` med, `2` high) |
 | `/mc cam [0 \| 1]` | Toggle 0 ms RawInput camera + GPU motion interpolation |
 | `/mc fse [0 \| 1]` | Toggle Exclusive Fullscreen |

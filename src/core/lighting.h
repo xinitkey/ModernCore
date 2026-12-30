@@ -5,8 +5,11 @@
 namespace mc::lighting {
 
 inline std::atomic<bool> g_enabled{false};
+inline std::atomic<bool> g_shadows{true}; // real shadows of the sun, a part of the light
 inline bool Enabled() { return g_enabled.load(std::memory_order_relaxed); }
 inline void Set(bool enabled) { g_enabled.store(enabled, std::memory_order_relaxed); }
+inline bool Shadows() { return g_shadows.load(std::memory_order_relaxed); }
+inline void SetShadows(bool on) { g_shadows.store(on, std::memory_order_relaxed); }
 
 inline int Parse(std::string_view word, bool current)
 {

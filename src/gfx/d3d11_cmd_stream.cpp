@@ -196,6 +196,7 @@ bool D3D11Executor::ExecuteFrame(const FrameCmdBuffer &buf, bool isReplay,
 		mtInfo = AnalyzeMainTarget(buf, mainRtv, mainColorRes, !isReplay);
 		if (!isReplay) { m_cachedMtInfo = mtInfo; m_cachedMtSeq = buf.FrameSeq(); m_cachedMtRtv = mainRtv; m_cachedMtAoActive = (m_lightActive || g_cfg.ambientOcclusion > 0u || (m_skyRequest & 255u)); }
 	}
+	if (!isReplay && !keepReplay) BeginSunTick(mtInfo);
 	const bool effReusesOff = mtInfo.reusesOffscreenRt && !(isReplay && mtInfo.smallOffReuseOk);
 	const bool effBindsMain2 = (isReplay && !effReusesOff) ? mtInfo.replayBindsMainAsSrv : mtInfo.bindsMainAsSrv;
 	// Direct-to-Backbuffer on Sim & Replay: when the frame overwrites 100% of mainRT first (color clear or Z-clear + opaque skybox)
@@ -1217,6 +1218,7 @@ bool D3D11Executor::ExecuteFrame(const FrameCmdBuffer &buf, bool isReplay,
 	flushSimDynPrimBatch(); if (!isReplay && !keepReplay) FlushShadowCbRing();
 	if (m_prepSkipDraw) { if (m_retainedReady) { m_retained.FlushPrepSkipUploads(); m_retained.SetPrepSkipDraw(false); } InvalidateBindCache(); m_prepSkipDraw = false; }
 	if (m_hudCapturing) EndHudCaptureAndComposite(m_hudCaptureIdx, activeMainRtv, mtInfo.hudSpans[m_hudCaptureIdx].isTailOfFrame);
+	if (!isReplay && !keepReplay) EndSunTick();
 	if (!keepReplay) EndGpuProfFrame();
 	if (!isReplay) {
 		if (fanExpCnt) Diag().fanExpand.fetch_add(fanExpCnt, std::memory_order_relaxed);

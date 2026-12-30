@@ -790,6 +790,8 @@ private:
 	bool DrawLighting(const FrameCmdBuffer &buf, const MainTargetInfo &info, const D3DMATRIX *live, float scale);
 	void BindLightingSources(const FrameCmdBuffer &buf);
 	void ReleaseLighting();
+	void BeginSunTick(const MainTargetInfo &info);
+	void EndSunTick();
 	bool m_lightActive = false, m_clLightActive = false;
 	bool m_lightFailed = false;
 	LightView m_clLightView{};

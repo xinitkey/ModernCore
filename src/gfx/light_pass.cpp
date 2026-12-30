@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Softik Inquisitor (https://t.me/softik_inquisitor). SPDX-License-Identifier: CC-BY-NC-SA-4.0 (see LICENSE).
 #include "d3d11_cmd_stream.h"
 #include "light_shader.h"
+#include "../core/lighting.h"
 #include "../core/log.h"
 #include <cstring>
 
@@ -212,6 +213,7 @@ bool D3D11Executor::DrawLighting(const FrameCmdBuffer &buf, const MainTargetInfo
 	ID3D11Buffer *nullCb = nullptr;
 	BindLightingSources(buf);
 
+	if (m_retainedReady) m_retained.BindSunShadows(m_retained.DrawSunMovers());
 	const D3D11_VIEWPORT vp{0.f,0.f,static_cast<float>(frame.w),static_cast<float>(frame.h),0.f,1.f};
 	const D3D11_VIEWPORT small{0.f,0.f,static_cast<float>((frame.w+3u)/4u),static_cast<float>((frame.h+3u)/4u),0.f,1.f};
 	m_ctx->RSSetViewports(1, &small);
@@ -237,8 +239,35 @@ bool D3D11Executor::DrawLighting(const FrameCmdBuffer &buf, const MainTargetInfo
 	m_ctx->PSSetShaderResources(0, 4, empty);
 	m_ctx->PSSetConstantBuffers(kWorldLightSlot, 1, &nullCb);
 	m_ctx->PSSetConstantBuffers(0, 1, &nullCb);
+	if (m_retainedReady) m_retained.BindSunShadows(false);
 	InvalidateBindCache();
 	m_ctx->OMSetRenderTargets(1, &m_curRtv, m_curDsv);
 	return true;
+}
+
+void D3D11Executor::BeginSunTick(const MainTargetInfo &info)
+{
+	if (!m_retainedReady) return;
+	const bool want = m_lightActive && !m_lightFailed && lighting::Shadows();
+	if (want != m_retained.SunShadows()) {
+		m_retained.SetSunShadows(want);
+		if (want == m_retained.SunShadows()) InvalidateReplayCl();
+	}
+	const D3DMATRIX &v = info.last3dView;
+	const float camera[3] = { -(v._41 * v._11 + v._42 * v._12 + v._43 * v._13), -(v._41 * v._21 + v._42 * v._22 + v._43 * v._23),
+	                          -(v._41 * v._31 + v._42 * v._32 + v._43 * v._33) };
+	m_retained.BeginSunTick(info.has3dAoWorld ? camera : nullptr);
+}
+
+void D3D11Executor::EndSunTick()
+{
+	if (!m_retainedReady || !m_retained.SunShadows()) return;
+	D3D11_VIEWPORT vp{};
+	UINT count = 1u;
+	m_ctx->RSGetViewports(&count, &vp);
+	if (!m_retained.UpdateSunMaps()) return;
+	InvalidateBindCache();
+	m_ctx->OMSetRenderTargets(m_curRtv ? 1u : 0u, m_curRtv ? &m_curRtv : nullptr, m_curDsv);
+	if (count) m_ctx->RSSetViewports(1, &vp);
 }
 } // namespace mc::gfx

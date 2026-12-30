@@ -46,7 +46,7 @@ void SendMcCommandList()
 		SendMcChatInfo("{FF6EC7}/mc shadows {FFFFFF}<on|off>{CCCCCC}, {FF6EC7}/mc hdr {FFFFFF}<on|off> {CCCCCC}- Arizona effects; both off = fast buildings");
 		SendMcChatInfo("{FF6EC7}/mc keep {FFFFFF}<on|off> {CCCCCC}- do not redraw finished shadows and reflections between ticks");
 		SendMcChatInfo("{FF6EC7}/mc sky {FFFFFF}<1-30 | next | prev | here | list | off>");
-		SendMcChatInfo("{FF6EC7}/mc light {FFFFFF}<on | off | toggle>");
+		SendMcChatInfo("{FF6EC7}/mc light {FFFFFF}<on | off | toggle | shadows>");
 		SendMcChatInfo("{FF6EC7}/mc rescue {FFFFFF}<on|off|auto> {CCCCCC}- extra player & car tick after a slow one (auto = off under Wine)");
 		SendMcChatInfo("{FF6EC7}/mc debug {FFFFFF}[rage] [sec] [note] {CCCCCC}- save a report in ModernCore.log, rage adds frame history");
 		SendMcChatInfo("{FF6EC7}/mc log {FFFFFF}[0|1] {CCCCCC}- append full tick/frame/resource trace to ModernCore.log (session only)");
@@ -63,7 +63,7 @@ void SendMcCommandList()
 		SendMcChatInfo("{FF6EC7}/mc shadows {FFFFFF}<on|off>{CCCCCC}, {FF6EC7}/mc hdr {FFFFFF}<on|off> {CCCCCC}- эффекты Arizona; оба off = быстрые здания");
 		SendMcChatInfo("{FF6EC7}/mc keep {FFFFFF}<on|off> {CCCCCC}- не рисовать готовые тени и отражения заново между тиками");
 		SendMcChatInfo("{FF6EC7}/mc sky {FFFFFF}<1-30 | next | prev | here | list | off>");
-		SendMcChatInfo("{FF6EC7}/mc light {FFFFFF}<on | off | toggle>");
+		SendMcChatInfo("{FF6EC7}/mc light {FFFFFF}<on | off | toggle | shadows>");
 		SendMcChatInfo("{FF6EC7}/mc rescue {FFFFFF}<on|off|auto> {CCCCCC}- лишний такт персонажа/авто после медленного (auto = выкл в Wine)");
 		SendMcChatInfo("{FF6EC7}/mc debug {FFFFFF}[rage] [сек] [описание] {CCCCCC}- сохранить отчёт в ModernCore.log, rage добавит кадры");
 		SendMcChatInfo("{FF6EC7}/mc log {FFFFFF}[0|1] {CCCCCC}- писать подробный лог тиков/кадров/ресурсов в ModernCore.log (на эту сессию)");
@@ -104,10 +104,26 @@ void __cdecl hkCmdMc(const char *arg)
 	if (_strnicmp(arg, "light", 5) == 0 && (!arg[5] || arg[5] == ' ' || arg[5] == '\t')) {
 		const char *sub = arg + 5;
 		while (*sub == ' ' || *sub == '\t') ++sub;
+		if (_strnicmp(sub, "shadows", 7) == 0 && (!sub[7] || sub[7] == ' ' || sub[7] == '\t')) {
+			sub += 7;
+			while (*sub == ' ' || *sub == '\t') ++sub;
+			const int on = lighting::Parse(sub, lighting::Shadows());
+			if (on < 0) {
+				SendMcChatInfo("{FF6EC7}/mc light shadows {FFFFFF}<on | off | toggle>");
+				return;
+			}
+			if ((on != 0) != lighting::Shadows()) {
+				lighting::SetShadows(on != 0);
+				SaveConfig();
+				LogInfo("SunShadows=%d", on);
+			}
+			SendMcChatInfo(on ? "{FF6EC7}<ModernCore> {FFFFFF}Sun shadows {A8FFB0}ON" : "{FF6EC7}<ModernCore> {FFFFFF}Sun shadows {FF6B6B}OFF");
+			return;
+		}
 		const bool old = lighting::Enabled();
 		const int mode = lighting::Parse(sub, old);
 		if (mode < 0) {
-			SendMcChatInfo("{FF6EC7}/mc light {FFFFFF}<on | off | toggle>");
+			SendMcChatInfo("{FF6EC7}/mc light {FFFFFF}<on | off | toggle | shadows>");
 			return;
 		}
 		if ((mode != 0) != old) {

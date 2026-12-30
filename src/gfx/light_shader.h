@@ -218,6 +218,87 @@ float3 reflectedLight(float3 pos,float3 n,float3 dir,float3 environment,bool ms)
 	return result;
 }
 
+)HLSL"
+// The shadows of the sun: maps of the city drawn from where the sun stands, see retained_sun.cpp and SunShadowCb.
+R"HLSL(
+struct SunMapPlace { float4 right,up,away,centre; };
+cbuffer SunShadowCB : register(b1) {
+	SunMapPlace sunMap[3];
+	float4 sunWay;  // xyz = the way the light travels, w = how strong the shadows are
+	float4 sunMisc; // x = where they end, y = something moves
+};
+Texture2D<float> sunMapNear   : register(t4);
+Texture2D<float> sunMapFar    : register(t5);
+Texture2D<float> sunMapMoving : register(t6);
+SamplerComparisonState sunCompare : register(s1);
+SamplerState sunPoint : register(s2);
+
+// Points of a sunflower: the same room for each of them, whatever their number.
+float2 sunSpiral(int i,float count,float turn)
+{
+	float a=2.39996323*float(i)+turn;
+	float2 d; sincos(a,d.y,d.x);
+	return d*sqrt((float(i)+.5)/count);
+}
+float3 sunPlace(int k,float3 rel)
+{
+	return float3(dot(rel,sunMap[k].right.xyz),dot(rel,sunMap[k].up.xyz),dot(rel,sunMap[k].away.xyz))+.5;
+}
+float sunEdge(float3 q) { return 2.*max(abs(q.x-.5),abs(q.y-.5)); }
+float sunMapLight(Texture2D<float> map,int k,float3 q,float turn,float widest)
+{
+	float inv=sunMap[k].right.w,texel=sunMap[k].centre.w,metres=sunMap[k].up.w;
+	// How far the thing in front is: a pole near the ground gives a sharp edge, a roof far above a soft one.
+	float gap=0.,found=0.;
+	[unroll] for(int i=0;i<4;++i) {
+		float4 d=q.z-map.GatherRed(sunPoint,q.xy+sunSpiral(i,4.,turn)*widest*inv);
+		float4 hit=step(.04/metres,d);
+		gap+=dot(d,hit); found+=dot(hit,1.);
+	}
+	if(found<.5) return 1.;
+	gap=gap/found*metres;
+	// Half a degree of sun, a bit more than the real one: the maps are not fine enough for less.
+	float r=clamp(gap*.011,1.15*texel,widest);
+	float sum=0.;
+	[unroll] for(int j=0;j<12;++j)
+		sum+=map.SampleCmpLevelZero(sunCompare,q.xy+sunSpiral(j,12.,turn)*r*inv,q.z);
+	return sum/12.;
+}
+// 1 = in the sun, 0 = in the shadow.
+float sunShadow(float3 world,float3 normal,float nl,float z,float2 pixel)
+{
+	[branch] if(sunWay.w<=0. || z>=sunMisc.x) return 1.;
+	float turn=6.2832*frac(52.9829189*frac(dot(floor(pixel),float2(.06711056,.00583715))));
+	float slope=1.+1.6*sqrt(saturate(1.-nl*nl));
+	float3 q=sunPlace(0,world-sunMap[0].centre.xyz+normal*(sunMap[0].centre.w*slope)-sunWay.xyz*.02);
+	float edge=sunEdge(q),lit=1.;
+	[branch] if(edge<.97) lit=sunMapLight(sunMapNear,0,q,turn,.4);
+	[branch] if(edge>.85) {
+		q=sunPlace(1,world-sunMap[1].centre.xyz+normal*(sunMap[1].centre.w*slope)-sunWay.xyz*.05);
+		float outside=sunEdge(q),wide=1.;
+		[branch] if(outside<.985) wide=lerp(sunMapLight(sunMapFar,1,q,turn,.7),1.,smoothstep(.93,.985,outside));
+		lit=lerp(lit,wide,smoothstep(.85,.97,edge));
+	}
+	[branch] if(sunMisc.y>0. && lit>.004) {
+		q=sunPlace(2,world-sunMap[2].centre.xyz+normal*(sunMap[2].centre.w*slope)-sunWay.xyz*.02);
+		edge=sunEdge(q);
+		[branch] if(edge<.98) lit=min(lit,lerp(sunMapLight(sunMapMoving,2,q,turn,.25),1.,smoothstep(.86,.98,edge)));
+	}
+	return lerp(lit,1.,smoothstep(.72*sunMisc.x,sunMisc.x,z));
+}
+// How much of the air between the eye and a place is in the sun.
+float sunAir(float3 eyePos,float3 ray,float z,float2 pixel)
+{
+	float phase=frac(52.9829189*frac(dot(floor(pixel),float2(.06711056,.00583715))));
+	float reach=min(z,90.),sum=0.;
+	[unroll] for(int i=0;i<8;++i) {
+		float3 q=sunPlace(1,eyePos+ray*(reach*(float(i)+phase)*.125)-sunMap[1].centre.xyz);
+		sum+=sunEdge(q)<.98 ? sunMapFar.SampleCmpLevelZero(sunCompare,q.xy,q.z) : 1.;
+	}
+	return sum*.125;
+}
+)HLSL"
+R"HLSL(
 float4 relight(float2 pixel,bool ms)
 {
 	int2 ip=int2(pixel);
@@ -248,6 +329,8 @@ float4 relight(float2 pixel,bool ms)
 	float direct=nl*sunVector.w;
 	float shade=1.;
 	[branch] if(direct>.01 && z<80.) shade=visibility(p,n,l,min(4.,.85+z*.17),ms);
+	float real=sunWay.w;
+	[branch] if(direct>.01 && real>0.) shade=min(shade,lerp(1.,sunShadow(toWorld(p)+cameraOrigin.xyz,wn,nl,z,pixel),real));
 	// Let warm grazing sunlight separate from cool skylight at dawn and sunset.
 	float grazing=1.-smoothstep(.04,.54,sunVector.z);
 	float3 solarTint=lerp(float3(1.,.958,.899),float3(1.29,.783,.49),grazing);
@@ -258,6 +341,12 @@ float4 relight(float2 pixel,bool ms)
 	lit*=lerp(float3(1.,1.,1.),float3(.837,.90,.991),daylight*(1.-nl*shade));
 	lit*=(1.-.45*bounce.a)*(1.-.48*daylight*sqrt(nl)*(1.-shade));
 	lit+=diffuse*sunlight*direct*shade*.699;
+	// With the maps the light of the sky and the light of the sun are two things: a shadow keeps the first and loses the second.
+	[branch] if(real>0.) {
+		float3 dome=lerp(float3(.49,.455,.43),lerp(float3(.50,.60,.76),fill*.68,skyTint.w*.55),skyWeight);
+		float3 split=diffuse*(dome*(1.-.5*bounce.a)+sunlight*(1.16*nl*shade));
+		lit=lerp(lit,split,real);
+	}
 	lit+=hemi*(.012+.014*night)*skyWeight*(.16+.84*saturate(brightness*5.));
 	lit+=bounce.rgb*(src+.074)*.89;
 
@@ -279,8 +368,16 @@ float4 relight(float2 pixel,bool ms)
 	}
 	lit+=softGlow(pixel)*(.031+.19*night)*(1.-smoothstep(.26,.83,brightness));
 	float mist=daylight*(1.-exp2(-z*.016))*(.27+.73*saturate(dot(l,-eye)));
-	lit=lerp(lit,lerp(fill,sunlight,.61)*.39,mist*.15);
-	lit+=sunlight*shafts(pixel,l,eye,z,ms);
+	float3 haze=lerp(fill,sunlight,.61)*.39;
+	float3 beams=sunlight*shafts(pixel,l,eye,z,ms);
+	[branch] if(real>0. && daylight>.02) {
+		// Haze glows only where the sun reaches it. Between houses and under trees that is what draws the beams.
+		float air=sunAir(cameraOrigin.xyz,toWorld(-eye),z,pixel);
+		haze*=lerp(1.,.42+.82*air,real);
+		beams*=lerp(1.,air,real);
+	}
+	lit=lerp(lit,haze,mist*.15);
+	lit+=beams;
 	// Compress excess energy only in the shoulder. Preserve emissive surfaces and the game's fog.
 	float peak=max(lit.r,max(lit.g,lit.b));
 	float shoulder=max(0.,peak-.74);

@@ -199,6 +199,8 @@ void WriteIniUtf8(bool onlyIfMissing)
 			"SkyPreset=%u\r\n"
 			"; /mc light on | off (0 = GTA, 1 = ModernCore)\r\n"
 			"ModernLighting=%u\r\n"
+			"; real shadows of the sun while the ModernCore light is on, /mc light shadows\r\n"
+			"SunShadows=%u\r\n"
 			"\r\n"
 			"; FPS reported to SA-MP server via DrunkLevel (INI-only): 0 = SimHz (vanilla) [default], -1 = real RenderFPS (up to 250), 1-10000 = custom FPS\r\n"
 			"ServerFps=%d\r\n"
@@ -257,6 +259,7 @@ void WriteIniUtf8(bool onlyIfMissing)
 			g_cfg.pedTickRescue,
 			sky::Current(),
 			lighting::Enabled() ? 1u : 0u,
+			lighting::Shadows() ? 1u : 0u,
 			g_cfg.serverFps,
 			g_cfg.logEnabled ? 1u : 0u,
 			g_cfg.startupDiagnostics ? 1u : 0u,
@@ -385,6 +388,8 @@ void WriteIniUtf8(bool onlyIfMissing)
 			"SkyPreset=%u\r\n"
 			"; /mc light on | off (0 = GTA, 1 = ModernCore)\r\n"
 			"ModernLighting=%u\r\n"
+			"; настоящие тени от солнца при включённом свете ModernCore, /mc light shadows\r\n"
+			"SunShadows=%u\r\n"
 			"\r\n"
 			"; FPS, отправляемый на сервер SA-MP через DrunkLevel (только в INI): 0 = по тику SimHz [по умолчанию], -1 = реальный RenderFPS (до 250), 1-10000 = свой FPS\r\n"
 			"ServerFps=%d\r\n"
@@ -443,6 +448,7 @@ void WriteIniUtf8(bool onlyIfMissing)
 			g_cfg.pedTickRescue,
 			sky::Current(),
 			lighting::Enabled() ? 1u : 0u,
+			lighting::Shadows() ? 1u : 0u,
 			g_cfg.serverFps,
 			g_cfg.logEnabled ? 1u : 0u,
 			g_cfg.startupDiagnostics ? 1u : 0u,
@@ -653,6 +659,7 @@ void LoadConfig()
 	};
 	sky::Set(readIniInt(L"SkyPreset", "SkyPreset", 0));
 	lighting::Set(readIniInt(L"ModernLighting", "ModernLighting", 0) == 1);
+	lighting::SetShadows(readIniInt(L"SunShadows", "SunShadows", 1) != 0);
 	g_cfg.enabled = getBool(L"Enabled", "Enabled", 1);
 	if (!g_cfg.enabled) return;
 
@@ -828,6 +835,7 @@ void ResetConfigDefaults()
 	ApplyConfigDefaults(g_cfg, defaults);
 	sky::Set(0);
 	lighting::Set(false);
+	lighting::SetShadows(true);
 	g_maxFpsAtomic.store(g_cfg.maxFps, std::memory_order_relaxed);
 	SaveConfig();
 }

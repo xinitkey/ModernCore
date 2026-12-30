@@ -240,6 +240,7 @@ bool RetainedGpuRenderer::Init(ID3D11Device *dev, ID3D11DeviceContext *ctx, bool
 void RetainedGpuRenderer::Shutdown()
 {
 	InvalidateCache();
+	ReleaseSun(); m_sunFailed = false; m_sunVertices.Clear();
 	auto rel = [](auto *&p) { if (p) { p->Release(); p = nullptr; } };
 	ShutdownMegaDrawResources();
 	ShutdownMotionResources();
@@ -284,12 +285,14 @@ void RetainedGpuRenderer::Shutdown()
 void RetainedGpuRenderer::UploadMeshVerts(uint32_t baseVert, const CanonicalRigidVertex *verts, uint32_t vertCount)
 {
 	if (!m_megaVb || !m_ctx || !verts || vertCount == 0 || baseVert + vertCount > m_vramBudget.megaVbVerts) return;
+	NoteSunMesh(false, baseVert, vertCount);
 	StageCopyToDefaultBuf(m_megaVb, baseVert * sizeof(CanonicalRigidVertex), verts, vertCount * static_cast<uint32_t>(sizeof(CanonicalRigidVertex)));
 }
 
 void RetainedGpuRenderer::UploadMeshIndices(uint32_t startIdx, const uint32_t *indices, uint32_t indexCount)
 {
 	if (!m_megaIb || !m_ctx || !indices || indexCount == 0 || startIdx + indexCount > m_vramBudget.megaIbIndices) return;
+	NoteSunMesh(true, startIdx, indexCount);
 	StageCopyToDefaultBuf(m_megaIb, startIdx * sizeof(uint32_t), indices, indexCount * static_cast<uint32_t>(sizeof(uint32_t)));
 }
 
