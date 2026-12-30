@@ -238,6 +238,11 @@ HRESULT ProxyD3D11Device9::ResetLocked(D3DPRESENT_PARAMETERS *pPP)
 		m_deferQueue.FlushAll();
 		if (m_mainColor) m_mainColor->ResetDeviceViews(nullptr, nullptr, nullptr, nullptr);
 		if (m_mainDepth) m_mainDepth->ResetDeviceViews(nullptr, nullptr, nullptr, nullptr);
+		// Rebind the view-cleared main-target proxy surfaces immediately so if RecreateDeviceAfterLoss,
+		// RebuildLiveResources, or CreateMainTargets fails with D3DERR_DEVICELOST, GTA:SA's unchecked
+		// GetRenderTarget(0)->Release() / GetDepthStencilSurface()->Release() at 0x007F9B69 never derefs NULL.
+		m_curRT = m_mainColor; if (m_curRT) m_curRT->AddRefPrivate();
+		m_curDS = m_mainDepth; if (m_curDS) m_curDS->AddRefPrivate();
 		if (pPP) {
 			if (pPP->BackBufferWidth  >= 64u) m_pp.BackBufferWidth  = pPP->BackBufferWidth;
 			if (pPP->BackBufferHeight >= 64u) m_pp.BackBufferHeight = pPP->BackBufferHeight;
@@ -261,6 +266,9 @@ HRESULT ProxyD3D11Device9::ResetLocked(D3DPRESENT_PARAMETERS *pPP)
 		RebuildLiveResourcesAfterDeviceLoss();
 		if (m_presenter.NoteDeviceLossIfRemoved("RebuildLiveResources")) return D3DERR_DEVICELOST;
 		const uint32_t recoverVa = SentinelQueryFreeVaMB();
+		const uint32_t texPoolPauseMb = ComputeTexArrayPoolPauseThresholdMb(
+			m_presenter.AdapterVramMb(), m_presenter.AdapterSharedMb(), kLowVaCritThresholdMB);
+		m_texPoolPausedForVa = (recoverVa > 0u && recoverVa < texPoolPauseMb);
 		UpdateRawPoolPressure(recoverVa);
 		UpdateTex2DPoolBudget(recoverVa);
 		UpdatePendingCpuTrimBudget(recoverVa); m_deferQueue.SetFreeVaMb(recoverVa);
@@ -339,6 +347,8 @@ HRESULT ProxyD3D11Device9::ResetLocked(D3DPRESENT_PARAMETERS *pPP)
 	m_curCmd->Emit(CmdOp::ResetState, CmdSetU32{ 0, 0 });
 	EmitTargets();
 	ReplayAllStateToCmd();
+	if (m_texPoolPausedForVa)
+		m_curCmd->Emit(CmdOp::RetainedTrimPools, CmdSetU32{ 2u, SentinelQueryFreeVaMB() });
 	RecordLifecycle(LifecycleEvent::Reset, m_pp.BackBufferWidth, m_pp.BackBufferHeight);
 	if (IsGta10US()) {
 		m_postFxRasterPending = true;
