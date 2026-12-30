@@ -1,5 +1,6 @@
 // Copyright (c) 2026 Softik Inquisitor (https://t.me/softik_inquisitor). SPDX-License-Identifier: CC-BY-NC-SA-4.0 (see LICENSE).
 #include "d3d11_shaders.h"
+#include "pipeline_hooks.h"
 #include "shader_cache.h"
 #if !defined(MC_HAS_PRECOMPILED_SHADERS)
 #include "sky_shader.h"
@@ -869,8 +870,10 @@ bool CompileHlslWithOptions(const char *src, size_t len, const char *entry, cons
 bool CompileHlsl(const char *src, size_t len, const char *entry, const char *profile,
                  std::vector<uint8_t> &outDxbc, bool silent)
 {
-	return CompileHlslWithOptions(src, len, entry, profile, outDxbc, silent,
-	                              D3DCOMPILE_OPTIMIZATION_LEVEL3, true);
+	const bool ok = CompileHlslWithOptions(src, len, entry, profile, outDxbc, silent,
+	                                       D3DCOMPILE_OPTIMIZATION_LEVEL3, true);
+	if (ok && g_pipelineHooks.builtInShader) g_pipelineHooks.builtInShader(entry, profile, outDxbc);
+	return ok;
 }
 
 static constexpr char kResolveMsaaHlsl[] = R"(

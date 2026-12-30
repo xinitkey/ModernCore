@@ -3,6 +3,7 @@
 #include "d3d11_formats.h"
 #include "swapchain_transition.h"
 #include "gpu_sample.h"
+#include "pipeline_hooks.h"
 #include "../core/config.h"
 #include "../core/delay_load_guard.h"
 #include "../core/debug_diag.h"
@@ -401,6 +402,7 @@ HRESULT D3D11Presenter::PresentSwapChain(UINT flags, bool fromReplay, bool recor
 	}
 	m_inPresent.store(false, std::memory_order_release);
 	QueryPerformanceCounter(&tp1);
+	if (g_pipelineHooks.frameShown) g_pipelineHooks.frameShown(m_ctx);
 	outEndQpc = tp1.QuadPart;
 	outPresMs = static_cast<float>(static_cast<double>(tp1.QuadPart - tp0.QuadPart) * m_qpcToMs);
 	m_presentFps.RecordMode(hr, syncInt, (flags & DXGI_PRESENT_ALLOW_TEARING) != 0, retried);
