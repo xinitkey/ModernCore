@@ -667,14 +667,17 @@ void TestModernLighting(ID3D11Device *dev, ID3D11DeviceContext *ctx, mc::gfx::D3
 		EmitRS(buf, D3DRS_ZENABLE, FALSE);
 		EmitDrawQuadUP(buf, 16, 16, 24, 24, .5f, 1, 0xFFFF00FFu);
 		exec.Execute(buf, false, nullptr, scene.rtv);
-		Check(ReadbackBgra(dev, ctx, scene.colorTex, px[mode]), "lighting readback %ux mode %u", samples, mode);
+		// With MSAA the interface is drawn into the resolved copy, and that is what the screen gets.
+		ID3D11Texture2D *shown = exec.LastResolvedMainTex();
+		Check(ReadbackBgra(dev, ctx, shown ? shown : scene.colorTex, px[mode]), "lighting readback %ux mode %u", samples, mode);
 	}
 	mc::lighting::Set(false);
 	if (px[0].size()==kW*kH && px[1].size()==kW*kH && px[2].size()==kW*kH && px[3].size()==kW*kH) {
 		const auto center = 32u*kW+32u, hud = 20u*kW+20u, sky = 5u*kW+5u;
 		Check(px[0][center].r==0x48u && px[0][center].a==0x86u, "stock opaque draw %ux", samples);
 		Check(px[2][center].r > px[1][center].r+8 && px[2][center].a==px[0][center].a, "local light and alpha %ux", samples);
-		Check(px[2][hud].r==255 && px[2][hud].b==255 && px[2][hud].g==0, "HUD bypass %ux", samples);
+		Check(px[2][hud].r==255 && px[2][hud].b==255 && px[2][hud].g==0, "HUD bypass %ux: %u %u %u, stock %u %u %u", samples,
+		      px[2][hud].r, px[2][hud].g, px[2][hud].b, px[0][hud].r, px[0][hud].g, px[0][hud].b);
 		Check(!memcmp(&px[0][sky], &px[2][sky], sizeof(Bgra8)), "empty depth bypass %ux", samples);
 		Check(!memcmp(px[0].data(), px[3].data(), kW*kH*sizeof(Bgra8)), "stock restored %ux", samples);
 	}

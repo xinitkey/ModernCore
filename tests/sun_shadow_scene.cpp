@@ -142,7 +142,7 @@ struct Scene {
 	}
 	RetainedDrawSubmit Ground() const { return Draw(0u, 6u, 0u, { 0, 0, 0 }, { 400, 400, 1 }, true); }
 	RetainedDrawSubmit House() const { return Draw(6u, 36u, 4u, { 0, 0, 0 }, { 10, 10, 20 }, true); }
-	RetainedDrawSubmit Car(float x) const { return Draw(6u, 36u, 4u, { x, -12, 0 }, { 2, 4, 3 }, false); }
+	RetainedDrawSubmit Car(float x) const { return Draw(6u, 36u, 4u, { x, -16, 0 }, { 2, 4, 3 }, false); }
 	RetainedDrawSubmit Tree() const
 	{
 		RetainedDrawSubmit d = Draw(0u, 6u, 0u, { -24, 10, 8 }, { 10, 10, 1 }, true);
@@ -239,10 +239,10 @@ int main()
 	Scene &s = *made;
 	if (!s.Create()) { std::printf("sun_shadow_scene: no device\n"); return 1; }
 
-	const Camera above({ -2, -62, 46 }, { -2, 0, 0 }, 1.5f);
+	const Camera above({ -4, -40, 30 }, { -4, 0, 0 }, 2.0f);
 	const Vec shade{ 12, 1, 0 }, sunny{ 12, 18, 0 }, west{ -12, -2, 0 };
-	std::vector<RetainedDrawSubmit> town{ s.Ground(), s.House(), s.Car(-24.0f), s.Tree() };
-	const Vec carShade{ -21.6f, -11.8f, 0 };
+	std::vector<RetainedDrawSubmit> town{ s.Ground(), s.House(), s.Car(-20.0f), s.Tree() };
+	const Vec carShade{ -17.6f, -15.8f, 0 };
 	// The sun moves a shadow by 0.79 m to the east and 0.14 m to the north for each metre of height.
 	const Vec leafShade{ -24 + 6.3f - 2.5f, 11.1f, 0 }, holeSun{ -24 + 6.3f + 2.5f, 11.1f, 0 };
 

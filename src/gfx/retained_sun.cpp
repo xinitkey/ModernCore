@@ -23,6 +23,7 @@ constexpr uint32_t kSunMovingSize   = 1536u;
 constexpr float    kSunNearHalf     = 46.0f;   // 4.5 cm a texel
 constexpr float    kSunFarHalf      = 190.0f;  // 18.6 cm a texel
 constexpr float    kSunMovingHalf   = 46.0f;   // 6 cm a texel
+constexpr float    kSunMovingAhead  = 24.0f;
 constexpr float    kSunDepth        = 260.0f;  // half of what a map covers along the light
 constexpr float    kSunKeep         = 300.0f;  // casters further from the camera are forgotten
 constexpr float    kSunEnd          = 165.0f;  // the shadows are gone at this distance from the camera
@@ -414,7 +415,10 @@ void RetainedGpuRenderer::PrepareSunTick()
 
 	SunArea &area = s.moving.area[0];
 	area.axes = s.axes; area.half = s.moving.half; area.depth = kSunDepth;
-	SnapSunCentre(s.axes, s.env.camPos, 2.0f * area.half / static_cast<float>(s.moving.size), area.centre);
+	// The map lies ahead of the camera: behind it only what can throw a shadow into the picture matters.
+	const float ahead = (s.env.proj._34 < 0.0f ? -kSunMovingAhead : kSunMovingAhead);
+	const float middle[3] = { s.env.camPos[0] + ahead * s.env.view._13, s.env.camPos[1] + ahead * s.env.view._23, s.env.camPos[2] + ahead * s.env.view._33 };
+	SnapSunCentre(s.axes, middle, 2.0f * area.half / static_cast<float>(s.moving.size), area.centre);
 	s.movers.clear(); s.moverMotion.clear();
 	SortSunBatches(true);
 
