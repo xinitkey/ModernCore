@@ -3,6 +3,7 @@
 // Runs one recorded frame and gets over a command that fails.
 #include "d3d11_cmd_stream.h"
 #include "render_fault.h"
+#include "pipeline_learn.h"
 
 #include "../core/debug_drive.h"
 #include "../core/log.h"
@@ -29,7 +30,7 @@ bool D3D11Executor::LeaveOutOnRetry(CmdOp op, uint32_t cmdOff, bool isReplay) co
 int D3D11Executor::FilterFrameFault(const EXCEPTION_POINTERS *ep, RenderFault &fault, uint32_t attempt)
 {
 	CaptureRenderFault(ep, fault);
-	const uintptr_t driver = (m_isAppleMetal && m_ctx) ? ImageOf(*reinterpret_cast<void *const *>(m_ctx)) : 0u;
+	const uintptr_t driver = (m_isAppleMetal && m_ctx) ? ImageOf(LibraryMethodsOf(m_ctx)) : 0u;
 	return MaySkipFaultyCommand(fault.code, OwnerOfFault(fault, driver), m_execCmdOff, attempt) &&
 	       m_faultBudget.Take(GetTickCount64()) ? EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH;
 }

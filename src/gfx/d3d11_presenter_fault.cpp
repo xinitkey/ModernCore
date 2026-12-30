@@ -3,6 +3,7 @@
 // What the render thread does after a failure outside of a frame's commands (those are handled by the executor).
 #include "d3d11_presenter.h"
 #include "render_fault.h"
+#include "pipeline_learn.h"
 #include "../core/thread_name.h"
 
 #include "../core/log.h"
@@ -55,7 +56,7 @@ void D3D11Presenter::AbandonSlot(int slot)
 // True when the thread can go on with the next frame. The device, its textures and the queue stay as they are.
 bool D3D11Presenter::ResumeAfterFault(const RenderFault &fault)
 {
-	const uintptr_t driver = (IsAppleMetal() && m_ctx) ? ImageOf(*reinterpret_cast<void *const *>(m_ctx)) : 0u;
+	const uintptr_t driver = (IsAppleMetal() && m_ctx) ? ImageOf(LibraryMethodsOf(m_ctx)) : 0u;
 	const bool resume = !m_exec.InFrame() && IsPassingFault(fault.code, OwnerOfFault(fault, driver)) && m_dev &&
 	                    !m_stop.load(std::memory_order_acquire) && !IsDeviceRemoved() &&
 	                    SUCCEEDED(m_dev->GetDeviceRemovedReason()) && m_threadFaults.Take(GetTickCount64());

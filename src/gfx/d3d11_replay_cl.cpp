@@ -2,6 +2,7 @@
 #include "d3d11_cmd_stream.h"
 #include "rhw_reproj_policy.h"
 #include "d3d_util.h"
+#include "pipeline_learn.h"
 #include "../core/local_live_pose_iface.h"
 #include "../input/camera_1000hz.h"
 #include "../core/config.h"
@@ -921,6 +922,7 @@ void D3D11Executor::BeginReplayClRecordCtx(const FrameCmdBuffer &buf, const Main
 		if (mtInfo.cfFold.inShaderOk) PreUploadCfMulCb(outImmCtx, mtInfo.cfFold, buf.FrameSeq(), false);
 		else                          PreUploadCfFoldCb(outImmCtx, mtInfo.cfFold, buf.FrameSeq(), false);
 	}
+	BeginRecordingForLearning(m_defCtx);
 	m_ctx  = m_defCtx;
 	m_ctx1 = m_defCtx1;
 	if (m_retainedReady) {
@@ -955,6 +957,7 @@ bool D3D11Executor::FinishReplayClRecordCtx(const FrameCmdBuffer &buf, const Mai
 
 	const bool retOk = !m_retainedReady || m_retained.EndReplayClRecord(m_clHasTrans, m_clTransCamPos);
 	if (!retOk) AbortReplayCl(m_retained.LastClAbortReason() ? m_retained.LastClAbortReason() : "retEnd");
+	EndPipelineLearning(m_defCtx, true);
 	ID3D11CommandList *cl = nullptr;
 	const HRESULT hr = m_defCtx->FinishCommandList(FALSE, &cl);
 	if (!m_clAbort && retOk && SUCCEEDED(hr) && cl) {

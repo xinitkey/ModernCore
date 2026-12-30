@@ -1,5 +1,6 @@
 // Copyright (c) 2026 Softik Inquisitor (https://t.me/softik_inquisitor). SPDX-License-Identifier: CC-BY-NC-SA-4.0 (see LICENSE).
 #include "d3d11_shaders.h"
+#include "pipeline_learn.h"
 #include "../core/debug_activity.h"
 #include "../core/config.h"
 #include "../core/log.h"
@@ -651,6 +652,7 @@ bool TranspileD3D9Shader(ID3D11Device *dev, const DWORD *bc, size_t dwords, Tran
 	out = {};
 	DebugShaderTimer request{dev ? StartDebugTimer() : 0, hash};
 	const bool cacheHit = TryLookupShaderCache(hash, isPs, out);
+	if (cacheHit) NoteGameShader(out);
 	if (cacheHit && CreateTranspiledShader(dev, out, true)) {
 		request.kind = TickActivity::ShaderHit;
 		return true;
@@ -663,6 +665,7 @@ bool TranspileD3D9Shader(ID3D11Device *dev, const DWORD *bc, size_t dwords, Tran
 	WithSehFinally(
 		[&] { ok = TranspileD3D9ShaderClaimed(dev, bc, dwords, hash, isPs, ver, cacheHit, out, parallelPixelVariants); },
 		[&] { claim.Release(); });
+	if (ok) NoteGameShader(out);
 	return ok;
 }
 

@@ -36,6 +36,7 @@ struct Config {
 	bool     arizonaHdr           = true;  // Arizona RP ONLY: 1 = as set in the client, 0 = hold its HDR exposure off (/mc hdr)
 	bool     replayKeepTargets    = true;  // In-between frames leave finished off-screen targets alone, 0 = draw all of them again (/mc keep)
 	bool     slowTickStacks       = false; // Write to the log what the game thread did in ticks of 15 ms and more
+	bool     pipelineWarmup       = true;  // On a Mac: prepare combinations of shaders met in earlier starts ahead of their use
 	bool     arizonaCpuOpt        = true;  // Arizona RP ONLY: MinGW SJLJ TEB TLS fast-path + main-thread WinAPI caches
 	bool     textureBackup        = false; // Page-file copies of textures for TDR recovery from the start of the session
 	static constexpr uint8_t kMaxHudToggleKeys = 3u;

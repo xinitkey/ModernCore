@@ -1,5 +1,6 @@
 // Copyright (c) 2026 Softik Inquisitor (https://t.me/softik_inquisitor). SPDX-License-Identifier: CC-BY-NC-SA-4.0 (see LICENSE).
 #include "d3d11_presenter.h"
+#include "pipeline_warmup.h"
 #include "dxgi_swapchain_create.h"
 #include "gpu_memory.h"
 #include "live_res_snapshot.h"
@@ -91,6 +92,7 @@ bool D3D11Presenter::Init(HWND hwnd, UINT width, UINT height)
 		}
 		return false;
 	}
+	StartPipelineWarmup(m_dev);
 
 	if (SentinelEnv().hasAmazing)
 		InstallAmazingDxgiWindowLongGuard();
