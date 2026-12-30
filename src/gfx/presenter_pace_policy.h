@@ -683,6 +683,44 @@ inline constexpr bool ShouldPresenterWaitForCap(uint32_t cap, uint32_t effCfgSim
 	return cap > 0u && (effCfgSimHz == 0u || cap != effCfgSimHz || equalCapReplay);
 }
 
+// Without a limit the in-between frames keep the graphics card and the fast cores busy all the time, and the
+// game's own tick then takes about twice as long. Measured in Arizona on an M5: 22 ms instead of 12 ms with the
+// same things on the screen, 43 ticks a second instead of 60. While ticks are late frames are held at Cap().
+struct FpsBalance {
+	static constexpr float    kLate     = 0.95f; // of the tick's period: more work than this and it cannot keep up
+	static constexpr float    kSlowdown = 2.2f;  // what a tick may take again without the limit
+	static constexpr uint32_t kEnter    = 20u;   // ticks in a row
+	static constexpr uint32_t kLeave    = 180u;
+
+	uint32_t streak = 0u;
+	bool     active = false;
+
+	static constexpr uint32_t Cap(uint32_t simHz, uint32_t displayHz) noexcept
+	{
+		uint32_t cap = simHz * 2u;
+		if (cap < 120u) cap = 120u;
+		return cap < displayHz ? displayHz : cap;
+	}
+
+	// Once for every tick. tickMs is the measured work of a tick without its waiting, 0 when unknown.
+	bool Update(bool enabled, uint32_t simHz, float tickMs) noexcept
+	{
+		if (!enabled || simHz == 0u) {
+			streak = 0u;
+			return active = false;
+		}
+		if (tickMs <= 0.0f) return active;
+		const float period = 1000.0f / static_cast<float>(simHz);
+		const bool  change = active ? tickMs * kSlowdown < period * kLate : tickMs > period * kLate;
+		streak = change ? streak + 1u : 0u;
+		if (streak >= (active ? kLeave : kEnter)) {
+			active = !active;
+			streak = 0u;
+		}
+		return active;
+	}
+};
+
 // Engages True-3D Replay when MaxFps == SimHz (e.g. 165/165 or 100/100) and SimThread is CPU-bound
 // below MaxFps while GPU/RenderThread still has headroom (#511/#597835).
 // Keeps fast CPUs hitting SimHz == MaxFps in zero-latency 1:1 DecoupledLoop lockstep (0 Replay work,

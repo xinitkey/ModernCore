@@ -37,7 +37,7 @@ void SendMcCommandList()
 		SendSampChatInfo("{FF6EC7}=== " MC_VERSION_TITLE " Commands {CCCCCC}(tg @softik_inquisitor) {FF6EC7}===");
 		_snprintf_s(line, sizeof(line), _TRUNCATE, "{FF6EC7}%s {CCCCCC}- open settings menu | {FF6EC7}/mc hud {CCCCCC}- toggle HUD | {FF6EC7}/mc lang {FFFFFF}[ru|en|zh] {CCCCCC}| {FF6EC7}/mc reset", g_cfg.hudToggleKeyName);
 		SendMcChatInfo(line);
-		SendMcChatInfo("{FF6EC7}/mc fps {FFFFFF}<0|10-10000> {CCCCCC}- FPS limit (0 = unlimited)");
+		SendMcChatInfo("{FF6EC7}/mc fps {FFFFFF}<auto|0|10-10000> {CCCCCC}- FPS limit (0 = unlimited, auto = the game first)");
 		SendMcChatInfo("{FF6EC7}/mc tick {FFFFFF}<0|20-1000> {CCCCCC}- Sim tickrate (100 default, 60-100 recommended for PvP)");
 		SendMcChatInfo("{FF6EC7}/mc pedtick {FFFFFF}<0|20-1000> {CCCCCC}- Local player & car physics tickrate (100 default, 0 = off; alias: /mc cbug)");
 		SendMcChatInfo("{FF6EC7}/mc ao {FFFFFF}<0|1|2> {CCCCCC}- Ambient Occlusion HBAO+ (0=off, 1=med, 2=high)");
@@ -53,7 +53,7 @@ void SendMcCommandList()
 		SendSampChatInfo("{FF6EC7}=== Команды " MC_VERSION_TITLE " {CCCCCC}(tg @softik_inquisitor) {FF6EC7}===");
 		_snprintf_s(line, sizeof(line), _TRUNCATE, "{FF6EC7}%s {CCCCCC}- меню настроек | {FF6EC7}/mc hud {CCCCCC}- скрыть/показать HUD | {FF6EC7}/mc lang {FFFFFF}[ru|en|zh] {CCCCCC}| {FF6EC7}/mc reset", g_cfg.hudToggleKeyName);
 		SendMcChatInfo(line);
-		SendMcChatInfo("{FF6EC7}/mc fps {FFFFFF}<0|10-10000> {CCCCCC}- лимит FPS (0 = без лимита)");
+		SendMcChatInfo("{FF6EC7}/mc fps {FFFFFF}<auto|0|10-10000> {CCCCCC}- лимит FPS (0 = без лимита, auto = сначала сама игра)");
 		SendMcChatInfo("{FF6EC7}/mc tick {FFFFFF}<0|20-1000> {CCCCCC}- тики мира (100 дефолт, 60-100 для PvP/каптов)");
 		SendMcChatInfo("{FF6EC7}/mc pedtick {FFFFFF}<0|20-1000> {CCCCCC}- тики физики персонажа/авто/стрельбы (100 дефолт, 0 = выкл; алиас: /mc cbug)");
 		SendMcChatInfo("{FF6EC7}/mc ao {FFFFFF}<0|1|2> {CCCCCC}- Ambient Occlusion HBAO+ (0=выкл, 1=средний, 2=высокий)");
@@ -333,21 +333,25 @@ void __cdecl hkCmdMc(const char *arg)
 		char msg[192]{};
 		if (*sub == '\0') {
 			const uint32_t cur = GetMaxFps();
-			if (cur == 0u) _snprintf_s(msg, sizeof(msg), _TRUNCATE, "{FF6EC7}<ModernCore> {FFFFFF}FPS limit: {A8FFB0}Unlimited (0) {CCCCCC}(/mc fps <0 | 10-10000>)");
-			else           _snprintf_s(msg, sizeof(msg), _TRUNCATE, "{FF6EC7}<ModernCore> {FFFFFF}FPS limit: {A8FFB0}%u {CCCCCC}(/mc fps <0 | 10-10000>)", cur);
+			if (cur == 0u && g_cfg.fpsBalance) _snprintf_s(msg, sizeof(msg), _TRUNCATE, "{FF6EC7}<ModernCore> {FFFFFF}FPS limit: {A8FFB0}Auto {CCCCCC}(now %u, 0 = none) (/mc fps <auto | 0 | 10-10000>)", GetFrameCap());
+			else if (cur == 0u) _snprintf_s(msg, sizeof(msg), _TRUNCATE, "{FF6EC7}<ModernCore> {FFFFFF}FPS limit: {A8FFB0}Unlimited (0) {CCCCCC}(/mc fps <auto | 0 | 10-10000>)");
+			else           _snprintf_s(msg, sizeof(msg), _TRUNCATE, "{FF6EC7}<ModernCore> {FFFFFF}FPS limit: {A8FFB0}%u {CCCCCC}(/mc fps <auto | 0 | 10-10000>)", cur);
 			SendMcChatInfo(msg);
 			return;
 		}
+		const bool balance = _stricmp(sub, "auto") == 0;
 		unsigned long val = 0;
-		if (!ParseRate(sub, 10, 10000, val)) {
-			SendMcChatInfo("{FF6EC7}<ModernCore> {FFFFFF}Usage: {CCCCCC}/mc fps <0 (unlimited) | 10-10000>");
+		if (!balance && !ParseRate(sub, 10, 10000, val)) {
+			SendMcChatInfo("{FF6EC7}<ModernCore> {FFFFFF}Usage: {CCCCCC}/mc fps <auto | 0 (unlimited) | 10-10000>");
 			return;
 		}
+		g_cfg.fpsBalance = balance;
 		SetMaxFps(static_cast<uint32_t>(val), true);
-		if (val == 0ul) _snprintf_s(msg, sizeof(msg), _TRUNCATE, "{FF6EC7}<ModernCore> {FFFFFF}FPS limit: {A8FFB0}Unlimited {CCCCCC}(Sim: %u Hz)", g_cfg.simHz);
+		if (balance) _snprintf_s(msg, sizeof(msg), _TRUNCATE, "{FF6EC7}<ModernCore> {FFFFFF}FPS limit: {A8FFB0}Auto {CCCCCC}(fewer frames only while the game itself is late)");
+		else if (val == 0ul) _snprintf_s(msg, sizeof(msg), _TRUNCATE, "{FF6EC7}<ModernCore> {FFFFFF}FPS limit: {A8FFB0}Unlimited {CCCCCC}(Sim: %u Hz)", g_cfg.simHz);
 		else            _snprintf_s(msg, sizeof(msg), _TRUNCATE, "{FF6EC7}<ModernCore> {FFFFFF}FPS limit: {A8FFB0}%lu {CCCCCC}(Sim: %u Hz)", val, g_cfg.simHz);
 		SendMcChatInfo(msg);
-		LogInfo("Overlay: user set MaxFps=%lu via /mc fps (SimHz=%u)", val, g_cfg.simHz);
+		LogInfo("Overlay: user set MaxFps=%lu%s via /mc fps (SimHz=%u)", val, balance ? " (auto)" : "", g_cfg.simHz);
 		return;
 	}
 	if (_strnicmp(arg, "ab", 2) == 0 && (arg[2] == ' ' || arg[2] == '\t' || arg[2] == '\0')) {

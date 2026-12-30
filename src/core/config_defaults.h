@@ -42,6 +42,7 @@ inline void ApplyConfigDefaults(Config &dst, const Config &def)
 	dst.replayKeepTargets   = def.replayKeepTargets;
 	dst.slowTickStacks      = def.slowTickStacks;
 	dst.pipelineWarmup      = def.pipelineWarmup;
+	dst.fpsBalance          = def.fpsBalance;
 	dst.textureBackup       = def.textureBackup;
 	dst.hudEnabled          = def.hudEnabled;
 	dst.hudToggleVk         = def.hudToggleVk;

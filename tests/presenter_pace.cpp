@@ -625,8 +625,31 @@ static void TestEqualCapReplayPolicy()
 	Check(!st.active, "reset clears active flag");
 }
 
+// Without a limit the in-between frames slow the game itself down. The balance steps in only while ticks are late,
+// and what it wins back must not switch it off again at once.
+static void TestFpsBalance()
+{
+	Check(FpsBalance::Cap(60u, 60u) == 120u, "120 frames at 60 ticks");
+	Check(FpsBalance::Cap(100u, 60u) == 200u, "always two frames for a tick");
+	Check(FpsBalance::Cap(60u, 144u) == 144u, "never below the display");
+
+	FpsBalance b;
+	auto run = [&b](uint32_t ticks, float ms) { for (uint32_t i = 0; i < ticks; ++i) b.Update(true, 60u, ms); return b.active; };
+	Check(!run(1000u, 12.0f), "a game that keeps up is left alone");
+	Check(!run(FpsBalance::kEnter - 1u, 22.0f), "a short stumble is not enough");
+	Check(!run(1u, 12.0f) && !run(FpsBalance::kEnter - 1u, 22.0f), "and the count starts over");
+	Check(run(1u, 22.0f), "late ticks in a row bring the limit");
+	Check(run(2000u, 11.7f), "the tick measured under the limit keeps it");
+	Check(run(FpsBalance::kLeave - 1u, 5.0f), "it does not leave at the first light moment");
+	Check(!run(1u, 5.0f), "it leaves when even a tick twice as slow would fit");
+	run(FpsBalance::kEnter, 22.0f);
+	Check(b.active && b.Update(true, 60u, 0.0f), "an unknown time changes nothing");
+	Check(!b.Update(false, 60u, 22.0f) && b.streak == 0u, "switched off it ends at once");
+}
+
 int main()
 {
+	TestFpsBalance();
 	TestHiddenTimerSampling();
 	TestCoupledMaxFpsCapEnforcement();
 	TestUncappedEvalLeadPhaseAlignment();

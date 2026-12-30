@@ -174,7 +174,7 @@ bool D3D11Presenter::ExecuteDecoupledReplay(bool sleepIfIdle, bool awaitingShade
 		return false;
 	}
 
-	const uint32_t cap = GetMaxFps();
+	const uint32_t cap = GetFrameCap();
 	// The queue can change during an upload slice and even a successful GPU pace poll.
 	auto shouldYield = [&] {
 		if (m_stop.load(std::memory_order_acquire) || IsDeviceRemoved()) return true;
@@ -334,7 +334,7 @@ HRESULT D3D11Presenter::PresentSwapChain(UINT flags, bool fromReplay, bool recor
 		return E_FAIL;
 
 	const bool bypassPace = fromReplay &&
-	                        ShouldBypassGpuPaceQuery(GetMaxFps(), m_measuredRenderFps.load(std::memory_order_relaxed));
+	                        ShouldBypassGpuPaceQuery(GetFrameCap(), m_measuredRenderFps.load(std::memory_order_relaxed));
 	bool paceRecorded = false;
 	if (recordPace && !bypassPace && m_ctx) {
 		const uint32_t paceSlot = static_cast<uint32_t>(m_gpuPaceIssuedSeq % static_cast<uint64_t>(kGpuPaceSlots));
@@ -606,7 +606,7 @@ void D3D11Presenter::UpdateRenderFps(float frameExecMs, float presMs, int64_t no
 		m_emaPresentMs.store(m_localEmaPresMs, std::memory_order_relaxed);
 		m_emaRepExecMs.store(m_localEmaRepMs, std::memory_order_relaxed);
 		m_frameTimes.Read(m_fps1PctLow, m_fps01PctLow);
-		const uint32_t curCap = GetMaxFps();
+		const uint32_t curCap = GetFrameCap();
 		TelemetrySetRenderMetrics(fps, m_fps1PctLow, m_fps01PctLow, frameExecMs, m_lastGpuMs);
 		UpdateDynamicMaxFrameLatency(curCap, fps);
 		if (m_vsyncResetReq.exchange(false, std::memory_order_acq_rel))
@@ -874,6 +874,18 @@ void D3D11Presenter::ResumeFromMainThreadSwapOp()
 {
 	SetEvent(m_evMainResume); WaitWithMsgPump(m_evSyncDone);
 	m_inMainSwapOp.store(false, std::memory_order_release); m_inSyncWait = false;
+}
+
+// Once for every frame of the game, before its pace is worked out.
+void D3D11Presenter::UpdateFpsBalance(bool minimized)
+{
+	const bool was = m_fpsBalance.active;
+	const bool now = m_fpsBalance.Update(g_cfg.fpsBalance && GetMaxFps() == 0u && g_cfg.decoupledTick && !minimized,
+	                                     g_cfg.simHz, TelemetryGetSimMs());
+	BalanceCap().store(now ? FpsBalance::Cap(g_cfg.simHz, m_displayRefreshHz) : 0u, std::memory_order_relaxed);
+	if (now == was || m_fpsBalanceLogs >= 40u) return;
+	++m_fpsBalanceLogs;
+	LogInfo("FPS_BALANCE: %s, a tick takes %.1f ms", now ? "fewer frames, the game is late" : "no limit again", TelemetryGetSimMs());
 }
 
 } // namespace mc::gfx

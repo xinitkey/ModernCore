@@ -830,7 +830,7 @@ void D3D11Presenter::PresentBackbuffer(ID3D11ShaderResourceView *colorSrv, bool 
 	}
 	UINT flags = 0;
 	const int noTear = m_noTearFrames.load(std::memory_order_acquire);
-	const uint32_t curCap = GetMaxFps();
+	const uint32_t curCap = GetFrameCap();
 	const bool needTear = (curCap == 0u || curCap > m_displayRefreshHz);
 	if (noTear > 0)
 		m_noTearFrames.store(noTear - 1, std::memory_order_release);
@@ -935,7 +935,8 @@ void D3D11Presenter::ExecutePresent(const WorkItem &wi)
 	}
 	if (m_repTsIssued[0] || m_repTsIssued[1]) PollReplayGpuTimer();
 
-	const uint32_t cap = GetMaxFps();
+	UpdateFpsBalance(wi.isMinimized);
+	const uint32_t cap = GetFrameCap();
 	const bool subtickDownsample = mc::IsSubtickDownsampleActiveFlag();
 	const uint32_t effCfgSimHz = EffectivePacedSimHz(
 		g_cfg.decoupledTick, ResolveEffectiveSimHz(g_cfg.simHz, cap, g_cfg.cameraInterp, SentinelEnv().hasAmazing));

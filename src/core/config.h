@@ -37,6 +37,7 @@ struct Config {
 	bool     arizonaHdr           = true;  // Arizona RP ONLY: 1 = as set in the client, 0 = hold its HDR exposure off (/mc hdr)
 	bool     replayKeepTargets    = true;  // In-between frames leave finished off-screen targets alone, 0 = draw all of them again (/mc keep)
 	bool     slowTickStacks       = false; // Write to the log what the game thread did in ticks of 15 ms and more
+	bool     fpsBalance           = false; // With MaxFps=0: fewer in-between frames while the game's own tick is late
 	bool     pipelineWarmup       = true;  // On a Mac: prepare combinations of shaders met in earlier starts ahead of their use
 	bool     arizonaCpuOpt        = true;  // Arizona RP ONLY: MinGW SJLJ TEB TLS fast-path + main-thread WinAPI caches
 	bool     textureBackup        = false; // Page-file copies of textures for TDR recovery from the start of the session
@@ -86,6 +87,20 @@ void KeepSessionSetting(bool Config::*field);
 bool ParseRate(const char *text, unsigned long minimum, unsigned long maximum, unsigned long &out);
 uint32_t GetMaxFps();
 void SetMaxFps(uint32_t fps, bool persistToIni);
+
+// The limit FpsBalance asks for at the moment, 0 = none. Written by the render thread.
+inline std::atomic<uint32_t> &BalanceCap() noexcept
+{
+	static std::atomic<uint32_t> s_cap{ 0u };
+	return s_cap;
+}
+
+// What frames are paced to: the user's limit, or without one the limit of FpsBalance.
+inline uint32_t GetFrameCap()
+{
+	const uint32_t user = GetMaxFps();
+	return user ? user : BalanceCap().load(std::memory_order_relaxed);
+}
 uint32_t ParseKeyNameToVk(const char *str);
 void FormatVkName(uint32_t vk, char *out, size_t cap);
 uint32_t NormalizeComboVk(uint32_t vk);

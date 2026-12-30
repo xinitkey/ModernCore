@@ -165,6 +165,8 @@ void WriteIniUtf8(bool onlyIfMissing)
 			"ReplayKeepTargets=%u\r\n"
 			"; [Diagnostics] SlowTickStacks: 1 = write to ModernCore.log what the game was doing in ticks of 15 ms and more, 0 = off [default]\r\n"
 			"SlowTickStacks=%u\r\n"
+			"; FpsBalance: with MaxFps=0, 1 = down to 120 FPS while the game itself cannot keep SimHz (/mc fps auto), 0 = as many frames as possible [default]\r\n"
+			"FpsBalance=%u\r\n"
 			"; [Mac] PipelineWarmup: 1 = combinations of shaders met earlier are prepared ahead, without freezes in the game [default], 0 = off\r\n"
 			"PipelineWarmup=%u\r\n"
 			"; TextureBackup: keep a copy of textures and static meshes in the page file (768 MB-2 GB by RAM, <=12 MB VA) so a driver reset does not turn them\r\n"
@@ -240,7 +242,8 @@ void WriteIniUtf8(bool onlyIfMissing)
 			g_cfg.arizonaHdr ? 1u : 0u,
 			g_cfg.replayKeepTargets ? 1u : 0u,
 			g_cfg.slowTickStacks ? 1u : 0u,
-			g_cfg.pipelineWarmup ? 1u : 0u,
+			g_cfg.fpsBalance ? 1u : 0u,
+		g_cfg.pipelineWarmup ? 1u : 0u,
 			g_cfg.textureBackup ? 1u : 0u,
 			g_cfg.hudEnabled ? 1u : 0u,
 			g_cfg.hudToggleKeyName,
@@ -345,6 +348,8 @@ void WriteIniUtf8(bool onlyIfMissing)
 			"ReplayKeepTargets=%u\r\n"
 			"; [Диагностика] SlowTickStacks: 1 = писать в ModernCore.log, чем была занята игра в тактах от 15 мс, 0 = выкл. [по умолчанию]\r\n"
 			"SlowTickStacks=%u\r\n"
+			"; FpsBalance: при MaxFps=0, 1 = снижать FPS до 120, пока сама игра не успевает за SimHz (/mc fps auto), 0 = кадров как можно больше [по умолчанию]\r\n"
+			"FpsBalance=%u\r\n"
 			"; [Mac] PipelineWarmup: 1 = готовить встречавшиеся сочетания шейдеров заранее, без замираний в игре [по умолчанию], 0 = выкл.\r\n"
 			"PipelineWarmup=%u\r\n"
 			"; TextureBackup: хранит копию текстур и мешей в файле подкачки (768 МБ-2 ГБ по ОЗУ, <=12 МБ VA), чтобы после сброса драйвера они не стали\r\n"
@@ -420,7 +425,8 @@ void WriteIniUtf8(bool onlyIfMissing)
 			g_cfg.arizonaHdr ? 1u : 0u,
 			g_cfg.replayKeepTargets ? 1u : 0u,
 			g_cfg.slowTickStacks ? 1u : 0u,
-			g_cfg.pipelineWarmup ? 1u : 0u,
+			g_cfg.fpsBalance ? 1u : 0u,
+		g_cfg.pipelineWarmup ? 1u : 0u,
 			g_cfg.textureBackup ? 1u : 0u,
 			g_cfg.hudEnabled ? 1u : 0u,
 			g_cfg.hudToggleKeyName,
@@ -673,6 +679,7 @@ void LoadConfig()
 	g_cfg.arizonaHdr        = getBool(L"ArizonaHdr", "ArizonaHdr", 1);
 	g_cfg.replayKeepTargets = getBool(L"ReplayKeepTargets", "ReplayKeepTargets", 1);
 	g_cfg.slowTickStacks    = getBool(L"SlowTickStacks", "SlowTickStacks", 0);
+	g_cfg.fpsBalance        = getBool(L"FpsBalance", "FpsBalance", 0);
 	g_cfg.pipelineWarmup    = getBool(L"PipelineWarmup", "PipelineWarmup", 1);
 	g_cfg.textureBackup     = getBool(L"TextureBackup", "TextureBackup", 0);
 	g_cfg.hudEnabled        = getBool(L"HudEnabled", "HudEnabled", 1);

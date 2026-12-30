@@ -393,6 +393,9 @@ private:
 	EqualCapReplayState       m_equalCapReplay{};
 	int64_t                   m_lastVisibleSimQpc = 0;
 	GpuBoundNoReplayState     m_gpuBoundState{};
+	FpsBalance                m_fpsBalance{};
+	uint32_t                  m_fpsBalanceLogs    = 0;
+	void UpdateFpsBalance(bool minimized);
 	bool UpdateGpuBoundNoReplay(uint32_t effCfgSimHz, uint32_t cap, float curFps) {
 		bool justEntered = false;
 		const bool active = m_gpuBoundState.Update(
