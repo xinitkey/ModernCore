@@ -164,6 +164,17 @@ bool D3D11Executor::Init(ID3D11Device *dev, ID3D11DeviceContext *ctx, HybridChec
 	cbd.RenderTarget[0].BlendOpAlpha          = D3D11_BLEND_OP_ADD;
 	cbd.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
 	m_dev->CreateBlendState(&cbd, &m_cursorBlend);
+	D3D11_BLEND_DESC skyBlend = cbd;
+	skyBlend.RenderTarget[0].RenderTargetWriteMask =
+		D3D11_COLOR_WRITE_ENABLE_RED | D3D11_COLOR_WRITE_ENABLE_GREEN | D3D11_COLOR_WRITE_ENABLE_BLUE;
+	m_dev->CreateBlendState(&skyBlend, &m_skyBlend);
+	D3D11_DEPTH_STENCIL_DESC skyDs{};
+	skyDs.DepthEnable = TRUE;
+	skyDs.DepthFunc = D3D11_COMPARISON_EQUAL;
+	skyDs.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ZERO;
+	m_dev->CreateDepthStencilState(&skyDs, &m_skyDs);
+	m_skyCb = CreateDynCB(m_dev, sizeof(SkyFrame));
+	if (!m_skyCb || !m_skyBlend || !m_skyDs) LogInfo("Animated sky unavailable: failed to create D3D11 state");
 
 	D3D11_BLEND_DESC hbd{};
 	hbd.RenderTarget[0].BlendEnable           = TRUE;
@@ -457,7 +468,7 @@ D3D11Executor::MainTargetInfo D3D11Executor::AnalyzeMainTarget(const FrameCmdBuf
 		if (scanAlphaBlend && !(scanAlphaTest && scanAlphaRef >= 32u)) return;
 		if (!isPersp3d(scanProj) || isIdentMat(scanView)) return;
 		if (!isFullMainVp()) { if (info.has3dAoWorld) aoWorldLocked = true; return; }
-		info.has3dAoWorld = true; info.last3dAoCmdOff = cOff; info.last3dProj = scanProj;
+		info.has3dAoWorld = true; info.last3dAoCmdOff = cOff; info.last3dProj = scanProj; info.last3dView = scanView;
 		if (scanFogEn && scanFogEnd > 5.0f) info.last3dFogEnd = scanFogEnd;
 	};
 	auto flushHudSpan = [&](bool allowTail = false) {
@@ -801,7 +812,7 @@ D3D11Executor::MainTargetInfo D3D11Executor::AnalyzeMainTarget(const FrameCmdBuf
 						info.overwritesMainFirst = true;
 					decidedFirst = true;
 				}
-				if (g_cfg.ambientOcclusion > 0u && !aoWorldLocked && c.itemCount > 0u && isPersp3d(c.env.proj) && isFullMainVp()) {
+				if ((g_cfg.ambientOcclusion > 0u || (m_skyRequest & 255u)) && !aoWorldLocked && c.itemCount > 0u && isPersp3d(c.env.proj) && isFullMainVp()) {
 					const auto *items = buf.RetainedDrawsAt(c.itemArenaOff);
 					bool hasOpaque = false;
 					if (items) {
@@ -809,7 +820,7 @@ D3D11Executor::MainTargetInfo D3D11Executor::AnalyzeMainTarget(const FrameCmdBuf
 							if (items[k].pass != RetainedPass::Transparent) { hasOpaque = true; break; }
 					}
 					if (hasOpaque) {
-						info.has3dAoWorld = true; info.last3dAoCmdOff = cmdOff; info.last3dProj = c.env.proj;
+						info.has3dAoWorld = true; info.last3dAoCmdOff = cmdOff; info.last3dProj = c.env.proj; info.last3dView = c.env.view;
 						if (c.env.fogEnd > 5.0f && c.env.fogEnd > c.env.fogStart) info.last3dFogEnd = c.env.fogEnd;
 					}
 				}
@@ -999,7 +1010,7 @@ D3D11Executor::MainTargetInfo D3D11Executor::AnalyzeMainTarget(const FrameCmdBuf
 						if (items[k].zWrite != 0u && items[k].alphaBlend == 0u) { hasOpaque = true; break; }
 				}
 				if (hasOpaque) {
-					info.has3dAoWorld = true; info.last3dAoCmdOff = cmdOff; info.last3dProj = c.env.proj;
+					info.has3dAoWorld = true; info.last3dAoCmdOff = cmdOff; info.last3dProj = c.env.proj; info.last3dView = c.env.view;
 					if (c.env.fogEnd > 5.0f && c.env.fogEnd > c.env.fogStart) info.last3dFogEnd = c.env.fogEnd;
 				}
 			}

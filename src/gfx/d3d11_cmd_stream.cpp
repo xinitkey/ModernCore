@@ -99,6 +99,9 @@ bool D3D11Executor::ExecuteFrame(const FrameCmdBuffer &buf, bool isReplay,
                                  float subTickAlpha, bool preserveReplay, float projScale, float radarDYaw, bool prepareOnly, bool willPinReplay)
 {
 	if (FAILED(m_deviceLostHr)) return false;
+	m_skyRequest = sky::Request();
+	const uint32_t skyId = m_skyRequest & 255u;
+	ID3D11PixelShader *const skyShader = skyId ? m_shaders.psSky : nullptr;
 	const bool dumping = DebugDumpBeginRenderExec(buf.FrameSeq(), isReplay);
 	const bool manual = g_manualTrace.load(std::memory_order_relaxed);
 	DebugDriveScope drive(manual && !preserveReplay ? g_debugCaptureId.load(std::memory_order_acquire) : 0u,
@@ -171,7 +174,7 @@ bool D3D11Executor::ExecuteFrame(const FrameCmdBuffer &buf, bool isReplay,
 	if (keepReplay) {
 		// Offscreen flush never renders to mainRtv and must not overwrite m_cachedMtInfo for the pinned Replay slot.
 	} else if (isReplay && m_cachedMtSeq == buf.FrameSeq() && m_cachedMtRtv == mainRtv &&
-	           m_cachedMtAoActive == (g_cfg.ambientOcclusion > 0u)) {
+	           m_cachedMtAoActive == (g_cfg.ambientOcclusion > 0u || (m_skyRequest & 255u))) {
 		mtInfo = m_cachedMtInfo;
 		mtHit  = true;
 	}
@@ -184,7 +187,7 @@ bool D3D11Executor::ExecuteFrame(const FrameCmdBuffer &buf, bool isReplay,
 		mainRtv->GetResource(&mainColorRes);
 	if (!keepReplay && !mtHit) {
 		mtInfo = AnalyzeMainTarget(buf, mainRtv, mainColorRes, !isReplay);
-		if (!isReplay) { m_cachedMtInfo = mtInfo; m_cachedMtSeq = buf.FrameSeq(); m_cachedMtRtv = mainRtv; m_cachedMtAoActive = (g_cfg.ambientOcclusion > 0u); }
+		if (!isReplay) { m_cachedMtInfo = mtInfo; m_cachedMtSeq = buf.FrameSeq(); m_cachedMtRtv = mainRtv; m_cachedMtAoActive = (g_cfg.ambientOcclusion > 0u || (m_skyRequest & 255u)); }
 	}
 	const bool effReusesOff = mtInfo.reusesOffscreenRt && !(isReplay && mtInfo.smallOffReuseOk);
 	const bool effBindsMain2 = (isReplay && !effReusesOff) ? mtInfo.replayBindsMainAsSrv : mtInfo.bindsMainAsSrv;
@@ -1114,6 +1117,37 @@ bool D3D11Executor::ExecuteFrame(const FrameCmdBuffer &buf, bool isReplay,
 			break;
 		}
 		if (m_recordingReplayCl && m_clAbort) break;
+		// VsBlit emits Z=0, exactly the reversed-Z clear value. Draw only uncovered samples
+		// after opaque world geometry and before UI, never into a reflection or a menu.
+		if (skyShader && !m_prepSkipDraw && mtInfo.has3dAoWorld && cmdOff == mtInfo.last3dAoCmdOff &&
+		    m_curRtv && m_curRtv == effectiveMainRtv && m_curDsv && !m_hudCapturing &&
+		    m_skyCb && m_skyBlend && m_skyDs && m_blitRast && m_vp.X == 0 && m_vp.Y == 0 &&
+		    m_vp.Width == m_curRtW && m_vp.Height == m_curRtH && m_curRtW && m_curRtH) {
+			flushSimDynPrimBatch();
+			if (m_recordingReplayCl) {
+				m_clSkyView = mtInfo.last3dView; m_clSkyProj = mtInfo.last3dProj;
+				m_clSkyWidth = m_curRtW; m_clSkyHeight = m_curRtH;
+			}
+			if (m_recordingReplayCl || UploadSky(liveViewOverride ? *liveViewOverride : mtInfo.last3dView,
+			    mtInfo.last3dProj, m_curRtW, m_curRtH, liveViewOverride ? projScale : 1.0f, &m_curRepMapCnt)) {
+				mainCopiedToSrc = false;
+				const D3D11_VIEWPORT skyVp{0, 0, static_cast<float>(m_curRtW), static_cast<float>(m_curRtH), 0, 1};
+				m_ctx->RSSetViewports(1, &skyVp);
+				m_ctx->RSSetState(m_blitRast);
+				m_ctx->OMSetRenderTargets(1, &m_curRtv, m_dsvBoundRo ? m_curRoDsv : m_curDsv);
+				m_ctx->OMSetDepthStencilState(m_skyDs, 0);
+				m_ctx->OMSetBlendState(m_skyBlend, nullptr, 0xFFFFFFFFu);
+				m_ctx->IASetInputLayout(nullptr);
+				m_ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+				m_ctx->VSSetShader(m_shaders.vsBlit, nullptr, 0);
+				m_ctx->PSSetConstantBuffers(11, 1, &m_skyCb);
+				m_ctx->PSSetShader(skyShader, nullptr, 0);
+				m_ctx->Draw(3, 0);
+				const bool restoreWritableDepth = m_dsvBoundRo;
+				InvalidateBindCache();
+				if (restoreWritableDepth) m_ctx->OMSetRenderTargets(1, &m_curRtv, m_curDsv);
+			}
+		}
 		if (!m_prepSkipDraw && g_cfg.ambientOcclusion > 0u && mtInfo.has3dAoWorld && cmdOff == mtInfo.last3dAoCmdOff && m_curRtv == effectiveMainRtv && m_curDsSrv) {
 			flushSimDynPrimBatch(); mainCopiedToSrc = false;
 			if (m_gpuProfActive) SwitchGpuProfBucket(GpuProfBucket::Off);

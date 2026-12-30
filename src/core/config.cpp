@@ -1,5 +1,6 @@
 // Copyright (c) 2026 Softik Inquisitor (https://t.me/softik_inquisitor). SPDX-License-Identifier: CC-BY-NC-SA-4.0 (see LICENSE).
 #include "config.h"
+#include "sky.h"
 #include "config_defaults.h"
 #include "samp_detect.h"
 
@@ -189,6 +190,8 @@ void WriteIniUtf8(bool onlyIfMissing)
 			"\r\n"
 			"; Extra player & car tick after a slow world tick: -1 = auto (off under Wine), 0 = off, 1 = on (/mc rescue)\r\n"
 			"PedTickRescue=%d\r\n"
+			"; /mc sky 1-10, 0 = off\r\n"
+			"SkyPreset=%u\r\n"
 			"\r\n"
 			"; FPS reported to SA-MP server via DrunkLevel (INI-only): 0 = SimHz (vanilla) [default], -1 = real RenderFPS (up to 250), 1-10000 = custom FPS\r\n"
 			"ServerFps=%d\r\n"
@@ -243,6 +246,7 @@ void WriteIniUtf8(bool onlyIfMissing)
 			g_cfg.simHz,
 			g_cfg.pedTickHz,
 			g_cfg.pedTickRescue,
+			sky::Current(),
 			g_cfg.serverFps,
 			g_cfg.logEnabled ? 1u : 0u,
 			g_cfg.startupDiagnostics ? 1u : 0u,
@@ -363,6 +367,8 @@ void WriteIniUtf8(bool onlyIfMissing)
 			"\r\n"
 			"; Лишний такт персонажа и авто после медленного такта мира: -1 = авто (в Wine выключен), 0 = выкл, 1 = вкл (/mc rescue)\r\n"
 			"PedTickRescue=%d\r\n"
+			"; /mc sky 1-10, 0 = off\r\n"
+			"SkyPreset=%u\r\n"
 			"\r\n"
 			"; FPS, отправляемый на сервер SA-MP через DrunkLevel (только в INI): 0 = по тику SimHz [по умолчанию], -1 = реальный RenderFPS (до 250), 1-10000 = свой FPS\r\n"
 			"ServerFps=%d\r\n"
@@ -417,6 +423,7 @@ void WriteIniUtf8(bool onlyIfMissing)
 			g_cfg.simHz,
 			g_cfg.pedTickHz,
 			g_cfg.pedTickRescue,
+			sky::Current(),
 			g_cfg.serverFps,
 			g_cfg.logEnabled ? 1u : 0u,
 			g_cfg.startupDiagnostics ? 1u : 0u,
@@ -625,6 +632,7 @@ void LoadConfig()
 	auto getBool = [&](const wchar_t *kW, const char *kA, int def) {
 		return readIniInt(kW, kA, def) != 0;
 	};
+	sky::Set(readIniInt(L"SkyPreset", "SkyPreset", 0));
 	g_cfg.enabled = getBool(L"Enabled", "Enabled", 1);
 	if (!g_cfg.enabled) return;
 
@@ -796,6 +804,7 @@ void ResetConfigDefaults()
 	Config defaults{};
 	defaults.simHz = DetectDefaultSimHz();
 	ApplyConfigDefaults(g_cfg, defaults);
+	sky::Set(0);
 	g_maxFpsAtomic.store(g_cfg.maxFps, std::memory_order_relaxed);
 	SaveConfig();
 }

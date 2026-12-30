@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Softik Inquisitor (https://t.me/softik_inquisitor). SPDX-License-Identifier: CC-BY-NC-SA-4.0 (see LICENSE).
 #include "d3d11_shaders.h"
 #include "shader_cache.h"
+#include "sky_shader.h"
 #include "../core/debug_diag.h"
 #include "../core/delay_load_guard.h"
 #include "../core/log.h"
@@ -969,6 +970,10 @@ bool FfpShaders::Init(ID3D11Device *dev)
 		Shutdown();
 		return false;
 	}
+	std::vector<uint8_t> skyDxbc;
+	if (!CompileHlsl(kSkyHlsl, sizeof(kSkyHlsl) - 1u, "PsSky", "ps_5_0", skyDxbc) ||
+	    FAILED(dev->CreatePixelShader(skyDxbc.data(), skyDxbc.size(), nullptr, &psSky)))
+		LogInfo("Animated sky unavailable: PsSky creation failed");
 	ShaderCacheFlush();
 	return true;
 }
@@ -978,6 +983,7 @@ void FfpShaders::Shutdown()
 	ShaderCacheFlush();
 	if (vs3d)            { vs3d->Release();            vs3d            = nullptr; }
 	if (vsRhw)           { vsRhw->Release();           vsRhw           = nullptr; }
+	if (psSky)             { psSky->Release();             psSky             = nullptr; }
 	if (psFfp)             { psFfp->Release();             psFfp             = nullptr; }
 	if (psFfpATMsaa)       { psFfpATMsaa->Release();       psFfpATMsaa       = nullptr; }
 	if (psFfpTexModNoAT)   { psFfpTexModNoAT->Release();   psFfpTexModNoAT   = nullptr; }

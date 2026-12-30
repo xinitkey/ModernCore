@@ -6,6 +6,7 @@
 #include "d3d11_resources.h"
 #include "d3d11_shaders.h"
 #include "hbao_pass.h"
+#include "sky_frame.h"
 #include "stream_freq_map.h"
 #include "retained_gpu.h"
 #include "texture_device_loss.h"
@@ -692,7 +693,7 @@ private:
 		bool             has3dAoWorld = false, mainIsMsaa = false, hasUnsafeDynamicPreDraw = false;
 		uint32_t         mainSampleCount = 1u;
 		uint32_t         last3dAoCmdOff = UINT32_MAX, msaa2dStartOff = UINT32_MAX;
-		D3DMATRIX        last3dProj{}; float last3dFogEnd = 0.0f;
+		D3DMATRIX        last3dView{}, last3dProj{}; float last3dFogEnd = 0.0f;
 		uint32_t         liveStretchOffs[16] = {}, liveStretchCount = 0; // 0xFFFFFFFFu = overflow
 		uint32_t         deadStretchOffs[16] = {}, deadStretchCount = 0;
 		ID3D11Resource  *smallOffRes[8] = {}; uint32_t smallOffCount = 0u;
@@ -765,6 +766,15 @@ private:
 	ID3D11Device         *m_dev  = nullptr; // [RenderThread]
 	ID3D11DeviceContext  *m_ctx  = nullptr; // [RenderThread]
 	ID3D11DeviceContext1 *m_ctx1 = nullptr; // [RenderThread] FL 11.1 sub-range CB ring
+	// [RenderThread] A recorded list binds the same buffer, refreshed on each execution.
+	bool UploadSky(const D3DMATRIX &view, const D3DMATRIX &proj, uint32_t w, uint32_t h,
+	               float scale, uint32_t *maps);
+	SkyPose m_skyPose{};
+	uint32_t m_skyRequest = 0, m_clSkyRequest = 0, m_clSkyWidth = 0, m_clSkyHeight = 0;
+	D3DMATRIX m_clSkyView{}, m_clSkyProj{};
+	ID3D11Buffer *m_skyCb = nullptr;
+	ID3D11DepthStencilState *m_skyDs = nullptr;
+	ID3D11BlendState *m_skyBlend = nullptr;
 	FfpShaders            m_shaders;
 	RetainedGpuRenderer   m_retained;
 	WorldTextGpuRenderer  m_worldText;

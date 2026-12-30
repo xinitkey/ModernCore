@@ -8,6 +8,7 @@
 #include "../core/debug_session.h"
 #include "../core/log.h"
 #include <algorithm>
+#include <chrono>
 #include <math.h>
 #include <stddef.h>
 #include <string.h>
@@ -196,6 +197,7 @@ void D3D11Executor::Shutdown()
 	rel(m_upVb); rel(m_upIb); rel(m_fanIb); rel(m_dummyVb);
 	rel(m_blitSmp); rel(m_blitPointSmp); rel(m_blitBlend); rel(m_clearNoColor); rel(m_cursorBlend);
 	rel(m_hudCompBlend); rel(m_cfFoldBlend);
+	rel(m_skyCb); rel(m_skyDs); rel(m_skyBlend);
 	rel(m_blitDs); rel(m_clearDsZ); rel(m_clearDsS); rel(m_clearDsZS); rel(m_blitRast); rel(m_unboundTexSrv);
 	rel(m_curRtRes); rel(m_ctx1); rel(m_gammaLutSrv); rel(m_gammaLutTex);
 	ReleaseHudLayers();
@@ -703,10 +705,27 @@ ID3D11Buffer *D3D11Executor::ResolveReplayClPassMotionSlot(uint32_t motionId, co
 	return m_cbPassMotionSlots[idx];
 }
 
+bool D3D11Executor::UploadSky(const D3DMATRIX &view, const D3DMATRIX &proj, uint32_t w, uint32_t h,
+                              float scale, uint32_t *maps)
+{
+	const SkyCamera camera{
+		{view._11, view._21, view._31}, {view._12, view._22, view._32}, {view._13, view._23, view._33},
+		proj._11 * scale, proj._22 * scale, proj._31, proj._32, 0, 0, static_cast<float>(w), static_cast<float>(h)
+	};
+	const auto now = std::chrono::steady_clock::now().time_since_epoch();
+	const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(now).count();
+	SkyFrame cb{};
+	return MakeSkyFrame(cb, m_skyPose, camera, m_skyRequest, static_cast<uint64_t>(ms)) &&
+	       MapWriteDiscardCl(m_ctx, m_skyCb, &cb, sizeof(cb), maps);
+}
+
 bool D3D11Executor::UploadReplayClCbs(const D3DMATRIX *liveViewOverride, float projScale, float radarDYaw,
                                       float subTickBackAlpha, bool firstUpload, uint32_t frameSeq, uint32_t &outMaps)
 {
 	if (m_retainedReady && !m_retained.UpdateReplayClFrameCbs(m_ctx, liveViewOverride, projScale, subTickBackAlpha, firstUpload, frameSeq, &outMaps))
+		return false;
+	if (m_clSkyWidth && !UploadSky(liveViewOverride ? *liveViewOverride : m_clSkyView, m_clSkyProj,
+	                               m_clSkyWidth, m_clSkyHeight, liveViewOverride ? projScale : 1.0f, &outMaps))
 		return false;
 	if (m_clUsesWorldText) {
 		const D3DMATRIX &wtView = (m_clWtLiveView && liveViewOverride) ? *liveViewOverride : m_clWtFallbackView;
@@ -852,6 +871,7 @@ bool D3D11Executor::TryExecuteReplayCl(const FrameCmdBuffer &buf, bool isReplay,
 		return false;
 	ID3D11RenderTargetView *wantRtv = m_replayClDirectBb ? overrideMainRtv : mainRtv;
 	const bool curLivePose = mc::retained::HasLocalLivePoseForFrame(buf.FrameSeq());
+	if (m_clSkyRequest != m_skyRequest) { InvalidateReplayCl(); return false; }
 	if (m_replayClSeq != buf.FrameSeq() || m_replayClRtv != wantRtv || !wantRtv || (m_replayClUsedMsaa2d && !m_msaa2dSrv) || (liveViewOverride != nullptr) != m_clRecordedWithLiveView || curLivePose != m_clRecordedWithLivePose || m_clHbaoQuality != g_cfg.ambientOcclusion) {
 		if (IsDebugSessionActive()) DebugSessionRecordClInvalidation(buf.FrameSeq(), (m_clHbaoQuality != g_cfg.ambientOcclusion) ? "hbao" : ((curLivePose != m_clRecordedWithLivePose) ? "livePose" : ((m_replayClSeq != buf.FrameSeq()) ? "seq" : ((m_replayClRtv != wantRtv) ? "rtv" : "liveView"))));
 		InvalidateReplayCl(); return false;
@@ -929,6 +949,7 @@ void D3D11Executor::BeginReplayClRecordCtx(const FrameCmdBuffer &buf, const Main
 	}
 	// A NO_OVERWRITE map may only follow a DISCARD of that resource in this recording.
 	for (auto &info : m_dynBufStats) info.clDiscardRecorded = false;
+	m_clSkyWidth = 0u; m_clSkyRequest = m_skyRequest;
 	m_recordingReplayCl = true; m_clAbort = false; m_clAbortReason = nullptr;
 	m_clVsFrameSlotCount = 0u; m_clPassMotionSlotCount = 0u;
 	m_clHasTrans = false; m_clHasRadar = false; m_clCulledAnyPass = false;

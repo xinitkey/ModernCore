@@ -1657,6 +1657,7 @@ int main()
 	mc::gfx::FfpShaders ffpSh{};
 	mc::gfx::RetainedShaders retSh{};
 	Check(ffpSh.Init(dev), "FfpShaders::Init(WARP)");
+	Check(ffpSh.psSky != nullptr, "Animated sky pixel shader created on WARP");
 	Check(InitRetainedTestShaders(dev, retSh), "InitRetainedTestShaders(WARP)");
 
 	if (g_fails == 0) {

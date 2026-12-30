@@ -6,6 +6,7 @@
 #include "../sim/arizona_graphics.h"
 #include "../sim/subtick_policy.h"
 #include "../core/config.h"
+#include "../core/sky.h"
 #include "../core/debug_session.h"
 #include "../core/full_log.h"
 #include "../core/log.h"
@@ -43,6 +44,7 @@ void SendMcCommandList()
 		SendMcChatInfo("{FF6EC7}/mc cam {FFFFFF}[0|1] {CCCCCC}- 0ms RawInput camera + GPU motion interp | {FF6EC7}/mc fse {FFFFFF}[0|1] {CCCCCC}- Exclusive Fullscreen");
 		SendMcChatInfo("{FF6EC7}/mc shadows {FFFFFF}<on|off>{CCCCCC}, {FF6EC7}/mc hdr {FFFFFF}<on|off> {CCCCCC}- Arizona effects; both off = fast buildings");
 		SendMcChatInfo("{FF6EC7}/mc keep {FFFFFF}<on|off> {CCCCCC}- do not redraw finished shadows and reflections between ticks");
+		SendMcChatInfo("{FF6EC7}/mc sky {FFFFFF}<1-10 | next | prev | here | list | off>");
 		SendMcChatInfo("{FF6EC7}/mc rescue {FFFFFF}<on|off|auto> {CCCCCC}- extra player & car tick after a slow one (auto = off under Wine)");
 		SendMcChatInfo("{FF6EC7}/mc debug {FFFFFF}[rage] [sec] [note] {CCCCCC}- save a report in ModernCore.log, rage adds frame history");
 		SendMcChatInfo("{FF6EC7}/mc log {FFFFFF}[0|1] {CCCCCC}- append full tick/frame/resource trace to ModernCore.log (session only)");
@@ -58,6 +60,7 @@ void SendMcCommandList()
 		SendMcChatInfo("{FF6EC7}/mc cam {FFFFFF}[0|1] {CCCCCC}- 0ms камера + GPU интерполяция | {FF6EC7}/mc fse {FFFFFF}[0|1] {CCCCCC}- Exclusive Fullscreen");
 		SendMcChatInfo("{FF6EC7}/mc shadows {FFFFFF}<on|off>{CCCCCC}, {FF6EC7}/mc hdr {FFFFFF}<on|off> {CCCCCC}- эффекты Arizona; оба off = быстрые здания");
 		SendMcChatInfo("{FF6EC7}/mc keep {FFFFFF}<on|off> {CCCCCC}- не рисовать готовые тени и отражения заново между тиками");
+		SendMcChatInfo("{FF6EC7}/mc sky {FFFFFF}<1-10 | next | prev | here | list | off>");
 		SendMcChatInfo("{FF6EC7}/mc rescue {FFFFFF}<on|off|auto> {CCCCCC}- лишний такт персонажа/авто после медленного (auto = выкл в Wine)");
 		SendMcChatInfo("{FF6EC7}/mc debug {FFFFFF}[rage] [сек] [описание] {CCCCCC}- сохранить отчёт в ModernCore.log, rage добавит кадры");
 		SendMcChatInfo("{FF6EC7}/mc log {FFFFFF}[0|1] {CCCCCC}- писать подробный лог тиков/кадров/ресурсов в ModernCore.log (на эту сессию)");
@@ -93,6 +96,36 @@ void __cdecl hkCmdMc(const char *arg)
 	LogInfo("SampCmd: /%s '%s'", g_cfg.chatCommandName, arg);
 	if (arg[0] == '\0' || _stricmp(arg, "help") == 0) {
 		SendMcCommandList();
+		return;
+	}
+	if (_strnicmp(arg, "sky", 3) == 0 && (!arg[3] || arg[3] == ' ' || arg[3] == '\t')) {
+		const char *sub = arg + 3;
+		while (*sub == ' ' || *sub == '\t') ++sub;
+		const int old = static_cast<int>(sky::Current());
+		const int id = sky::Parse(sub, old);
+		if (id == sky::kInvalid) {
+			SendMcChatInfo("{FF6EC7}/mc sky {FFFFFF}<1-10 | next | prev | here | list | off>");
+			return;
+		}
+		char line[192]{};
+		if (id == sky::kList) {
+			for (int i = 1; i <= 6; i += 5) {
+				_snprintf_s(line, sizeof(line), _TRUNCATE, "{8CDEFF}%d %s   %d %s   %d %s   %d %s   %d %s",
+					i, sky::kNames[i], i+1, sky::kNames[i+1], i+2, sky::kNames[i+2],
+					i+3, sky::kNames[i+3], i+4, sky::kNames[i+4]);
+				SendMcChatInfo(line);
+			}
+			SendMcChatInfo("{FF6EC7}/mc sky {FFFFFF}<1-10 | next | prev | here | off>");
+		} else {
+			sky::Set(id);
+			if (id != old) SaveConfig();
+			LogInfo("SkyPreset=%d (%s)", id, sky::kNames[id]);
+		}
+		const int shown = id < 0 ? old : id;
+		_snprintf_s(line, sizeof(line), _TRUNCATE, g_cfg.language == 0u ?
+			"{FF6EC7}<ModernCore> {FFFFFF}Небо {A8FFB0}%d / %s" :
+			"{FF6EC7}<ModernCore> {FFFFFF}Sky {A8FFB0}%d / %s", shown, sky::kNames[shown]);
+		SendMcChatInfo(line);
 		return;
 	}
 	if (_stricmp(arg, "menu") == 0) {

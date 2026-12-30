@@ -63,6 +63,8 @@ int main(int argc, char **argv)
 	const std::string wtFile   = ReadFile("src\\gfx\\world_text_gpu.cpp");
 	const std::string ovFile   = ReadFile("src\\ui\\overlay_renderer.cpp");
 
+	const std::string sky = ExtractRaw(ReadFile("src\\gfx\\sky_shader.h"), "kSkyHlsl", "HLSL");
+	if (sky.empty()) return 1;
 	const std::string ffpVs  = ExtractRaw(ffpFile,  "kFfpVsHlsl",          "HLSL");
 	const std::string ffpPs  = ExtractRaw(ffpFile,  "kFfpPsHlsl",          "HLSL");
 	const std::string ret1A  = ExtractRaw(retFile,  "kRetainedHlslPart1A", "HLSL");
@@ -82,6 +84,7 @@ int main(int argc, char **argv)
 	}
 
 	std::vector<Job> jobs = {
+		{ "PsSky",                       "ps_5_0", &sky },
 		{ "VsFfp3D",                     "vs_5_0", &ffpVs },
 		{ "VsFfpRHW",                    "vs_5_0", &ffpVs },
 		{ "PsFfp",                       "ps_5_0", &ffpPs },

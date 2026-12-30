@@ -16,6 +16,7 @@ struct HudTileVert {
 struct FfpShaders {
 	ID3D11VertexShader  *vs3d            = nullptr;
 	ID3D11VertexShader  *vsRhw           = nullptr;
+	ID3D11PixelShader   *psSky           = nullptr;
 	ID3D11PixelShader   *psFfp           = nullptr;
 	ID3D11PixelShader   *psFfpATMsaa     = nullptr;
 	ID3D11PixelShader   *psFfpTexModNoAT = nullptr;

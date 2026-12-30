@@ -45,7 +45,7 @@ Built for **GTA:SA 1.0 US & SA-MP** (<!-- AUTO:version -->`ModernCore v1.5`<!-- 
 
 GTA: San Andreas is a 2004 single-threaded DirectX 9 game. On a modern PC in crowded areas or big PvP fights, your GPU sits at 10-15% usage while one CPU core chokes on 2,000 draw calls per frame, old DX9 driver emulation, and PS2-era CPU occlusion. Even if you somehow push 300+ FPS, physics, swimming, and car braking break because game logic is hardcoded to 1 frame = 1 tick.
 
-**ModernCore** is a standalone x86 `.asi` plugin (<!-- AUTO:lines -->100,213 lines<!-- /AUTO:lines --> of C++20 and HLSL) for **GTA:SA 1.0 US and SA-MP** that moves the entire game onto Direct3D 11.1, splits simulation from rendering, and moves world batching and occlusion onto the GPU.
+**ModernCore** is a standalone x86 `.asi` plugin (<!-- AUTO:lines -->106,517 lines<!-- /AUTO:lines --> of C++20 and HLSL) for **GTA:SA 1.0 US and SA-MP** that moves the entire game onto Direct3D 11.1, splits simulation from rendering, and moves world batching and occlusion onto the GPU.
 
 No texture downscaling, no deleted map objects, and **no frame generation**. Every frame at 1500-3000+ FPS is a real 3D frame rendered with live 1000 Hz mouse input and GPU-interpolated vehicles, wheels, peds, and particles.
 
@@ -123,6 +123,22 @@ Works like Minecraft or CS2:
 
 On supported clients, change `/mc` in the **Chat command** field next to the menu hotkey. Enter the name without `/` and press Enter. ModernCore saves it as `ChatCommand` in `ModernCore.ini`.
 
+### Animated skies
+
+Build the local `feature/animated-skies` branch to use this feature. The upstream archive does not include it. On clients with ModernCore chat support try `/mc sky 1` for a butterfly.
+
+| Command | Action |
+| --- | --- |
+| `/mc sky` or `/mc sky list` | Show all names and the current choice |
+| `/mc sky 1` … `/mc sky 10` | Pick a scene by number or name |
+| `/mc sky next` and `/mc sky prev` | Cycle through scenes |
+| `/mc sky here` | Restart the scene in the current viewing direction |
+| `/mc sky off` or `/mc sky 0` | Restore the standard sky |
+
+Names in order are `moth`, `prism`, `dragon`, `eclipse`, `clock`, `aurora`, `saturn`, `lotus`, `eye` and `jelly`.
+
+Look just above the horizon. The scene stays anchored as you turn. The selection is saved as `SkyPreset` in the `[ModernCore]` section of `ModernCore.ini`. The default and reset value is `0`. This pass draws only over uncovered depth in the main view. It leaves object lighting and reflections unchanged. Other sky mods can cover the effect.
+
 ### Chat commands
 
 | Command | What it does |
@@ -182,14 +198,14 @@ Built with `/W4 /WX /GR- /EHs-c-`.
 <!-- AUTO:tree -->
 ```text
 src/
-  core/  config, logging, boot sentinel, auto-degrade (L0-L5), SA-MP hooks, profiler  (83 files, 17,636 lines)
-  gfx/  D3D9Bridge, D3D11.1 executor, shader transpiler, Mega-Draw, Hi-Z, HBAO, HUD cache  (135 files, 50,106 lines)
+  core/  config, logging, boot sentinel, auto-degrade (L0-L5), SA-MP hooks, profiler  (95 files, 18,381 lines)
+  gfx/  D3D9Bridge, D3D11.1 executor, shader transpiler, Mega-Draw, Hi-Z, HBAO, HUD cache  (150 files, 51,845 lines)
   input/  1000 Hz RawInput thread, camera orbit & aim transition math  (9 files, 2,875 lines)
-  retained/  RenderWare leaf capture (buildings, cars, skinned peds, Im3D, World2D anchors)  (41 files, 13,630 lines)
-  sim/  decoupled loop, subtick engine, SSE2 math, O(1) model hash, CPU optimizations  (44 files, 11,354 lines)
-  ui/  in-game F12 menu & D3D11 telemetry HUD  (10 files, 3,942 lines)
-  Total: 323 files, 100,213 lines
-  Tests: 276
+  retained/  RenderWare leaf capture (buildings, cars, skinned peds, Im3D, World2D anchors)  (42 files, 14,098 lines)
+  sim/  decoupled loop, subtick engine, SSE2 math, O(1) model hash, CPU optimizations  (76 files, 14,365 lines)
+  ui/  in-game F12 menu & D3D11 telemetry HUD  (10 files, 4,198 lines)
+  Total: 383 files, 106,517 lines
+  Tests: 300
 ```
 <!-- /AUTO:tree -->
 
