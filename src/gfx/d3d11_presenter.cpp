@@ -720,6 +720,8 @@ void D3D11Presenter::PresentBackbuffer(ID3D11ShaderResourceView *colorSrv, bool 
 		return;
 	}
 
+	if (fromReplay && KeepFromScreen(endRepTs)) return;
+
 	m_lastPresentDirectBb = (colorSrv == nullptr);
 	// When colorSrv == nullptr, Execute() already rendered directly into m_bbRtv (zero 1080p CopyResource!).
 	if (colorSrv) {

@@ -195,6 +195,7 @@ private:
 	void FinishSwapResize(HRESULT hr, UINT width, UINT height);
 	void SyncGammaLutOnRenderThread();
 	HRESULT PresentSwapChain(UINT flags, bool fromReplay, bool recordPace, float &outPresMs, int64_t &outEndQpc);
+	bool    KeepFromScreen(bool endRepTs); // [RenderThread] a repeat the screen could not show anyway: finished, not handed over
 	bool ShouldBypassGpuPaceQuery(uint32_t cap, float fps) const;
 	uint32_t ComputeGpuPaceDepth(uint32_t cap, float fps) const;
 	bool WaitForGpuPaceSlot(uint32_t maxInFlight, bool yieldOnWork = true);
@@ -383,6 +384,8 @@ private:
 	int64_t                   m_lastFocusCheckQpc = 0;
 	uint32_t                  m_downsampleCounter = 0;
 	PresentFpsAccounting      m_presentFps{}; // [RenderThread]
+	ScreenHandover            m_handover{};   // [RenderThread]
+	std::atomic<uint32_t>     m_handedCount{0u}, m_keptCount{0u}; // [Atomic: Render->Main]
 	uint32_t                  m_hbCounter         = 0;
 	uint32_t                  m_localPresentBatch = 0;
 	uint32_t                  m_localReplayBatch  = 0;

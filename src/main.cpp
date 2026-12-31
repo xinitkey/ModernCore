@@ -490,6 +490,7 @@ void PublishSimViewToCamera(const D3DMATRIX &simView, const D3DMATRIX &simProj, 
 			mc::retained::TakeBuildingCaptureCounts(reached, captured);
 			mc::LogInfo("ARZ_GFX: shadows=%d hdr=%d buildings/s stock=%.0f fast=%.0f", az.shadows, az.hdr, reached / secs, captured / secs);
 		}
+		if (rd.kept) mc::LogInfo("SCREEN: frames/s handed over=%.0f kept=%.0f", rd.handed / secs, rd.kept / secs);
 		mc::LogInfo("STAT L=L%u Sim=%.1fHz(max=%.1fms) Render=%.1fFPS(avg=%.1f,1%%=%s,0.1%%=%s,max=%s,cap=%u) Replay/s=%.0f RTms=%.2f/%.2f/%.2f Gpu=%.2fms(R:%.2f S:%.2f C:%.2f F:%.2f O:%.2f L:%.2f M:%.2f) Focus=%d VA=%uMB | "
 		            "Draws/f: Rigid=%u Skin=%u Im3D=%u Pass=%u WT=%u | Cam: ok=%d mode=%d rawPkt/s=%.0f | "
 		            "Diag: il=%u shd=%u tex=%u haz=%u rb=%u oom=%u peak=%uKB dxgi=%u fnt=%u/%u/%u cam=%u/%u/%u | "

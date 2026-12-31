@@ -559,6 +559,7 @@ struct ReplayDiagStats {
 	uint32_t repMapCalls   = 0u;
 	uint32_t hudSavedDraws = 0u;
 	uint32_t wsdCount      = 0u;
+	uint32_t handed = 0u, kept = 0u; // frames given to the screen, frames it could not have shown (a Mac)
 	uint8_t  directToBb    = 0u;
 	uint8_t  cfFolded      = 0u;
 	uint8_t  hudCached     = 0u;

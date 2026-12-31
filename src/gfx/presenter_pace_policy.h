@@ -346,6 +346,27 @@ struct GpuPaceDepthPolicy {
 	}
 };
 
+// Which of the finished frames are handed over to the screen on a Mac. The window server puts every one of them on the
+// screen, and there are three pictures to hand over in all. A 60 Hz screen was given 440 a second: the server spent half
+// a core on them, and whenever it had all three the next frame waited for the screen to turn over, 12 to 20 ms, several
+// times a second. The frames between are drawn and counted as before, they only are not handed over. The frame of a new
+// tick always is: nothing newer may follow it for a while.
+struct ScreenHandover {
+	static constexpr uint32_t kPerRefresh = 3u;
+
+	int64_t  lastQpc = 0;
+	uint32_t handed = 0u, kept = 0u; // since the last look at them
+
+	bool Due(int64_t now, int64_t freq, uint32_t refreshHz, bool fromReplay) noexcept
+	{
+		const int64_t hz   = (std::clamp)(refreshHz, 60u, 240u);
+		const bool    due  = !fromReplay || lastQpc == 0 || now < lastQpc || (now - lastQpc) * hz * kPerRefresh >= freq;
+		if (due) { lastQpc = now; ++handed; }
+		else     { ++kept; }
+		return due;
+	}
+};
+
 enum class VsyncRecoverAction : uint8_t {
 	kNone              = 0u,
 	kRefreshSwapChain  = 1u,

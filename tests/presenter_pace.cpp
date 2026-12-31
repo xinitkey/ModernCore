@@ -647,6 +647,37 @@ static void TestFpsBalance()
 	Check(!b.Update(false, 60u, 22.0f) && b.streak == 0u, "switched off it ends at once");
 }
 
+static void TestScreenHandover()
+{
+	static constexpr int64_t second = 10000000;
+	auto share = [](uint32_t fps, uint32_t hz, uint32_t ticks) {
+		ScreenHandover s;
+		int64_t longest = 0, last = 1;
+		uint32_t tick = 0u;
+		for (uint32_t i = 0; i < fps; ++i) {
+			const int64_t now = 1 + second * i / fps;
+			const bool isTick = ticks && i * ticks / fps >= tick;
+			if (isTick) ++tick;
+			if (!s.Due(now, second, hz, !isTick)) continue;
+			longest = (std::max)(longest, now - last);
+			last = now;
+		}
+		Check(s.handed + s.kept == fps, "every frame is counted once");
+		Check(longest <= second / (hz * ScreenHandover::kPerRefresh) + 2 * second / fps, "the screen never waits long for a new picture");
+		return s.handed;
+	};
+	const uint32_t at60 = share(440u, 60u, 0u), at120 = share(440u, 120u, 0u), withTicks = share(440u, 60u, 60u);
+	Check(at60 >= 60u * 2u && at60 <= 60u * ScreenHandover::kPerRefresh, "a 60 Hz screen gets only what it can show");
+	Check(at120 > at60, "a faster screen gets more");
+	Check(withTicks >= at60 && withTicks <= at60 + 60u, "new ticks are not lost");
+	Check(share(100u, 60u, 0u) == 100u, "a slow game keeps nothing back");
+
+	ScreenHandover s;
+	Check(s.Due(500, second, 60u, true) && !s.Due(600, second, 60u, true) && s.Due(601, second, 60u, false), "a new tick goes at once");
+	Check(!s.Due(700, second, 60u, true) && s.Due(100, second, 60u, true), "a clock that went back stops nothing");
+	Check(s.Due(100 + second / 60, second, 0u, true), "an unknown screen counts as one of 60 Hz");
+}
+
 int main()
 {
 	TestFpsBalance();
@@ -666,6 +697,7 @@ int main()
 	TestReplaySampling();
 	TestReplayBlockTrace();
 	TestSimAndReplayLeadAlignment();
+	TestScreenHandover();
 	if (!failures) std::puts("Presenter pace policy: PASS");
 	return failures ? 1 : 0;
 }

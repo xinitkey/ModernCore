@@ -326,6 +326,36 @@ bool D3D11Presenter::ExecuteDecoupledReplay(bool sleepIfIdle, bool awaitingShade
 	return true;
 }
 
+bool D3D11Presenter::KeepFromScreen(bool endRepTs)
+{
+	if (!IsAppleMetal() || !m_ctx || m_isExclusiveFs.load(std::memory_order_acquire) || m_noTearFrames.load(std::memory_order_acquire) > 0)
+		return false;
+	LARGE_INTEGER now{};
+	QueryPerformanceCounter(&now);
+	if (m_handover.Due(now.QuadPart, m_qpcFreq, m_displayRefreshHz, true)) return false;
+
+	if (endRepTs && m_repTsEnd[m_repTsWriteIdx] && m_repTsDisjoint[m_repTsWriteIdx]) {
+		m_ctx->End(m_repTsEnd[m_repTsWriteIdx]);
+		m_ctx->End(m_repTsDisjoint[m_repTsWriteIdx]);
+		m_repTsIssued[m_repTsWriteIdx] = true;
+		m_repTsWriteIdx ^= 1u;
+	}
+	// The work still goes to the card, and the next frames still wait for its end.
+	const uint32_t paceSlot = static_cast<uint32_t>(m_gpuPaceIssuedSeq % static_cast<uint64_t>(kGpuPaceSlots));
+	if (m_gpuPaceEv[paceSlot]) {
+		m_ctx->End(m_gpuPaceEv[paceSlot]);
+		++m_gpuPaceIssuedSeq;
+	}
+	m_ctx->Flush();
+	if (g_pipelineHooks.frameShown) g_pipelineHooks.frameShown(m_ctx);
+	QueryPerformanceCounter(&now);
+	g_stallProgress.Present(static_cast<uint32_t>(GetTickCount64()), static_cast<uint32_t>(m_lastFrameId), true, true);
+	++m_localPresentBatch;
+	m_keptCount.fetch_add(1u, std::memory_order_relaxed);
+	UpdateRenderFps(m_lastRepExecMs, 0.0f, now.QuadPart, true, S_OK);
+	return true;
+}
+
 HRESULT D3D11Presenter::PresentSwapChain(UINT flags, bool fromReplay, bool recordPace, float &outPresMs, int64_t &outEndQpc)
 {
 	outPresMs = 0.0f;
@@ -351,6 +381,8 @@ HRESULT D3D11Presenter::PresentSwapChain(UINT flags, bool fromReplay, bool recor
 	bool retried = false;
 	LARGE_INTEGER tp0{}, tp1{};
 	QueryPerformanceCounter(&tp0);
+	if (!fromReplay) m_handover.Due(tp0.QuadPart, m_qpcFreq, m_displayRefreshHz, false);
+	m_handedCount.fetch_add(1u, std::memory_order_relaxed);
 	m_inPresent.store(true, std::memory_order_release);
 	HRESULT hr = m_swapChain->Present(syncInt, flags);
 	if (hr == DXGI_ERROR_INVALID_CALL) {
@@ -486,6 +518,8 @@ void D3D11Presenter::GetReplayDiagStats(ReplayDiagStats &out)
 	out.repGpuMs  = m_repGpuMs.load(std::memory_order_relaxed);
 	out.avgWaitMs = m_avgWaitMs.load(std::memory_order_relaxed);
 	out.wsdCount  = m_wsdCount.exchange(0u, std::memory_order_relaxed);
+	out.handed    = m_handedCount.exchange(0u, std::memory_order_relaxed);
+	out.kept      = m_keptCount.exchange(0u, std::memory_order_relaxed);
 }
 
 void D3D11Presenter::UpdateRenderFps(float frameExecMs, float presMs, int64_t nowQpc, bool fromReplay, HRESULT result)
