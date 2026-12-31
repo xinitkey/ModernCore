@@ -178,7 +178,9 @@ float3 localLighting(float3 pos,float3 n,float3 eye,float3 diffuse,float gloss,b
 			float cone=color.w>0. ? smoothstep(.50,.98,-dot(worldL,lights[idx].dir.xyz)) : 1.;
 			float attenuation=falloff*falloff*cone/(1.+.172*r2);
 			float highlight=pow(saturate(dot(n,unitVector(eye+L))),12.+68.*gloss);
-			float3 term=max(color.rgb,0.)*attenuation*nl*((.66*diffuse+.066)+(.13+1.25*gloss)*highlight);
+			// Right beside a lamp the reflection of a point would be a round spot: a real lamp has a size.
+			highlight*=r2/(r2+.7);
+			float3 term=max(color.rgb,0.)*attenuation*nl*((.66*diffuse+.066)+1.6*gloss*highlight);
 			float power=luminance(term);
 			if(power>strongest) {
 				keyTerm=term; keyDir=L; strongest=power; keyDistance=sqrt(r2);
@@ -250,8 +252,10 @@ float sunMapLight(Texture2D<float> map,int k,float3 q,float turn,float widest)
 	float inv=sunMap[k].right.w,texel=sunMap[k].centre.w,metres=sunMap[k].up.w;
 	// How far the thing in front is: a pole near the ground gives a sharp edge, a roof far above a soft one.
 	float gap=0.,found=0.;
-	[unroll] for(int i=0;i<4;++i) {
-		float4 d=q.z-map.GatherRed(sunPoint,q.xy+sunSpiral(i,4.,turn)*widest*inv);
+	[unroll] for(int i=0;i<6;++i) {
+		// Closer together in the middle, or a thin post slips through.
+		float a=2.39996323*float(i)+turn;
+		float4 d=q.z-map.GatherRed(sunPoint,q.xy+float2(cos(a),sin(a))*((float(i)+.4)/6.*widest*inv));
 		float4 hit=step(.04/metres,d);
 		gap+=dot(d,hit); found+=dot(hit,1.);
 	}
@@ -325,15 +329,19 @@ float4 relight(float2 pixel,bool ms)
 	float3 fill=lerp(float3(.925,.955,1.),skyTint.rgb,skyTint.w);
 	float3 hemi=lerp(float3(.56,.413,.32),fill,skyWeight);
 	float3 l=toView(sunVector.xyz);
-	float nl=saturate(dot(l,n));
+	// Leaves and grass: matte, and the sun shines through them, so their light wraps around.
+	float leaf=smoothstep(.02,.14,src.g-max(src.r,src.b));
+	float nl=saturate(lerp(dot(l,n),.34+.6*dot(l,n),leaf*sunWay.w));
 	float direct=nl*sunVector.w;
 	float shade=1.;
-	[branch] if(direct>.01 && z<80.) shade=visibility(p,n,l,min(4.,.85+z*.17),ms);
 	float real=sunWay.w;
-	[branch] if(direct>.01 && real>0.) shade=min(shade,lerp(1.,sunShadow(toWorld(p)+cameraOrigin.xyz,wn,nl,z,pixel),real));
+	[branch] if(direct>.01 && real>0.) shade=lerp(1.,sunShadow(toWorld(p)+cameraOrigin.xyz,wn,nl,z,pixel),real);
+	// The maps know the large shadows, so the short ray is left with the nearest ones: a kerb, a shoe, a door handle.
+	float touch=lerp(80.,26.,real);
+	[branch] if(shade>.02 && direct>.01 && z<touch) shade=min(shade,lerp(visibility(p,n,l,min(4.,.85+z*.17),ms),1.,real*smoothstep(.6*touch,touch,z)));
 	// Let warm grazing sunlight separate from cool skylight at dawn and sunset.
 	float grazing=1.-smoothstep(.04,.54,sunVector.z);
-	float3 solarTint=lerp(float3(1.,.958,.899),float3(1.29,.783,.49),grazing);
+	float3 solarTint=lerp(float3(1.04,.965,.86),float3(1.32,.80,.47),grazing);
 	float3 sunlight=lerp(solarTint,sunRadiance.rgb,.47);
 	float4 bounce=gatherBounce(pixel,p,n,ms);
 	float3 lit=diffuse*(.737+.172*hemi+.118*ambientLight.rgb);
@@ -344,7 +352,7 @@ float4 relight(float2 pixel,bool ms)
 	// With the maps the light of the sky and the light of the sun are two things: a shadow keeps the first and loses the second.
 	[branch] if(real>0.) {
 		float3 dome=lerp(float3(.49,.455,.43),lerp(float3(.50,.60,.76),fill*.68,skyTint.w*.55),skyWeight);
-		float3 split=diffuse*(dome*(1.-.5*bounce.a)+sunlight*(1.16*nl*shade));
+		float3 split=diffuse*(.88*dome*(1.-.5*bounce.a)+sunlight*(1.85*nl*shade));
 		lit=lerp(lit,split,real);
 	}
 	lit+=hemi*(.012+.014*night)*skyWeight*(.16+.84*saturate(brightness*5.));
@@ -352,7 +360,7 @@ float4 relight(float2 pixel,bool ms)
 
 	// No roughness buffer exists in D3D9. Keep the approximation deliberately weak on matte surfaces.
 	float contrast=max(src.r,max(src.g,src.b))-min(src.r,min(src.g,src.b));
-	float gloss=saturate(.084+.31*brightness+.25*contrast+.183*night);
+	float gloss=saturate(.084+.31*brightness+.25*contrast+.183*night)*(1.-.8*leaf);
 	float fresnel=pow(1.-facing,5.);
 	float3 halfDir=unitVector(l+eye);
 	float highlight=pow(saturate(dot(n,halfDir)),18.+72.*gloss);
