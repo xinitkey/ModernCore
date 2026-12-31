@@ -19,6 +19,7 @@
 #include "small_off_policy.h"
 
 #include <atomic>
+#include "light_guard.h"
 #include <d3d9.h>
 #include <d3d11.h>
 #include <d3d11_1.h>
@@ -790,12 +791,14 @@ private:
 	bool UploadLighting(const LightView &frame, const D3DMATRIX *live, float scale, uint32_t &maps);
 	bool PrepareLighting(DXGI_FORMAT format, bool msaa);
 	bool DrawLighting(const FrameCmdBuffer &buf, const MainTargetInfo &info, const D3DMATRIX *live, float scale);
+	bool DrawLightPass(const FrameCmdBuffer &buf, const MainTargetInfo &info, const D3DMATRIX *live, float scale);
 	bool BindLightingSources(const FrameCmdBuffer &buf); // false = no lamps at all
 	void ReleaseLighting();
 	void BeginSunTick(const FrameCmdBuffer &buf, const MainTargetInfo &info);
 	void EndSunTick();
 	bool m_lightActive = false, m_clLightActive = false;
 	bool m_lightFailed = false;
+	LightGuard m_lightGuard; // outlives the device
 	LightView m_clLightView{};
 	ID3D11Texture2D *m_lightColor = nullptr;
 	ID3D11ShaderResourceView *m_lightSrv = nullptr;

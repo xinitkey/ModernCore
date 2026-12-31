@@ -33,6 +33,7 @@ void D3D11Executor::ReleaseLighting()
 	drop(m_lightBlend);
 	for (auto &ps : m_lightPs) drop(ps);
 	m_lightFailed = false;
+	lighting::SetFailed(false);
 	m_clLightView = {};
 }
 
@@ -41,6 +42,7 @@ bool D3D11Executor::PrepareLighting(DXGI_FORMAT format, bool msaa)
 	const auto prepare = [&](ID3D11PixelShader *&ps, const char *entry) {
 		if (ps) return true;
 		m_lightWarm = false;
+		m_lightGuard.Building();
 		std::vector<uint8_t> dxbc;
 		return CompileHlsl(kLightShader, sizeof(kLightShader)-1u, entry, "ps_5_0", dxbc) &&
 		       SUCCEEDED(m_dev->CreatePixelShader(dxbc.data(), dxbc.size(), nullptr, &ps));
@@ -188,10 +190,24 @@ bool D3D11Executor::BindLightingSources(const FrameCmdBuffer &buf)
 	return any;
 }
 
-bool D3D11Executor::DrawLighting(const FrameCmdBuffer &buf, const MainTargetInfo &info,
+bool D3D11Executor::DrawLighting(const FrameCmdBuffer &buf, const MainTargetInfo &info, const D3DMATRIX *live, float scale)
+{
+	if (m_lightFailed) return false;
+	if (!m_lightGuard.Enter()) {
+		m_lightFailed = true;
+		lighting::SetFailed(true);
+		LogError("ModernLighting: it failed on this computer, the original lighting stays until the game is started again");
+		return false;
+	}
+	const bool drawn = DrawLightPass(buf, info, live, scale);
+	m_lightGuard.Leave();
+	return drawn;
+}
+
+bool D3D11Executor::DrawLightPass(const FrameCmdBuffer &buf, const MainTargetInfo &info,
                                  const D3DMATRIX *live, float scale)
 {
-	if (m_lightFailed || !m_blitSmp || !m_blitRast || !m_blitDs || !m_shaders.vsBlit || m_curRtW < 32 || m_curRtH < 32)
+	if (!m_blitSmp || !m_blitRast || !m_blitDs || !m_shaders.vsBlit || m_curRtW < 32 || m_curRtH < 32)
 		return false;
 	D3D11_RENDER_TARGET_VIEW_DESC target{};
 	D3D11_SHADER_RESOURCE_VIEW_DESC depth{};
@@ -206,6 +222,7 @@ bool D3D11Executor::DrawLighting(const FrameCmdBuffer &buf, const MainTargetInfo
 	if (!PrepareLighting(target.Format, ms)) {
 		ReleaseLighting();
 		m_lightFailed = true;
+		lighting::SetFailed(true);
 		LogWarn("ModernLighting: could not prepare shader or targets, using original lighting");
 		return false;
 	}

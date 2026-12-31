@@ -14,6 +14,10 @@ inline bool Shadows() { return g_shadows.load(std::memory_order_relaxed); }
 inline std::atomic<bool> g_sunShown{false};
 inline bool SunShown() { return g_sunShown.load(std::memory_order_relaxed); }
 inline void SetSunShown(bool on) { g_sunShown.store(on, std::memory_order_relaxed); }
+// [RenderThread writes, SimThread reads] It is on but could not start: the picture has the light of the game.
+inline std::atomic<bool> g_failed{false};
+inline bool Failed() { return g_failed.load(std::memory_order_relaxed); }
+inline void SetFailed(bool on) { g_failed.store(on, std::memory_order_relaxed); }
 inline void SetShadows(bool on) { g_shadows.store(on, std::memory_order_relaxed); }
 
 inline int Parse(std::string_view word, bool current)

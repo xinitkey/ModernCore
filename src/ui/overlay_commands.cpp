@@ -132,7 +132,8 @@ void __cdecl hkCmdMc(const char *arg)
 			SaveConfig();
 			LogInfo("ModernLighting=%d", mode);
 		}
-		SendMcChatInfo(mode ? "{FF6EC7}<ModernCore> {FFFFFF}Light {A8FFB0}ModernCore" :
+		SendMcChatInfo(mode && lighting::Failed() ? "{FF6EC7}<ModernCore> {FFFFFF}Light {FF6B6B}could not start, the game keeps its own" :
+		               mode ? "{FF6EC7}<ModernCore> {FFFFFF}Light {A8FFB0}ModernCore" :
 		                      "{FF6EC7}<ModernCore> {FFFFFF}Light {A8FFB0}GTA");
 		return;
 	}
