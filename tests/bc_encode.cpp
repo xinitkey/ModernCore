@@ -234,18 +234,29 @@ struct Lab {
 		for (uint32_t level = 1; level < td.MipLevels; ++level) {
 			const uint32_t lw = w >> level, lh = h >> level;
 			const Image got = Decode(Read(tex, at.sliceIdx, level), lw, lh, bc3), want = Shrink(img, w, h, level);
-			double colour = 0, alpha = 0, seen = 0, green = 0;
+			double alpha = 0, seen = 0, green = 0;
 			for (size_t i = 0; i < got.size(); ++i) {
 				const double k = bc3 ? 1.0 : got[i].a;
-				colour += k * ((got[i].r - want[i].r) * (got[i].r - want[i].r) + (got[i].g - want[i].g) * (got[i].g - want[i].g) + (got[i].b - want[i].b) * (got[i].b - want[i].b));
 				alpha += got[i].a - want[i].a;
 				green += k * got[i].g;
 				seen += k;
 			}
-			colour = 255 * std::sqrt(colour / (3 * (std::max)(seen, 1.0)));
+			const auto offBy = [&](const Image &shot) {
+				double sum = 0, all = 0;
+				for (size_t i = 0; i < shot.size(); ++i) {
+					const Px &p = shot[i], &q = want[i];
+					const double k = bc3 ? 1.0 : p.a;
+					sum += k * ((p.r - q.r) * (p.r - q.r) + (p.g - q.g) * (p.g - q.g) + (p.b - q.b) * (p.b - q.b));
+					all += k;
+				}
+				return 255 * std::sqrt(sum / (3 * (std::max)(all, 1.0)));
+			};
+			// A block holds colours of one line only. Where a small level changes in two ways within a block nobody can keep it,
+			// so there the pool has to be as good as the plain way at least.
+			const double colour = offBy(got), plain = offBy(Decode(Encode(want, lw, lh, bc3), lw, lh, bc3));
 			alpha = 255 * std::fabs(alpha / got.size());
-			std::printf("  %s level %u: colour %.1f, alpha %.1f of 255\n", name, level, colour, alpha);
-			Check(colour <= colourMost, "%s: level %u is off by %.1f", name, level, colour);
+			std::printf("  %s level %u: colour %.1f (plain way %.1f), alpha %.1f of 255\n", name, level, colour, plain, alpha);
+			Check(colour <= (std::max)(colourMost, plain), "%s: level %u is off by %.1f", name, level, colour);
 			Check(seen > 0 && green / seen >= greenLeast, "%s: level %u is dark, %.2f", name, level, green / (std::max)(seen, 1.0));
 			Check(alpha <= alphaMost, "%s: the alpha of level %u is off by %.1f", name, level, alpha);
 		}

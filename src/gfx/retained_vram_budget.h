@@ -23,6 +23,7 @@ struct RetainedVramBudget {
 	static constexpr uint64_t kCompactTexPoolBytes     = 128ull * 1024ull * 1024ull;
 	static constexpr uint64_t kLowVramTexPoolBytes     = 64ull * 1024ull * 1024ull;
 	static constexpr uint32_t kDefaultTexPoolBuckets   = 256u;
+	static constexpr uint32_t kUnifiedMergedBufs       = 12u;
 	static constexpr uint32_t kCompactTexPoolBuckets   = 128u;
 	static constexpr uint32_t kLowVramTexPoolBuckets   = 64u;
 
@@ -36,21 +37,21 @@ struct RetainedVramBudget {
 	uint32_t im3dVbVerts       = kDefaultIm3DVbVerts;
 	uint32_t im3dIbIndices     = kDefaultIm3DIbIndices;
 	uint32_t ringCount         = kDefaultRingCount;
+	uint32_t mergedBufs        = 1u; // joined index buffers of maxMergedRefs each
 	uint64_t texPoolMaxBytes   = kDefaultTexPoolBytes;
 	uint32_t texPoolMaxBuckets = kDefaultTexPoolBuckets;
 	bool     compactTexPool    = false;
 	bool     lowVram           = false;
 
-	uint64_t EstimateStaticVramBytes(bool useDefaultSrvRing) const noexcept
+	uint64_t EstimateStaticVramBytes() const noexcept
 	{
-		const uint64_t mergedSlots = useDefaultSrvRing ? static_cast<uint64_t>(ringCount) : 1ull;
 		return static_cast<uint64_t>(megaVbVerts) * 32ull +
 		       static_cast<uint64_t>(megaIbIndices) * 4ull +
 		       static_cast<uint64_t>(skinVbVerts) * 40ull +
 		       static_cast<uint64_t>(skinIbIndices) * 4ull +
 		       static_cast<uint64_t>(frameMaxDraws) * 128ull * static_cast<uint64_t>(ringCount) +
 		       static_cast<uint64_t>(maxBoneFloat4s) * 16ull * static_cast<uint64_t>(ringCount) +
-		       static_cast<uint64_t>(maxMergedRefs) * 4ull * mergedSlots +
+		       static_cast<uint64_t>(maxMergedRefs) * 4ull * static_cast<uint64_t>(mergedBufs) +
 		       (static_cast<uint64_t>(im3dVbVerts) * 32ull + static_cast<uint64_t>(im3dIbIndices) * 4ull) *
 		           static_cast<uint64_t>(ringCount);
 	}
@@ -64,6 +65,11 @@ inline RetainedVramBudget ComputeRetainedVramBudget(bool useDefaultSrvRing, bool
                                                     uint32_t adapterVramMb, bool unifiedMemory = false) noexcept
 {
 	RetainedVramBudget b{};
+	// One joined index buffer, one per ring slot on a virtual GPU; a Mac wants one per batch (RetainedGpuRenderer::MergedSlot).
+	auto mergedBufs = [&](uint32_t rings) {
+		if (!useDefaultSrvRing) return 1u;
+		return unifiedMemory ? RetainedVramBudget::kUnifiedMergedBufs : rings;
+	};
 	// WDDM reports 1 GB discrete cards (GT 730 = 984 MB, GTX 650/750 = 977..1007 MB) below 1024 MB,
 	// where m_isDiscreteGpu (adVramMb >= 1024) is false (#251/#456040). Match all 513..1280 MB VRAM
 	// cards regardless of isDiscreteGpu, plus <=512 MB discrete cards.
@@ -83,6 +89,7 @@ inline RetainedVramBudget ComputeRetainedVramBudget(bool useDefaultSrvRing, bool
 		b.im3dVbVerts       = 32768u;              // 4 MB (x4 ring)
 		b.im3dIbIndices     = 65536u;              // 1 MB (x4 ring)
 		b.ringCount         = RetainedVramBudget::kCompactRingCount;
+		b.mergedBufs        = mergedBufs(b.ringCount);
 		b.texPoolMaxBytes   = RetainedVramBudget::kLowVramTexPoolBytes;
 		b.texPoolMaxBuckets = RetainedVramBudget::kLowVramTexPoolBuckets;
 		b.compactTexPool    = true;
@@ -103,6 +110,7 @@ inline RetainedVramBudget ComputeRetainedVramBudget(bool useDefaultSrvRing, bool
 		b.im3dIbIndices     = useDefaultSrvRing ? 65536u : 131072u;
 		b.ringCount         = useDefaultSrvRing ? RetainedVramBudget::kCompactRingCount
 		                                        : RetainedVramBudget::kDefaultRingCount;
+		b.mergedBufs        = mergedBufs(b.ringCount);
 		b.texPoolMaxBytes   = RetainedVramBudget::kCompactTexPoolBytes;
 		b.texPoolMaxBuckets = RetainedVramBudget::kCompactTexPoolBuckets;
 		b.compactTexPool    = true;

@@ -51,8 +51,8 @@ int main()
 		const auto full = ComputeRetainedVramBudget(false, true, false, false, 4096u);
 		const bool discFlag = (vram != 984u); // real D3D11Executor::Init passes isDiscreteGpu=false when adVramMb < 1024
 		const auto b    = ComputeRetainedVramBudget(false, discFlag, false, true, vram);
-		const uint64_t fullBytes = full.EstimateStaticVramBytes(false);
-		const uint64_t lowBytes  = b.EstimateStaticVramBytes(false);
+		const uint64_t fullBytes = full.EstimateStaticVramBytes();
+		const uint64_t lowBytes  = b.EstimateStaticVramBytes();
 		Check(b.lowVram, "<=1280MB discrete enables lowVram tier");
 		Check(b.compactTexPool, "<=1280MB discrete enables compactTexPool");
 		Check(b.megaVbVerts == 1536u * 1024u, "<=1280MB discrete keeps 1536K Mega-VB verts (48 MB)");
@@ -75,7 +75,7 @@ int main()
 		Check(b.compactTexPool, "UMA iGPU uses compactTexPool");
 		Check(b.megaVbVerts == 1536u * 1024u, "UMA iGPU halves Mega-VB to 48 MB");
 		Check(b.texPoolMaxBytes == 128ull * kMb, "UMA iGPU keeps 128 MB TexArrayPool");
-		Check(b.EstimateStaticVramBytes(false) <= 150ull * kMb, "UMA iGPU static Retained VRAM <= 150 MB");
+		Check(b.EstimateStaticVramBytes() <= 150ull * kMb, "UMA iGPU static Retained VRAM <= 150 MB");
 	}
 
 	// 4. Virtual GPU (useDefaultSrvRing=true) keeps 4-slot ring and compact buffers.
@@ -83,6 +83,7 @@ int main()
 		const auto b = ComputeRetainedVramBudget(true, false, false, true, 2048u);
 		Check(b.ringCount == 4u, "Virtual GPU uses 4-slot ring");
 		Check(b.maxMergedRefs == 1024u * 1024u, "Virtual GPU keeps 1M merged refs per ring slot");
+		Check(b.mergedBufs == b.ringCount, "Virtual GPU fills one joined index buffer a frame");
 		Check(b.frameMaxDraws == 16384u, "Virtual GPU uses 16384 frame draws");
 	}
 
@@ -92,6 +93,8 @@ int main()
 		Check(!b.compactTexPool, "a Mac builds mips for single-level textures");
 		Check(b.texPoolMaxBytes == 384ull * kMb && b.texPoolMaxBuckets == 256u, "a Mac has room for the textures of a city");
 		Check(b.ringCount == 4u && b.megaVbVerts == 1536u * 1024u, "a Mac keeps the other sizes");
+		Check(b.mergedBufs == RetainedVramBudget::kUnifiedMergedBufs, "a Mac has a joined index buffer for each batch");
+		Check(b.EstimateStaticVramBytes() <= 190ull * kMb, "and still takes little memory");
 		Check(ComputeRetainedVramBudget(true, true, false, false, 1966u).compactTexPool, "a virtual GPU stays compact");
 		Check(ComputeRetainedVramBudget(true, false, true, false, 256u, true).compactTexPool, "a weak one stays compact");
 	}

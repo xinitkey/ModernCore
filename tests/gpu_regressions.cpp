@@ -1693,9 +1693,9 @@ void TestSuiteJ_MergedIndices(ID3D11Device *dev, ID3D11DeviceContext *ctx, const
 		TestGpuDrawItem &d = items[i];
 		d.worldRow0[0] = d.worldRow1[1] = d.worldRow2[2] = 1.f;
 		d.boundSphere[2] = i == 2u ? -100.f : 10.f; d.boundSphere[3] = 5.f; // the third one is behind the camera
-		d.matColor = 0xFFFFFFFFu; d.flags = 4u | 32u; d.indexCount = 6u; d.persistSlot = i;
+		d.matColor = 0xFFFFFFFFu; d.flags = 32u; d.indexCount = 6u; d.persistSlot = i;
 	}
-	items[3].indexStart = 6u; items[3].baseVertex = 4u; items[2].groupBase = 6u; items[3].groupBase = 12u;
+	items[3].indexStart = 6u; items[3].baseVertex = 4u; // one bucket, so all of them count from its beginning
 	TestRetFrameCB fcb{};
 	fcb.mViewProj = MakePerspRevZ(.5f, 500.f); fcb.mView = IdentityMat();
 	fcb.frustumPlanes[0][2] = 1.f;

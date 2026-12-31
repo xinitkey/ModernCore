@@ -32,6 +32,10 @@ bool RetainedGpuRenderer::Init(ID3D11Device *dev, ID3D11DeviceContext *ctx, bool
 	m_vramBudget        = ComputeRetainedVramBudget(m_useDefaultSrvRing, isDiscreteGpu, isLowEndIgpu,
 	                                                compactTexPool, adapterVramMb, m_mapUploads);
 	m_ringCount         = m_vramBudget.ringCount;
+	static_assert(RetainedVramBudget::kUnifiedMergedBufs <= kMergedBufs && kRingCount <= kMergedBufs);
+	if (!m_sharedRing) m_vramBudget.mergedBufs = m_useDefaultSrvRing ? m_ringCount : 1u; // one a frame, as before
+	m_mergedBufs = m_vramBudget.mergedBufs;
+	m_mergedSlot = m_mergedNext = 0u;
 	if (isVirtualGpu || isLowEndIgpu) m_anisoTier = 0u;
 	m_texPool.Init(m_dev, m_ctx, m_vramBudget.compactTexPool,
 	               m_vramBudget.texPoolMaxBytes, m_vramBudget.texPoolMaxBuckets);
@@ -433,7 +437,9 @@ void RetainedGpuRenderer::BeginFrame(uint32_t frameSeq, bool isReplay, float sub
 		if (!m_useDefaultSrvRing) PollCpuHiZ();
 		m_drawBufDiscarded = m_boneBufDiscarded = m_motionBufDiscarded = m_initArgsDiscarded = m_sbInitArgsDiscarded = false;
 		m_hiZValid = false; m_cachedFrameSeq = frameSeq; m_cachedPoolEpoch = m_texPool.Epoch(); m_frameCacheValid = true;
-		m_frameDrawCursor = m_frameArgsCursor = m_frameSbCursor = m_frameMergedCursor = m_frameBoneCursor = 0;
+		m_frameDrawCursor = m_frameArgsCursor = m_frameSbCursor = m_frameBoneCursor = 0;
+		memset(m_frameMergedCursor, 0, sizeof(m_frameMergedCursor));
+		if (!m_sharedRing) m_mergedSlot = m_useDefaultSrvRing ? m_ringIdx : 0u;
 		m_drawCpuEnd = m_sbInitCpuEnd = m_boneCpuEndF4 = m_im3dVbCpuEnd = m_im3dIbCpuEnd = 0; m_pendingPackJobs.clear();
 		m_im3dVertCursor = m_im3dIdxCursor = 0; m_im3dVbNeedDiscard = m_im3dIbNeedDiscard = true;
 		if (!m_useDefaultSrvRing && m_megaStageOff >= kMegaStageBytes / 2u) { m_megaStageOff = 0u; m_megaStageNeedDiscard = true; }

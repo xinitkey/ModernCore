@@ -195,6 +195,7 @@ public:
 	static constexpr uint32_t kMegaIbMaxIndices    = 12u * 1024u * 1024u;// 48 MB VRAM (zero CPU VA)
 	static constexpr uint32_t kSkinVbMaxVerts      = 650u * 1024u;      // 26 MB VRAM (handles high-poly custom skins)
 	static constexpr uint32_t kSkinIbMaxIndices    = 2u * 1024u * 1024u; // 8 MB
+	static constexpr uint32_t kMergedBufs          = 12u;               // At most, see MergedSlot()
 	static constexpr uint32_t kRingCount           = 6u;                // Strictly > swapchain buffers (0 Intel/AMD/NV in-flight UpdateSubresource races)
 	static constexpr uint32_t kMaxBoneFloat4s      = 131072u;           // curr+prev bone palettes x6 ring = 12 MB VRAM (handles 60+ modular peds)
 	static constexpr uint32_t kIm3DVbMaxVerts      = 131072u;           // 3.5 MB streaming NO_OVERWRITE ring
@@ -454,6 +455,7 @@ private:
 		uint32_t                  sbTotalIdx[3]     = {};
 		uint32_t                  sbArgBaseP0       = 0;
 		uint32_t                  sbArgBaseP1       = 0;
+		uint32_t                  sbSlot            = 0; // see MergedSlot()
 		uint32_t                  sbMergedBaseP0    = 0;
 		uint32_t                  sbMergedBaseCut   = 0;
 		uint32_t                  sbMergedBaseTrans = 0;
@@ -658,20 +660,20 @@ private:
 	bool                        m_hasPendingRawEnv            = false;
 	RetainedFrameEnv            m_pendingRawEnv{};
 	bool                        m_pendingUseLiveView          = false;
-	ID3D11Buffer               *m_mergedRefBuf[kRingCount]  = {}; // index buffer + raw UAV: drawIdx << 16 | vertex of the mesh
-	ID3D11UnorderedAccessView  *m_mergedRefUav[kRingCount]  = {};
+	ID3D11Buffer               *m_mergedRefBuf[kMergedBufs]  = {}; // index buffer + raw UAV: drawIdx << 16 | vertex of the mesh
+	ID3D11UnorderedAccessView  *m_mergedRefUav[kMergedBufs]  = {};
 	ID3D11Buffer               *m_visDrawBuf   = nullptr; // raw SRV + UAV: 20B VisDrawRec
 	ID3D11ShaderResourceView   *m_visDrawSrv   = nullptr;
 	ID3D11UnorderedAccessView  *m_visDrawUav   = nullptr;
-	ID3D11Buffer               *m_sbIndirectBuf[kRingCount] = {}; // DrawIndexedInstancedIndirect + UAV (20B/super-bucket)
-	ID3D11UnorderedAccessView  *m_sbIndirectUav[kRingCount] = {};
+	ID3D11Buffer               *m_sbIndirectBuf[kMergedBufs] = {}; // DrawIndexedInstancedIndirect + UAV (20B/super-bucket)
+	ID3D11UnorderedAccessView  *m_sbIndirectUav[kMergedBufs] = {};
 	ID3D11Buffer               *m_sbInitArgsBuf[kRingCount] = {}; // 3-ring zero-vertexCount init args
 	ID3D11Buffer               *m_packDispatchBuf     = nullptr; // DispatchIndirect { visCount, 1, 1 }
 	ID3D11UnorderedAccessView  *m_packDispatchUav     = nullptr;
 	ID3D11Buffer               *m_packDispatchInitBuf = nullptr; // immutable { 0, 1, 1 }
 	bool                        m_megaDrawReady       = false;
 	uint32_t                    m_frameSbCursor       = 0;
-	uint32_t                    m_frameMergedCursor   = 0;
+	uint32_t                    m_frameMergedCursor[kMergedBufs] = {}; // corners the batches of this frame have in each
 	std::vector<SbIndirectArgs> m_sbInitScratch;
 	std::vector<GpuDrawItem>    m_drawUploadScratch;
 	bool                        m_cullUsedSbStats     = false;
@@ -742,7 +744,13 @@ private:
 	bool m_motionHasLiveOverrides = false; // [RenderThread] Current ring slot contains a live pose.
 	ID3D11Buffer               *m_im3dVb[kRingCount] = {};
 	ID3D11Buffer               *m_im3dIb[kRingCount] = {};
-	uint32_t MergedSlot() const { return m_useDefaultSrvRing ? m_ringIdx : 0u; }
+	// Joined index buffer and indirect args of the batch at hand. A video card of tiles (every Mac) loads and stores the whole
+	// picture whenever its pass is interrupted, and filling a buffer that an earlier draw of the pass reads does interrupt it.
+	// So with the ring shared each batch of a picture gets buffers of its own, and the driver can do all the filling first.
+	uint32_t MergedSlot() const { return m_mergedSlot; }
+	uint32_t m_mergedSlot = 0u;
+	uint32_t m_mergedNext = 0u;
+	uint32_t m_mergedBufs = 1u;
 	uint32_t Im3dSlot()   const { return m_ringIdx; }
 	uint32_t MaxMergedRefs() const { return m_vramBudget.maxMergedRefs; }
 	uint32_t Im3DVbMaxVerts() const { return m_vramBudget.im3dVbVerts; }

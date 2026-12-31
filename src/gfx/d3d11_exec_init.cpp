@@ -294,7 +294,7 @@ bool D3D11Executor::Init(ID3D11Device *dev, ID3D11DeviceContext *ctx, HybridChec
 	                                  adVramMb, m_isDiscreteGpu);
 	if (m_retainedReady) {
 		const auto &vb = m_retained.VramBudget();
-		const uint32_t staticMb = static_cast<uint32_t>(vb.EstimateStaticVramBytes(m_isVirtualGpu || m_isAppleMetal) / (1024ull * 1024ull));
+		const uint32_t staticMb = static_cast<uint32_t>(vb.EstimateStaticVramBytes() / (1024ull * 1024ull));
 		LogInfo("RetainedGpu VRAM budget: tier=%s static=%uMB texPool<=%uMB (megaV=%uK skinV=%uK draws=%u rings=%u)",
 		        vb.lowVram ? "lowVram" : (vb.compactTexPool ? "compact" : "full"), staticMb,
 		        static_cast<unsigned>(vb.texPoolMaxBytes / (1024ull * 1024ull)),

@@ -86,8 +86,9 @@ bool RetainedGpuRenderer::InitMegaDrawResources()
 		return false;
 	}
 
-	// Joined index buffer (R32_UINT + raw UAV), 4 bytes a corner. One on a real card, one per ring slot on a virtual one.
-	const uint32_t nRingSlots = m_useDefaultSrvRing ? m_ringCount : 1u;
+	// Joined index buffer (R32_UINT + raw UAV), 4 bytes a corner. One on a real card, one per ring slot on a virtual one,
+	// one per batch where the ring is shared.
+	const uint32_t nRingSlots = m_mergedBufs;
 	const uint32_t maxRefs    = MaxMergedRefs();
 	D3D11_BUFFER_DESC mrd{};
 	mrd.ByteWidth = maxRefs * 4u;
@@ -195,8 +196,8 @@ void RetainedGpuRenderer::ShutdownMegaDrawResources()
 	rel(m_packDispatchInitBuf);
 	rel(m_packDispatchUav);
 	rel(m_packDispatchBuf);
-	for (uint32_t r = 0; r < kRingCount; ++r) {
-		rel(m_sbInitArgsBuf[r]);
+	for (uint32_t r = 0; r < kRingCount; ++r) rel(m_sbInitArgsBuf[r]);
+	for (uint32_t r = 0; r < kMergedBufs; ++r) {
 		rel(m_sbIndirectUav[r]);
 		rel(m_sbIndirectBuf[r]);
 		rel(m_mergedRefUav[r]);
@@ -368,6 +369,9 @@ bool RetainedGpuRenderer::TryCompileSuperBuckets(CompiledRigidBatch &b, const Re
 	const uint32_t n2   = static_cast<uint32_t>(m_passDraws[2].size());
 	const uint32_t nSb0 = static_cast<uint32_t>(b.superBuckets[0].size());
 
+	if (m_sharedRing) m_mergedSlot = m_mergedNext;
+	b.sbSlot = m_mergedSlot;
+	uint32_t &mergedCursor = m_frameMergedCursor[m_mergedSlot];
 	uint32_t effSb0     = directP[0] ? 0u : nSb0;
 	uint32_t effIdx0    = directP[0] ? 0u : totalIdx0;
 	const uint32_t needDraws = n0 + n1 + n2;
@@ -375,7 +379,7 @@ bool RetainedGpuRenderer::TryCompileSuperBuckets(CompiledRigidBatch &b, const Re
 		return false;
 	// If Pass 0 exceeds the per-frame Super-Bucket / Merged-Ref budget (e.g. crowded Central Market),
 	// fall back cleanly to ReplayCL-compatible Direct Pass 0 instead of aborting ReplayCL with retNoSb!
-	if (!directP[0] && (m_frameSbCursor + effSb0 * 2u > kMaxSuperBuckets || m_frameMergedCursor + effIdx0 > MaxMergedRefs())) {
+	if (!directP[0] && (m_frameSbCursor + effSb0 * 2u > kMaxSuperBuckets || mergedCursor + effIdx0 > MaxMergedRefs())) {
 		if (!m_identIdsVb)
 			return false;
 		directP[0] = true;
@@ -396,7 +400,7 @@ bool RetainedGpuRenderer::TryCompileSuperBuckets(CompiledRigidBatch &b, const Re
 	}
 	const uint32_t needSbArgs = effSb0 * 2u;
 	const uint32_t needRefs0  = effIdx0;
-	if (m_frameSbCursor + needSbArgs > kMaxSuperBuckets || m_frameMergedCursor + needRefs0 > MaxMergedRefs())
+	if (m_frameSbCursor + needSbArgs > kMaxSuperBuckets || mergedCursor + needRefs0 > MaxMergedRefs())
 		return false;
 
 	if (directP[0] && !b.directRefs[0].empty()) {
@@ -454,7 +458,7 @@ bool RetainedGpuRenderer::TryCompileSuperBuckets(CompiledRigidBatch &b, const Re
 	if (n1 > 1u) SortCutoutBackToFront(b.directRefs[1], env.camPos);
 	uint32_t cutTotalIdx = 0u;
 	if (!directP[1] && n1 > 0u) {
-		const uint32_t availCutRefs = MaxMergedRefs() - (m_frameMergedCursor + needRefs0);
+		const uint32_t availCutRefs = MaxMergedRefs() - (mergedCursor + needRefs0);
 		if (!BuildCutoutStaticChunks(b, env, availCutRefs, cutTotalIdx)) {
 			directP[1]  = true;
 			cutTotalIdx = 0u;
@@ -463,7 +467,7 @@ bool RetainedGpuRenderer::TryCompileSuperBuckets(CompiledRigidBatch &b, const Re
 	uint32_t transTotalIdx = 0u;
 	bool packTransStatic = false;
 	if (n2 > 4u && m_shaders.csPackStatic && m_csCb) {
-		const uint32_t usedRefs = m_frameMergedCursor + needRefs0 + cutTotalIdx;
+		const uint32_t usedRefs = mergedCursor + needRefs0 + cutTotalIdx;
 		if (usedRefs < MaxMergedRefs()) {
 			packTransStatic = BuildTransStaticChunks(b, env, MaxMergedRefs() - usedRefs, transTotalIdx);
 			if (!packTransStatic) transTotalIdx = 0u;
@@ -506,10 +510,11 @@ bool RetainedGpuRenderer::TryCompileSuperBuckets(CompiledRigidBatch &b, const Re
 	b.sbArgBaseP1     = m_frameSbCursor + effSb0;
 	m_frameSbCursor  += needSbArgs;
 
-	b.sbMergedBaseP0    = m_frameMergedCursor;
-	b.sbMergedBaseCut   = m_frameMergedCursor + needRefs0;
-	b.sbMergedBaseTrans = m_frameMergedCursor + needRefs0 + cutTotalIdx;
-	m_frameMergedCursor += needRefs0 + cutTotalIdx + transTotalIdx;
+	b.sbMergedBaseP0    = mergedCursor;
+	b.sbMergedBaseCut   = mergedCursor + needRefs0;
+	b.sbMergedBaseTrans = mergedCursor + needRefs0 + cutTotalIdx;
+	mergedCursor       += needRefs0 + cutTotalIdx + transTotalIdx;
+	if (m_sharedRing && needRefs0 + cutTotalIdx + transTotalIdx > 0u) m_mergedNext = (m_mergedNext + 1u) % m_mergedBufs;
 
 	if (needSbArgs > 0) {
 		m_sbInitScratch.resize(needSbArgs);
@@ -844,6 +849,7 @@ bool RetainedGpuRenderer::ExecuteSuperBucketBatch(const FrameCB &baseCb, const R
 {
 	const bool inWideGuard    = isReplay && IsReplayViewInWideGuardEnv(b.sbCullView, b.sbCullProj, b.sbCullCamPos, b.sbWideScale, b.sbHiZBaked, env);
 	const bool canReuseSb     = b.sbSimValid && inWideGuard;
+	m_mergedSlot = b.sbSlot; // where this batch was put when it was compiled
 	uint8_t hiZPath = 0u; // 0=Direct, 1=WideGuardReuseSB, 2=ReplayFlickCull, 3=TwoPhaseHiZ, 4=SinglePhaseHiZ
 	RigidBindState st{};
 	bool sbPipeBound = false;
