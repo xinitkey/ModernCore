@@ -108,7 +108,7 @@ public:
 	HRESULT STDMETHODCALLTYPE SetDepthStencilSurface(IDirect3DSurface9 *ds) override;
 	HRESULT STDMETHODCALLTYPE GetDepthStencilSurface(IDirect3DSurface9 **pp) override;
 	HRESULT STDMETHODCALLTYPE BeginScene() override {
-		if (m_dbgBeginSceneQpc == 0) { LARGE_INTEGER li{}; QueryPerformanceCounter(&li); m_dbgBeginSceneQpc = li.QuadPart; m_sceneGap.Begin(__rdtsc()); }
+		if (m_dbgBeginSceneQpc == 0) { LARGE_INTEGER li{}; QueryPerformanceCounter(&li); m_dbgBeginSceneQpc = li.QuadPart; m_sceneGap.Begin(__rdtsc(), DebugMs(li.QuadPart)); }
 		SetSimCpuPhase(kSimPhaseScene);
 		return D3D_OK;
 	}
@@ -425,6 +425,11 @@ public:
 		prevPresEnd = m_dbgPrevPresEndQpc; begScene = m_dbgBeginSceneQpc; endScene = m_dbgEndSceneQpc; waitSlotMs = m_dbgLastWaitSlotMs;
 	}
 	const SceneGap::Longest &DebugSceneGap() const { return m_sceneGap.Last(); }
+	static double        DebugMs(int64_t qpc)
+	{
+		static const double perMs = [] { LARGE_INTEGER f{}; QueryPerformanceFrequency(&f); return static_cast<double>(f.QuadPart) / 1000.0; }();
+		return perMs > 0.0 ? static_cast<double>(qpc) / perMs : 0.0;
+	}
 	int64_t              DebugPresentHookQpc() const { return m_dbgPresentHookQpc.QuadPart; }
 	bool                 HasCustomShadersBound() const { return m_vs != nullptr || m_ps != nullptr; }
 	bool                 HasCustomPixelShaderBound() const { return m_ps != nullptr; }

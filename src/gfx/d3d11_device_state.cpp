@@ -308,7 +308,7 @@ void ProxyD3D11Device9::ReplayAllStateToCmd()
 
 HRESULT STDMETHODCALLTYPE ProxyD3D11Device9::SetRenderTarget(DWORD idx, IDirect3DSurface9 *rt)
 {
-	m_sceneGap.Note(SceneGap::Call::kTarget, reinterpret_cast<uintptr_t>(_ReturnAddress()), __rdtsc());
+	MC_NOTE_SCENE_CALL(SceneGap::Call::kTarget);
 	if (idx != 0) {
 		if (!rt && idx < kD3D9RenderTargets) return D3D_OK; // The slot is already empty.
 		D3D9IgnoredCalls().Note(D3D9IgnoredCall::kSetRenderTargetMrt);
@@ -643,7 +643,7 @@ HRESULT STDMETHODCALLTYPE ProxyD3D11Device9::GetRenderState(D3DRENDERSTATETYPE s
 
 HRESULT STDMETHODCALLTYPE ProxyD3D11Device9::SetTexture(DWORD stage, IDirect3DBaseTexture9 *tex)
 {
-	m_sceneGap.Note(SceneGap::Call::kTexture, reinterpret_cast<uintptr_t>(_ReturnAddress()), __rdtsc());
+	MC_NOTE_SCENE_CALL(SceneGap::Call::kTexture);
 	stage = SamplerSlot(stage);
 	if (m_resolvingTid != 0 && stage == 0u && __readfsdword(0x24u) == m_resolvingTid) {
 		m_resolvedTex = tex;

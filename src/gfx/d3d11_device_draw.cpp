@@ -22,7 +22,7 @@ inline uint32_t VertCountForPrims(D3DPRIMITIVETYPE pt, UINT primCnt) { return Pr
 
 HRESULT STDMETHODCALLTYPE ProxyD3D11Device9::DrawPrimitive(D3DPRIMITIVETYPE pt, UINT startV, UINT primCnt)
 {
-	m_sceneGap.Note(SceneGap::Call::kDraw, reinterpret_cast<uintptr_t>(_ReturnAddress()), __rdtsc());
+	MC_NOTE_SCENE_CALL(SceneGap::Call::kDraw);
 	// PrimToVertCount() answers 0 for an unknown type, which then reads as "nothing to draw" and returns
 	// D3D_OK, so a mistyped D3DPRIMITIVETYPE lost the draw without a trace. D3D9 rejects it.
 	if (!IsValidPrimitiveType(static_cast<uint32_t>(pt))) return D3DERR_INVALIDCALL;
@@ -93,7 +93,7 @@ HRESULT STDMETHODCALLTYPE ProxyD3D11Device9::DrawPrimitive(D3DPRIMITIVETYPE pt, 
 HRESULT STDMETHODCALLTYPE ProxyD3D11Device9::DrawIndexedPrimitive(D3DPRIMITIVETYPE pt, INT baseV, UINT minV, UINT numV,
                                                                   UINT startI, UINT primCnt)
 {
-	m_sceneGap.Note(SceneGap::Call::kIndexed, reinterpret_cast<uintptr_t>(_ReturnAddress()), __rdtsc());
+	MC_NOTE_SCENE_CALL(SceneGap::Call::kIndexed);
 	if (!IsValidPrimitiveType(static_cast<uint32_t>(pt))) return D3DERR_INVALIDCALL;
 	if (primCnt == 0) return D3D_OK;
 	if (!IsValidPrimitiveCount(primCnt)) return D3DERR_INVALIDCALL;
@@ -219,7 +219,7 @@ HRESULT STDMETHODCALLTYPE ProxyD3D11Device9::DrawIndexedPrimitive(D3DPRIMITIVETY
 HRESULT STDMETHODCALLTYPE ProxyD3D11Device9::DrawPrimitiveUP(D3DPRIMITIVETYPE pt, UINT primCnt,
                                                              CONST void *vData, UINT stride)
 {
-	m_sceneGap.Note(SceneGap::Call::kUserDraw, reinterpret_cast<uintptr_t>(_ReturnAddress()), __rdtsc());
+	MC_NOTE_SCENE_CALL(SceneGap::Call::kUserDraw);
 	if (stride == 0) return D3DERR_INVALIDCALL;
 	if (primCnt == 0) return D3D_OK;
 	if (!vData) return D3DERR_INVALIDCALL;
@@ -269,7 +269,7 @@ HRESULT STDMETHODCALLTYPE ProxyD3D11Device9::DrawIndexedPrimitiveUP(D3DPRIMITIVE
                                                                     UINT primCnt, CONST void *iData, D3DFORMAT iFmt,
                                                                     CONST void *vData, UINT stride)
 {
-	m_sceneGap.Note(SceneGap::Call::kUserIndexed, reinterpret_cast<uintptr_t>(_ReturnAddress()), __rdtsc());
+	MC_NOTE_SCENE_CALL(SceneGap::Call::kUserIndexed);
 	if (stride == 0) return D3DERR_INVALIDCALL;
 	if (primCnt == 0 || numV == 0) return D3D_OK;
 	if (!iData || !vData) return D3DERR_INVALIDCALL;
