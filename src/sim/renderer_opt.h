@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Softik Inquisitor (https://t.me/softik_inquisitor). SPDX-License-Identifier: CC-BY-NC-SA-4.0 (see LICENSE).
 #pragma once
 
+#include <stddef.h>
 #include <stdint.h>
 
 namespace mc::sim {
@@ -154,6 +155,7 @@ inline bool ShouldBypassInsertEntityTarget(bool isStockHead, bool isJump, const 
 // and finger-indexed CLinkList<AlphaObjectInfo>::InsertSorted (0x733910).
 void  InstallRendererOpt(bool retainedReady = true);
 void  SetRendererOptWidePhase(bool active);
+bool  NoteOtherBytes(const char *what, uintptr_t addr, const uint8_t *expect, size_t len); // one log line when a place in the game is not the known one
 int   InstallRendererPreAndInsertOpt(uintptr_t modelInfoPtrs, bool unsignedId, void *insertSortedFn);
 void *GrowAlphaLinkFreeList(void *listVoid);
 

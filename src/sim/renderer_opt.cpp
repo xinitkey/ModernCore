@@ -1090,6 +1090,14 @@ void InstallRendererOpt(bool retainedReady)
 			okScanBig = WriteJmp5(kScanBigBuildingList, reinterpret_cast<const void *>(&HkScanBigBuildingList));
 			if (okScanBig) ++hooked;
 		}
+	} else if (okBigVis) {
+		NoteOtherBytes("ScanBig", kScanBigBuildingList, kSigScanBig, sizeof(kSigScanBig));
+		NoteOtherBytes("ScanBig", 0x554B28u, kSigLodCmpX, 3);
+		NoteOtherBytes("ScanBig", 0x554B31u, kSigLodCmpY, 3);
+		NoteOtherBytes("ScanBig", 0x554B3Bu, kSigLodMul, 3);
+		NoteOtherBytes("ScanBig", 0x554B41u, kSigLodOffX, 3);
+		NoteOtherBytes("ScanBig", 0x554B48u, kSigLodOffY, 3);
+		NoteOtherBytes("ScanBig", 0x554B54u, kSigLodOp, 3);
 	}
 
 	// 6. CLinkList<AlphaObjectInfo>::InsertSorted (0x733910)

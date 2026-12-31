@@ -1,5 +1,6 @@
 // Copyright (c) 2026 Softik Inquisitor (https://t.me/softik_inquisitor). SPDX-License-Identifier: CC-BY-NC-SA-4.0 (see LICENSE).
 #include "renderer_opt.h"
+#include "other_bytes.h"
 #include "../core/debug_activity.h"
 
 #include "../core/log.h"
@@ -243,6 +244,16 @@ bool __cdecl HkInsertEntityIntoSortedListGuarded(uint8_t *ent, float dist)
 
 } // namespace
 
+bool NoteOtherBytes(const char *what, uintptr_t addr, const uint8_t *expect, size_t len)
+{
+	uint8_t    found[OtherBytes::kMost]{};
+	OtherBytes other;
+	if (len > sizeof(found)) len = sizeof(found);
+	if (SafeReadBytes(reinterpret_cast<const void *>(addr), found, len) && !other.Describe(found, expect, len)) return false;
+	LogInfo("RendererOpt: %s stays off, 0x%08X holds %s", what, static_cast<unsigned>(addr), other.text[0] ? other.text : "nothing readable");
+	return true;
+}
+
 int InstallRendererPreAndInsertOpt(uintptr_t modelInfoPtrs, bool unsignedId, void *insertSortedFn)
 {
 	const ModelInfoTable probed = ProbeModelInfoTable();
@@ -274,6 +285,11 @@ int InstallRendererPreAndInsertOpt(uintptr_t modelInfoPtrs, bool unsignedId, voi
 		memcpy(jmp + 1, &rel, 4);
 		if (PatchBytes(0x00553910u, nullptr, jmp, 5))
 			done |= 1;
+	} else {
+		const bool head = NoteOtherBytes("PreRnd", 0x00553910u, kSigPreRnd, sizeof(kSigPreRnd));
+		const bool tail = NoteOtherBytes("PreRnd", 0x00553999u, kSigPreTail, sizeof(kSigPreTail));
+		const bool end  = NoteOtherBytes("PreRnd", 0x005539FCu, kSigPreEnd, sizeof(kSigPreEnd));
+		if (!head && !tail && !end) LogInfo("RendererOpt: PreRnd stays off, its lists are loaded in an unknown way");
 	}
 
 	// 2. Patch the 4 GTA call sites to CVisibilityPlugins::InsertEntityIntoSortedList (0x734570)
