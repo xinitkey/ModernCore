@@ -203,15 +203,15 @@ float sunMapLight(Texture2D<float> map,int k,float3 q,float turn,float widest)
 	// Half a degree of sun, a bit more than the real one: the maps are not fine enough for less.
 	float r=clamp(gap*.011,1.15*texel,widest);
 	float sum=0.;
-	[unroll] for(int j=0;j<8;++j)
-		sum+=map.SampleCmpLevelZero(sunCompare,q.xy+sunSpiral(j,8.,turn)*r*inv,q.z);
-	return sum*.125;
+	[unroll] for(int j=0;j<16;++j)
+		sum+=map.SampleCmpLevelZero(sunCompare,q.xy+sunSpiral(j,16.,turn)*r*inv,q.z);
+	return sum*.0625;
 }
 // 1 = in the sun, 0 = in the shadow.
 float sunShadow(float3 world,float3 normal,float nl,float z,float2 pixel)
 {
 	[branch] if(sunWay.w<=0. || z>=sunMisc.x) return 1.;
-	float turn=6.2832*frac(52.9829189*frac(dot(floor(pixel),float2(.06711056,.00583715))));
+	float turn=2.39996323*frac(52.9829189*frac(dot(floor(pixel),float2(.06711056,.00583715)))); // one step of the spiral is enough
 	float slope=1.+1.6*sqrt(saturate(1.-nl*nl));
 	float3 q=sunPlace(0,world-sunMap[0].centre.xyz+normal*(sunMap[0].centre.w*slope)-sunWay.xyz*.02);
 	float edge=sunEdge(q),lit=1.;
@@ -258,7 +258,7 @@ float lampShadow(uint idx,float3 world,float3 normal,float2 pixel)
 	float2 uv=rel.xy*lampMap.x/below*float2(.5,-.5);
 	float edge=2.*max(abs(uv.x),abs(uv.y));
 	[branch] if(edge>=.99) return 1.;
-	float turn=6.2832*frac(52.9829189*frac(dot(floor(pixel),float2(.06711056,.00583715))));
+	float turn=2.39996323*frac(52.9829189*frac(dot(floor(pixel),float2(.06711056,.00583715)))); // one step of the spiral is enough
 	float lit=lampTaps(lampStill,float(k),uv+.5,below,1./1024.,turn);
 	[branch] if(lit>.004 && lampMoves[k]>0.) lit=min(lit,lampTaps(lampMoving,float(k),uv+.5,below,1./768.,turn));
 	return lerp(1.,lit,lampAt[k].w*(1.-smoothstep(.86,.99,edge)));
@@ -311,7 +311,7 @@ float3 localLighting(float3 pos,float3 n,float3 eye,float3 diffuse,float gloss,f
 			float4 color=lights[idx].rgbSpot;
 			float cone=color.w>0. ? smoothstep(.50,.98,-dot(worldL,lights[idx].dir.xyz)) : 1.;
 			// Measured against the reach of the lamp: one on a post of seven metres has to light the road below it.
-			float attenuation=falloff*falloff*cone*lerp(1.,2.1,night)/(1.+6.5*r2*source.w);
+			float attenuation=falloff*falloff*cone*lerp(1.,3.,night)/(1.+6.5*r2*source.w);
 			float highlight=pow(saturate(dot(n,unitVector(eye+L))),12.+68.*gloss);
 			// Right beside a lamp the reflection of a point would be a round spot: a real lamp has a size.
 			highlight*=r2/(r2+.7);
@@ -417,11 +417,13 @@ float patch(float2 p)
 }
 float4 relight(float2 pixel,bool ms)
 {
+	// The outermost row has no neighbours to take a normal from, so it repeats the one beside it.
+	pixel=clamp(pixel,1.5,dimensions.xy-1.5);
 	int2 ip=int2(pixel);
 	float z=linearZ(ip,ms);
 	float night=ambientLight.w;
 	bool lamps=night>0. && haloRgb[0].w>0.;
-	if(z<=.15 || (z>=depthRange.z && !lamps) || any(pixel<1.) || any(pixel>=dimensions.xy-1.)) discard;
+	if(z<=.15 || (z>=depthRange.z && !lamps)) discard;
 	float haze=.019*night;
 	bool airOnly=z>=depthRange.z;
 	if(ms && !airOnly) {
@@ -468,9 +470,8 @@ float4 relight(float2 pixel,bool ms)
 	float shade=1.;
 	float real=sunWay.w;
 	[branch] if(direct>.01 && real>0.) shade=lerp(1.,sunShadow(toWorld(p)+cameraOrigin.xyz,wn,nl,z,pixel),real);
-	// The maps know the large shadows, so the short ray is left with the nearest ones: a kerb, a shoe, a door handle.
-	float touch=lerp(80.,26.,real);
-	[branch] if(shade>.02 && direct>.01 && z<touch) shade=min(shade,lerp(visibility(p,n,l,min(4.,.85+z*.17),ms),1.,real*smoothstep(.6*touch,touch,z)));
+	// The short ray only stands in until the maps are there: next to them it would dot the thin shadows.
+	[branch] if(real<.99 && shade>.02 && direct>.01 && z<80.) shade=min(shade,lerp(visibility(p,n,l,min(4.,.85+z*.17),ms),1.,real));
 	// Let warm grazing sunlight separate from cool skylight at dawn and sunset.
 	real-=moon;
 	direct=moonlit?0.:direct;
@@ -533,6 +534,8 @@ float4 relight(float2 pixel,bool ms)
 	float fade=1.-smoothstep(.61*depthRange.z,depthRange.z,z);
 	// By night a bright spot is a lamp or a window. By day it is a white wall, and a shadow falls on that too.
 	fade*=1.-.86*smoothstep(lerp(.61,.90,real),.995,brightness);
+	// A lit window on a wall is far below white, and moonlight must not put it out. Snow on the ground is no lamp.
+	fade*=1.-.9*night*smoothstep(.34,.62,brightness)*(1.-smoothstep(.45,.8,wn.z));
 	float3 seenColor=lerp(src,sqrt(max(lit,0.)),fade);
 	// The air is in front of everything, and it must meet the air before the sky without a seam.
 	[branch] if(lamps) seenColor=sqrt(seenColor*seenColor+haze*lampAir(toWorld(-eye),min(length(p),90.)));
