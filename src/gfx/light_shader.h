@@ -157,6 +157,8 @@ float3 localLighting(float3 pos,float3 n,float3 eye,float3 diffuse,float gloss,b
 	uint4 masks=cells[uint(cell.y)*16u+uint(cell.x)];
 	float3 sum=float3(0.,0.,0.);
 	float strongest=0.;
+	// The night colours of the game are already dark. A lamp brings the surface back, a plain grey would lie on it like fog.
+	float3 body=diffuse*(.66+2.6*ambientLight.w)+lerp(.066,.014,ambientLight.w);
 	float3 keyDir=float3(0.,0.,0.);
 	float keyDistance=0.;
 	float3 keyTerm=float3(0.,0.,0.);
@@ -180,7 +182,7 @@ float3 localLighting(float3 pos,float3 n,float3 eye,float3 diffuse,float gloss,b
 			float highlight=pow(saturate(dot(n,unitVector(eye+L))),12.+68.*gloss);
 			// Right beside a lamp the reflection of a point would be a round spot: a real lamp has a size.
 			highlight*=r2/(r2+.7);
-			float3 term=max(color.rgb,0.)*attenuation*nl*((.66*diffuse+.066)+1.6*gloss*highlight);
+			float3 term=max(color.rgb,0.)*attenuation*nl*(body+1.6*gloss*highlight);
 			float power=luminance(term);
 			if(power>strongest) {
 				keyTerm=term; keyDir=L; strongest=power; keyDistance=sqrt(r2);
@@ -330,7 +332,7 @@ float4 relight(float2 pixel,bool ms)
 	float3 hemi=lerp(float3(.56,.413,.32),fill,skyWeight);
 	float3 l=toView(sunVector.xyz);
 	// Leaves and grass: matte, and the sun shines through them, so their light wraps around.
-	float leaf=smoothstep(.02,.14,src.g-max(src.r,src.b));
+	float leaf=smoothstep(.06,.30,(src.g-max(src.r,src.b))/max(src.g,.05));
 	float nl=saturate(lerp(dot(l,n),.34+.6*dot(l,n),leaf*sunWay.w));
 	float direct=nl*sunVector.w;
 	float shade=1.;
@@ -355,7 +357,7 @@ float4 relight(float2 pixel,bool ms)
 		float3 split=diffuse*(.88*dome*(1.-.5*bounce.a)+sunlight*(1.85*nl*shade));
 		lit=lerp(lit,split,real);
 	}
-	lit+=hemi*(.012+.014*night)*skyWeight*(.16+.84*saturate(brightness*5.));
+	lit+=hemi*(.012-.008*night)*skyWeight*(.16+.84*saturate(brightness*5.));
 	lit+=bounce.rgb*(src+.074)*.89;
 
 	// No roughness buffer exists in D3D9. Keep the approximation deliberately weak on matte surfaces.
