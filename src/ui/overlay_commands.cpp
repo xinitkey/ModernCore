@@ -46,7 +46,7 @@ void SendMcCommandList()
 		SendMcChatInfo("{FF6EC7}/mc shadows {FFFFFF}<on|off>{CCCCCC}, {FF6EC7}/mc hdr {FFFFFF}<on|off> {CCCCCC}- Arizona effects; both off = fast buildings");
 		SendMcChatInfo("{FF6EC7}/mc keep {FFFFFF}<on|off> {CCCCCC}- do not redraw finished shadows and reflections between ticks");
 		SendMcChatInfo("{FF6EC7}/mc sky {FFFFFF}<1-30 | next | prev | here | list | off>");
-		SendMcChatInfo("{FF6EC7}/mc light {FFFFFF}<on | off | toggle | shadows>");
+		SendMcChatInfo("{FF6EC7}/mc light {FFFFFF}<on | off | toggle | status | shadows>");
 		SendMcChatInfo("{FF6EC7}/mc rescue {FFFFFF}<on|off|auto> {CCCCCC}- extra player & car tick after a slow one (auto = off under Wine)");
 		SendMcChatInfo("{FF6EC7}/mc debug {FFFFFF}[rage] [sec] [note] {CCCCCC}- save a report in ModernCore.log, rage adds frame history");
 		SendMcChatInfo("{FF6EC7}/mc log {FFFFFF}[0|1] {CCCCCC}- append full tick/frame/resource trace to ModernCore.log (session only)");
@@ -63,7 +63,7 @@ void SendMcCommandList()
 		SendMcChatInfo("{FF6EC7}/mc shadows {FFFFFF}<on|off>{CCCCCC}, {FF6EC7}/mc hdr {FFFFFF}<on|off> {CCCCCC}- эффекты Arizona; оба off = быстрые здания");
 		SendMcChatInfo("{FF6EC7}/mc keep {FFFFFF}<on|off> {CCCCCC}- не рисовать готовые тени и отражения заново между тиками");
 		SendMcChatInfo("{FF6EC7}/mc sky {FFFFFF}<1-30 | next | prev | here | list | off>");
-		SendMcChatInfo("{FF6EC7}/mc light {FFFFFF}<on | off | toggle | shadows>");
+		SendMcChatInfo("{FF6EC7}/mc light {FFFFFF}<on | off | toggle | status | shadows>");
 		SendMcChatInfo("{FF6EC7}/mc rescue {FFFFFF}<on|off|auto> {CCCCCC}- лишний такт персонажа/авто после медленного (auto = выкл в Wine)");
 		SendMcChatInfo("{FF6EC7}/mc debug {FFFFFF}[rage] [сек] [описание] {CCCCCC}- сохранить отчёт в ModernCore.log, rage добавит кадры");
 		SendMcChatInfo("{FF6EC7}/mc log {FFFFFF}[0|1] {CCCCCC}- писать подробный лог тиков/кадров/ресурсов в ModernCore.log (на эту сессию)");
@@ -81,6 +81,30 @@ bool ParseToggle(const char *arg, bool &value)
 	if (!ParseRate(arg, 0, 1, numeric)) return false;
 	value = numeric != 0;
 	return true;
+}
+
+static void SendLightStatus()
+{
+	using lighting::Status;
+	const bool ru = g_cfg.language == 0u;
+	const Status state = lighting::CurrentStatus();
+	const char *light = "GTA";
+	switch (state) {
+	case Status::Off: break;
+	case Status::Waiting: light = ru ? "ModernCore (ждём кадр)" : "ModernCore (waiting)"; break;
+	case Status::Drawn: light = "ModernCore"; break;
+	case Status::Skipped: light = ru ? "пропущен в кадре" : "lighting pass skipped"; break;
+	case Status::Fallback: light = ru ? "GTA (сбой ModernCore)" : "GTA (ModernCore failed)"; break;
+	}
+	const char *shadows = !lighting::Shadows() ? (ru ? "выкл" : "off") :
+	                      state == Status::Drawn ? (ru ? "вкл" : "on") : (ru ? "пауза" : "paused");
+	const unsigned id = sky::Current();
+	char line[192]{};
+	_snprintf_s(line, sizeof(line), _TRUNCATE, ru ?
+	            "{8CDEFF}Свет {FFFFFF}%s  {8CDEFF}Тени {FFFFFF}%s  {8CDEFF}Небо {FFFFFF}%u %s" :
+	            "{8CDEFF}Light {FFFFFF}%s  {8CDEFF}Shadows {FFFFFF}%s  {8CDEFF}Sky {FFFFFF}%u %s",
+	            light, shadows, id, sky::kNames[id]);
+	SendMcChatInfo(line);
 }
 
 void __cdecl hkCmdMc(const char *arg)
@@ -104,6 +128,10 @@ void __cdecl hkCmdMc(const char *arg)
 	if (_strnicmp(arg, "light", 5) == 0 && (!arg[5] || arg[5] == ' ' || arg[5] == '\t')) {
 		const char *sub = arg + 5;
 		while (*sub == ' ' || *sub == '\t') ++sub;
+		if (sky::Matches(sub, "status")) {
+			SendLightStatus();
+			return;
+		}
 		const size_t word = _strnicmp(sub, "shadows", 7) == 0 ? 7u : _strnicmp(sub, "shadow", 6) == 0 ? 6u : 0u;
 		if (word && (!sub[word] || sub[word] == ' ' || sub[word] == '\t')) {
 			sub += word;
@@ -124,7 +152,7 @@ void __cdecl hkCmdMc(const char *arg)
 		const bool old = lighting::Enabled();
 		const int mode = lighting::Parse(sub, old);
 		if (mode < 0) {
-			SendMcChatInfo("{FF6EC7}/mc light {FFFFFF}<on | off | toggle | shadows>");
+			SendMcChatInfo("{FF6EC7}/mc light {FFFFFF}<on | off | toggle | status | shadows>");
 			return;
 		}
 		if ((mode != 0) != old) {

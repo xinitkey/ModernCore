@@ -9,6 +9,22 @@
 int main()
 {
 	using namespace mc;
+	using lighting::Status;
+	CHECK(lighting::CurrentStatus() == Status::Off);
+	lighting::Set(true);
+	CHECK(lighting::CurrentStatus() == Status::Waiting);
+	lighting::ReportWorldPass(true);
+	CHECK(lighting::CurrentStatus() == Status::Drawn);
+	lighting::ReportWorldPass(false);
+	CHECK(lighting::CurrentStatus() == Status::Skipped && !lighting::Failed());
+	lighting::SetFailed(true);
+	CHECK(lighting::CurrentStatus() == Status::Fallback);
+	lighting::Set(false);
+	CHECK(lighting::CurrentStatus() == Status::Off);
+	lighting::SetFailed(false);
+	lighting::Set(true);
+	CHECK(lighting::CurrentStatus() == Status::Waiting);
+	lighting::Set(false);
 	CHECK(!lighting::Enabled());
 	CHECK(lighting::Parse("", false) == 1 && lighting::Parse("toggle", true) == 0);
 	CHECK(lighting::Parse("MODERN", false) == 1 && lighting::Parse("default", true) == 0);

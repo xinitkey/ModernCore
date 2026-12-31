@@ -4,10 +4,17 @@
 
 namespace mc::lighting {
 
+// Only the last observed world pass matters. Menus and loading screens do not replace it.
+enum class Status : uint8_t { Off, Waiting, Drawn, Skipped, Fallback };
+inline std::atomic<Status> g_lastWorldPass{Status::Waiting};
 inline std::atomic<bool> g_enabled{false};
 inline std::atomic<bool> g_shadows{true}; // real shadows of the sun, a part of the light
 inline bool Enabled() { return g_enabled.load(std::memory_order_relaxed); }
-inline void Set(bool enabled) { g_enabled.store(enabled, std::memory_order_relaxed); }
+inline void Set(bool enabled)
+{
+	if (enabled != Enabled()) g_lastWorldPass.store(Status::Waiting, std::memory_order_relaxed);
+	g_enabled.store(enabled, std::memory_order_relaxed);
+}
 inline bool Shadows() { return g_shadows.load(std::memory_order_relaxed); }
 // [RenderThread writes, SimThread reads] The shadows of the sun are in the picture: the game's own spots under cars and people
 // would be second ones.
@@ -21,6 +28,17 @@ inline void SetFailed(bool on) { g_failed.store(on, std::memory_order_relaxed); 
 // Keep the user's selection separate from the light actually visible after a failure.
 inline bool UsingGtaFallback() { return Enabled() && Failed(); }
 inline void SetShadows(bool on) { g_shadows.store(on, std::memory_order_relaxed); }
+
+inline void ReportWorldPass(bool drawn)
+{
+	g_lastWorldPass.store(drawn ? Status::Drawn : Status::Skipped, std::memory_order_relaxed);
+}
+inline Status CurrentStatus()
+{
+	if (!Enabled()) return Status::Off;
+	if (Failed()) return Status::Fallback;
+	return g_lastWorldPass.load(std::memory_order_relaxed);
+}
 
 inline int Parse(std::string_view word, bool current)
 {

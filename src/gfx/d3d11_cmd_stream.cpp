@@ -1227,7 +1227,9 @@ bool D3D11Executor::ExecuteFrame(const FrameCmdBuffer &buf, bool isReplay,
 	if (!isReplay && !keepReplay) EndSunTick();
 	// The allocation message alone cannot tell a dark scene from a skipped pass.
 	if (m_lightActive && !prepSkip && !keepReplay && !m_recordingReplayCl && mtInfo.has3dAoWorld) {
-		++(strcmp(lightPass, "draw") == 0 ? m_lightSeen.drawn : m_lightSeen.skipped);
+		const bool drewLight = strcmp(lightPass, "draw") == 0;
+		lighting::ReportWorldPass(drewLight);
+		++(drewLight ? m_lightSeen.drawn : m_lightSeen.skipped);
 		if (m_lightReportIn) --m_lightReportIn;
 		else {
 			m_lightReportIn = 1800u;
