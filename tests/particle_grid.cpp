@@ -17,14 +17,14 @@
 using namespace mc::retained;
 
 struct Heads {
-	inline static int32_t (ParticleMotionTracker::*value)[256]{};
+	inline static ParticleGrid ParticleMotionTracker::*value{};
 };
 template<auto member> struct GridAccess {
 	GridAccess() { Heads::value = member; }
 	static GridAccess inst;
 };
 template<auto member> GridAccess<member> GridAccess<member>::inst;
-template struct GridAccess<&ParticleMotionTracker::m_gridHead>;
+template struct GridAccess<&ParticleMotionTracker::m_grid>;
 
 int main()
 {
@@ -33,11 +33,7 @@ int main()
 	auto check = [&](bool ok, const char *name) {
 		if (!ok) { ++failures; printf("FAIL %s\n", name); }
 	};
-	auto empty = [&] {
-		for (int32_t head : tracker.*Heads::value)
-			if (head >= 0) return false;
-		return true;
-	};
+	auto empty = [&] { return (tracker.*Heads::value).Empty(); };
 	for (int i = 0; i < 512; ++i)
 		tracker.TrackQuad(1, 0.1f, 0, 0, 1);
 	for (int i = 0; i < 512; ++i) {

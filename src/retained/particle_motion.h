@@ -1,6 +1,8 @@
 // Copyright (c) 2026 Softik Inquisitor (https://t.me/softik_inquisitor). SPDX-License-Identifier: CC-BY-NC-SA-4.0 (see LICENSE).
 #pragma once
 
+#include "particle_grid.h"
+
 #include <stdint.h>
 
 namespace mc::retained {
@@ -19,28 +21,14 @@ public:
 	void ResetAll();
 
 private:
-	struct ParticleRec {
-		float    pos[3]     = {};
-		float    predPos[3] = {};
-		float    vel[3]     = {};
-		float    sizeSq     = 0.0f;
-		int32_t  nextInCell = -1;
-	};
-
-	static constexpr float kPredictionRadius = 0.6f;
-	static constexpr float kStaticRadius = 0.01f;
 	static constexpr uint32_t kMaxParticles = 512u;
-	static constexpr uint32_t kGridBuckets  = 256u;
-	static constexpr uint32_t kGridMask     = kGridBuckets - 1u;
 
 	void BeginFrameIfNeeded(uint64_t frameId);
-	static uint32_t HashCell(int32_t gx, int32_t gy, int32_t gz);
 
 	ParticleRec m_buf[2][kMaxParticles]{};
 	uint32_t    m_cnt[2] = { 0u, 0u };
 	uint32_t    m_curIdx = 0u;
-	int32_t     m_gridHead[kGridBuckets]{};
-	float       m_searchRadius = kPredictionRadius;
+	ParticleGrid m_grid; // of the previous tick
 	uint64_t    m_curFrameId = UINT64_MAX;
 };
 
