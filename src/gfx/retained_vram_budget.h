@@ -13,7 +13,7 @@ struct RetainedVramBudget {
 	static constexpr uint32_t kDefaultBoneFloat4s      = 131072u;             // 12 MB (x6 ring)
 	static constexpr uint32_t kDefaultFrameMaxDraws    = 65536u;              // 48 MB (x6 ring)
 	static constexpr uint32_t kCompactFrameMaxDraws    = 16384u;
-	static constexpr uint32_t kDefaultMaxMergedRefs    = 4u * 1024u * 1024u;  // 32 MB
+	static constexpr uint32_t kDefaultMaxMergedRefs    = 4u * 1024u * 1024u;  // 16 MB
 	static constexpr uint32_t kDefaultIm3DVbVerts      = 131072u;             // 24 MB (x6 ring)
 	static constexpr uint32_t kDefaultIm3DIbIndices    = 262144u;             // 6 MB (x6 ring)
 	static constexpr uint32_t kDefaultRingCount        = 6u;
@@ -50,7 +50,7 @@ struct RetainedVramBudget {
 		       static_cast<uint64_t>(skinIbIndices) * 4ull +
 		       static_cast<uint64_t>(frameMaxDraws) * 128ull * static_cast<uint64_t>(ringCount) +
 		       static_cast<uint64_t>(maxBoneFloat4s) * 16ull * static_cast<uint64_t>(ringCount) +
-		       static_cast<uint64_t>(maxMergedRefs) * 8ull * mergedSlots +
+		       static_cast<uint64_t>(maxMergedRefs) * 4ull * mergedSlots +
 		       (static_cast<uint64_t>(im3dVbVerts) * 32ull + static_cast<uint64_t>(im3dIbIndices) * 4ull) *
 		           static_cast<uint64_t>(ringCount);
 	}
@@ -71,15 +71,15 @@ inline RetainedVramBudget ComputeRetainedVramBudget(bool useDefaultSrvRing, bool
 	                             (isDiscreteGpu && adapterVramMb > 0u && adapterVramMb <= 1280u);
 	if (lowVramDiscrete) {
 		// Keep 1536K verts / 6M indices (48+24 MB) so crowded high-poly car hubs (Radmir #251/#458155)
-		// never overflow GeometryCache into FFP passthrough, while still saving ~195 MB static + ~64 MB
-		// TexArrayPool (~258 MB total vs 427 MB default) so <=1.25 GB cards stay under WDDM local VRAM.
+		// never overflow GeometryCache into FFP passthrough, while still saving ~180 MB static + ~64 MB
+		// TexArrayPool (~245 MB total vs 411 MB default) so <=1.25 GB cards stay under WDDM local VRAM.
 		b.megaVbVerts       = 1536u * 1024u;       // 48 MB
 		b.megaIbIndices     = 6u * 1024u * 1024u;  // 24 MB
 		b.skinVbVerts       = 192u * 1024u;        // 7.5 MB
 		b.skinIbIndices     = 512u * 1024u;        // 2 MB
 		b.maxBoneFloat4s    = 32768u;              // 2 MB (x4 ring)
 		b.frameMaxDraws     = RetainedVramBudget::kCompactFrameMaxDraws; // 8 MB (x4 ring)
-		b.maxMergedRefs     = useDefaultSrvRing ? (512u * 1024u) : (1024u * 1024u); // 8 MB (or 16 MB ring)
+		b.maxMergedRefs     = useDefaultSrvRing ? (512u * 1024u) : (1024u * 1024u); // 4 MB (or 8 MB ring)
 		b.im3dVbVerts       = 32768u;              // 4 MB (x4 ring)
 		b.im3dIbIndices     = 65536u;              // 1 MB (x4 ring)
 		b.ringCount         = RetainedVramBudget::kCompactRingCount;

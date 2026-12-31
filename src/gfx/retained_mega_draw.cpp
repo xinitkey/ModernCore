@@ -58,7 +58,7 @@ float BitCastU32ToFloat(uint32_t u)
 bool RetainedGpuRenderer::InitMegaDrawResources()
 {
 	m_megaDrawReady = false;
-	if (!m_dev || !m_megaVb || !m_megaIb || !m_shaders.vsMerged || !m_shaders.ilMerged ||
+	if (!m_dev || !m_megaVb || !m_megaIb || !m_shaders.vsMerged ||
 	    !m_shaders.csCullSB || !m_shaders.csPackRefs) {
 		return false;
 	}
@@ -86,18 +86,18 @@ bool RetainedGpuRenderer::InitMegaDrawResources()
 		return false;
 	}
 
-	// Compacted vertex-ref VB (IA slot 0 R32G32_UINT + raw UAV): 16 MB total (1x16MB real GPU, 4x4MB ring on VirtGpu).
+	// Joined index buffer (R32_UINT + raw UAV), 4 bytes a corner. One on a real card, one per ring slot on a virtual one.
 	const uint32_t nRingSlots = m_useDefaultSrvRing ? m_ringCount : 1u;
 	const uint32_t maxRefs    = MaxMergedRefs();
 	D3D11_BUFFER_DESC mrd{};
-	mrd.ByteWidth = maxRefs * 8u;
+	mrd.ByteWidth = maxRefs * 4u;
 	mrd.Usage     = D3D11_USAGE_DEFAULT;
-	mrd.BindFlags = D3D11_BIND_VERTEX_BUFFER | D3D11_BIND_UNORDERED_ACCESS;
+	mrd.BindFlags = D3D11_BIND_INDEX_BUFFER | D3D11_BIND_UNORDERED_ACCESS;
 	mrd.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_ALLOW_RAW_VIEWS;
 	D3D11_UNORDERED_ACCESS_VIEW_DESC mru{};
 	mru.Format             = DXGI_FORMAT_R32_TYPELESS;
 	mru.ViewDimension      = D3D11_UAV_DIMENSION_BUFFER;
-	mru.Buffer.NumElements = maxRefs * 2u;
+	mru.Buffer.NumElements = maxRefs;
 	mru.Buffer.Flags       = D3D11_BUFFER_UAV_FLAG_RAW;
 	for (uint32_t r = 0; r < nRingSlots; ++r) {
 		if (FAILED(m_dev->CreateBuffer(&mrd, nullptr, &m_mergedRefBuf[r])) ||
@@ -130,7 +130,7 @@ bool RetainedGpuRenderer::InitMegaDrawResources()
 		return false;
 	}
 
-	// Super-bucket DrawInstancedIndirect args buffer (16B/super-bucket, DRAWINDIRECT_ARGS + typed R32_UINT UAV).
+	// Super-bucket DrawIndexedInstancedIndirect args buffer (20B/super-bucket, DRAWINDIRECT_ARGS + typed R32_UINT UAV).
 	D3D11_BUFFER_DESC sbd{};
 	sbd.ByteWidth = kMaxSuperBuckets * sizeof(SbIndirectArgs);
 	sbd.Usage     = D3D11_USAGE_DEFAULT;
@@ -139,7 +139,7 @@ bool RetainedGpuRenderer::InitMegaDrawResources()
 	D3D11_UNORDERED_ACCESS_VIEW_DESC sbu{};
 	sbu.Format             = DXGI_FORMAT_R32_UINT;
 	sbu.ViewDimension      = D3D11_UAV_DIMENSION_BUFFER;
-	sbu.Buffer.NumElements = kMaxSuperBuckets * 4u;
+	sbu.Buffer.NumElements = kMaxSuperBuckets * 5u;
 	for (uint32_t r = 0; r < nRingSlots; ++r) {
 		if (FAILED(m_dev->CreateBuffer(&sbd, nullptr, &m_sbIndirectBuf[r])) ||
 		    FAILED(m_dev->CreateUnorderedAccessView(m_sbIndirectBuf[r], &sbu, &m_sbIndirectUav[r]))) {
@@ -515,8 +515,8 @@ bool RetainedGpuRenderer::TryCompileSuperBuckets(CompiledRigidBatch &b, const Re
 		m_sbInitScratch.resize(needSbArgs);
 		for (uint32_t s = 0; s < effSb0; ++s) {
 			const uint32_t sbStart = b.sbMergedBaseP0 + b.superBuckets[0][s].mergedBase;
-			m_sbInitScratch[s]          = { 0u, 1u, sbStart, 0u };
-			m_sbInitScratch[effSb0 + s] = { 0u, 1u, sbStart, 0u };
+			m_sbInitScratch[s]          = { 0u, 1u, sbStart, 0u, 0u };
+			m_sbInitScratch[effSb0 + s] = { 0u, 1u, sbStart, 0u, 0u };
 		}
 		UploadSbInitArgs(b.sbArgBaseP0, m_sbInitScratch.data(), needSbArgs);
 	}
@@ -537,9 +537,7 @@ bool RetainedGpuRenderer::TryCompileSuperBuckets(CompiledRigidBatch &b, const Re
 		if (doPackCut)   m_pendingPackJobs.push_back({ n1, b.sbMergedBaseCut, b.drawBase[1] });
 		if (doPackTrans) m_pendingPackJobs.push_back({ n2, b.sbMergedBaseTrans, b.drawBase[2] });
 	} else if (doPackCut || doPackTrans) {
-		ID3D11Buffer *nullVb = nullptr;
-		UINT z = 0u;
-		m_ctx->IASetVertexBuffers(0, 1, &nullVb, &z, &z);
+		m_ctx->IASetIndexBuffer(nullptr, DXGI_FORMAT_R32_UINT, 0u);
 		m_ctx->CSSetShader(m_shaders.csPackStatic, nullptr, 0);
 		m_ctx->CSSetConstantBuffers(1, 1, &m_csCb);
 		m_ctx->CSSetShaderResources(0, 1, &m_drawSrv[m_ringIdx]);
@@ -628,10 +626,8 @@ void RetainedGpuRenderer::DrawSuperBucketsOnly(const std::vector<SuperBucket> &s
 		return;
 
 	if (bindPipeline) {
-		const UINT stride = 8u;
-		const UINT offset = 0u;
-		m_ctx->IASetInputLayout(m_shaders.ilMerged);
-		m_ctx->IASetVertexBuffers(0, 1, &m_mergedRefBuf[MergedSlot()], &stride, &offset);
+		m_ctx->IASetInputLayout(nullptr);
+		m_ctx->IASetIndexBuffer(m_mergedRefBuf[MergedSlot()], DXGI_FORMAT_R32_UINT, 0u);
 		m_ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 
 		m_ctx->VSSetConstantBuffers(0, 1, &m_curFrameCb);
@@ -690,7 +686,7 @@ void RetainedGpuRenderer::DrawSuperBucketsOnly(const std::vector<SuperBucket> &s
 			}
 			BindRigidMaterialState(st, sb.cullMode, sb.bucketId, sb.singleSrv, sb.envSrv, sb.carShader, opaqueEarlyZ);
 		}
-		m_ctx->DrawInstancedIndirect(m_sbIndirectBuf[MergedSlot()], (sbArgBase + s) * static_cast<uint32_t>(sizeof(SbIndirectArgs)));
+		m_ctx->DrawIndexedInstancedIndirect(m_sbIndirectBuf[MergedSlot()], (sbArgBase + s) * static_cast<uint32_t>(sizeof(SbIndirectArgs)));
 		++m_lastDrawCalls;
 		++m_frameDrawCalls;
 	}
@@ -733,9 +729,7 @@ void RetainedGpuRenderer::RunSuperBucketCullAndDraw(uint32_t phase, uint32_t dra
 	UploadCsCb(csCb);
 
 	// Ensure m_mergedRefBuf is unbound from IA before CS writes it.
-	ID3D11Buffer *nullVb = nullptr;
-	UINT z = 0;
-	m_ctx->IASetVertexBuffers(0, 1, &nullVb, &z, &z);
+	m_ctx->IASetIndexBuffer(nullptr, DXGI_FORMAT_R32_UINT, 0u);
 
 	// 2) Dispatch 1: Frustum + Hi-Z cull all draws -> build visible-draw list + super-bucket vertex counts.
 	ID3D11Buffer *csCbs[2] = { m_curFrameCb, m_csCb };

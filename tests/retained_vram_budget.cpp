@@ -44,7 +44,7 @@ int main()
 	}
 
 	// 2. <=1.25 GB discrete GPUs (GT 730 984 MB where WDDM <1024 MB sets isDiscreteGpu=false, #456040/#458155,
-	//    plus GT 710 / GTX 650 1024 MB) save ~195 MB static + ~64 MB TexArrayPool (~258 MB total) while
+	//    plus GT 710 / GTX 650 1024 MB) save ~180 MB static + ~64 MB TexArrayPool (~245 MB total) while
 	//    keeping 1536K verts / 6M indices so high-poly car hubs do not overflow GeometryCache into FFP.
 	const uint32_t lowVrams[] = { 512u, 984u, 1024u, 1280u };
 	for (uint32_t vram : lowVrams) {
@@ -58,7 +58,7 @@ int main()
 		Check(b.megaVbVerts == 1536u * 1024u, "<=1280MB discrete keeps 1536K Mega-VB verts (48 MB)");
 		Check(b.megaIbIndices == 6u * 1024u * 1024u, "<=1280MB discrete keeps 6M Mega-IB indices (24 MB)");
 		Check(lowBytes <= 110ull * kMb, "<=1280MB discrete static Retained VRAM <= 110 MB");
-		Check(fullBytes - lowBytes >= 190ull * kMb, "<=1280MB discrete saves >= 190 MB static VRAM");
+		Check(fullBytes - lowBytes >= 175ull * kMb, "<=1280MB discrete saves >= 175 MB static VRAM");
 		Check(b.texPoolMaxBytes == 64ull * kMb, "<=1280MB discrete caps TexArrayPool to 64 MB");
 		Check(b.texPoolMaxBuckets == 64u, "<=1280MB discrete caps TexArrayPool to 64 buckets");
 		Check(b.ringCount == 4u, "<=1280MB discrete uses 4 ring slots");

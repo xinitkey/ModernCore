@@ -725,10 +725,8 @@ void RetainedGpuRenderer::DrawStaticSuperBuckets(const FrameCB &baseCb, const st
 		return;
 
 	if (bindPipeline) {
-		const UINT stride = 8u;
-		const UINT offset = 0u;
-		m_ctx->IASetInputLayout(m_shaders.ilMerged);
-		m_ctx->IASetVertexBuffers(0, 1, &m_mergedRefBuf[MergedSlot()], &stride, &offset);
+		m_ctx->IASetInputLayout(nullptr);
+		m_ctx->IASetIndexBuffer(m_mergedRefBuf[MergedSlot()], DXGI_FORMAT_R32_UINT, 0u);
 		m_ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 
 		m_ctx->VSSetConstantBuffers(0, 1, &m_curFrameCb);
@@ -800,7 +798,7 @@ void RetainedGpuRenderer::DrawStaticSuperBuckets(const FrameCB &baseCb, const st
 			}
 			BindRigidMaterialState(st, sb.cullMode, sb.bucketId, sb.singleSrv, sb.envSrv, sb.carShader, opaqueEarlyZ);
 		}
-		m_ctx->Draw(vertCnt, startV);
+		m_ctx->DrawIndexed(vertCnt, startV, 0);
 		++m_lastDrawCalls;
 		++m_frameDrawCalls;
 	};

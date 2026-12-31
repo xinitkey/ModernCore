@@ -190,11 +190,13 @@ bool InitRetainedTestShaders(ID3D11Device *dev, mc::gfx::RetainedShaders &rsh)
 		{ "BLENDINDICES", 0, DXGI_FORMAT_R32_UINT,        0, 36, D3D11_INPUT_PER_VERTEX_DATA,   0 },
 		{ "TEXCOORD",     2, DXGI_FORMAT_R32_UINT,        1,  0, D3D11_INPUT_PER_INSTANCE_DATA, 1 },
 	};
-	const D3D11_INPUT_ELEMENT_DESC ilMerged[] = {
-		{ "TEXCOORD", 0, DXGI_FORMAT_R32G32_UINT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0 },
+	auto cs = [&](const char *entry, ID3D11ComputeShader **out) {
+		std::vector<uint8_t> dxbc;
+		return mc::gfx::CompileHlsl(all.data(), all.size(), entry, "cs_5_0", dxbc) &&
+		       SUCCEEDED(dev->CreateComputeShader(dxbc.data(), dxbc.size(), nullptr, out));
 	};
+	if (!cs("CsCullSuperBuckets", &rsh.csCullSB) || !cs("CsPackMergedRefs", &rsh.csPackRefs) || !cs("CsPackStaticRefs", &rsh.csPackStatic)) return false;
 	return SUCCEEDED(dev->CreateInputLayout(il, 6, vsDxbc.data(), vsDxbc.size(), &rsh.ilRigid)) &&
-	       SUCCEEDED(dev->CreateInputLayout(ilMerged, 1, vsMergedOpDxbc.data(), vsMergedOpDxbc.size(), &rsh.ilMerged)) &&
 	       SUCCEEDED(dev->CreateInputLayout(ilSk, 8, vsSkinDxbc.data(), vsSkinDxbc.size(), &rsh.ilSkinned));
 }
 
@@ -1417,7 +1419,7 @@ void TestSuiteI_MergedOpaqueVertexAlpha(ID3D11Device *dev, ID3D11DeviceContext *
 		{  50.0f, -50.0f, 10.0f, normNegZ, dayCol, dayCol, 1.0f, 1.0f },
 	};
 	const uint16_t idx[6] = { 0, 1, 2, 2, 1, 3 };
-	const uint32_t mergedRefs[6][2] = { {0,0}, {1,0}, {2,0}, {2,0}, {1,0}, {3,0} };
+	const uint32_t mergedRefs[6] = { 0, 1, 2, 2, 1, 3 }; // drawing 0 << 16 | vertex
 	const uint32_t drawId0 = 0u;
 
 	// Raw ByteAddressBuffer for g_megaVbRaw (t4) AND regular VB for VsRetainedRigid.
@@ -1446,9 +1448,9 @@ void TestSuiteI_MergedOpaqueVertexAlpha(ID3D11Device *dev, ID3D11DeviceContext *
 	bd.ByteWidth = sizeof(drawId0); bd.BindFlags = D3D11_BIND_VERTEX_BUFFER;
 	D3D11_SUBRESOURCE_DATA idsd{ &drawId0, 0, 0 };
 	ID3D11Buffer *idVb = nullptr; dev->CreateBuffer(&bd, &idsd, &idVb);
-	bd.ByteWidth = sizeof(mergedRefs); bd.BindFlags = D3D11_BIND_VERTEX_BUFFER;
+	bd.ByteWidth = sizeof(mergedRefs); bd.BindFlags = D3D11_BIND_INDEX_BUFFER;
 	D3D11_SUBRESOURCE_DATA msd{ mergedRefs, 0, 0 };
-	ID3D11Buffer *mergedVb = nullptr; dev->CreateBuffer(&bd, &msd, &mergedVb);
+	ID3D11Buffer *mergedIb = nullptr; dev->CreateBuffer(&bd, &msd, &mergedIb);
 
 	D3D11_BUFFER_DESC cbd{ sizeof(TestRetFrameCB), D3D11_USAGE_DEFAULT, D3D11_BIND_CONSTANT_BUFFER, 0, 0, 0 };
 	ID3D11Buffer *cbFrame = nullptr; dev->CreateBuffer(&cbd, nullptr, &cbFrame);
@@ -1504,16 +1506,14 @@ void TestSuiteI_MergedOpaqueVertexAlpha(ID3D11Device *dev, ID3D11DeviceContext *
 		ctx->PSSetConstantBuffers(0, 1, &cbFrame);
 		ctx->PSSetConstantBuffers(mc::gfx::kWorldLightSlot, 1, &world);
 		if (merged) {
-			ctx->IASetInputLayout(rsh.ilMerged);
-			UINT str = 8u, off = 0u;
-			ctx->IASetVertexBuffers(0, 1, &mergedVb, &str, &off);
+			ctx->IASetIndexBuffer(mergedIb, DXGI_FORMAT_R32_UINT, 0u);
 			ctx->VSSetShader(cutout ? rsh.vsMergedCutout : rsh.vsMergedOpaque, nullptr, 0);
 			ctx->PSSetShader(cutout ? (msaa ? rsh.psArrayMergedCutoutMsaa : rsh.psArrayMergedCutout) : rsh.psArrayMergedOpaque, nullptr, 0);
 			ctx->VSSetShaderResources(0, 1, &drawSrv);
 			ctx->VSSetShaderResources(4, 1, &megaVbSrv);
 			ctx->PSSetShaderResources(2, 1, &arrSrv);
 			ctx->PSSetSamplers(0, 1, &smp);
-			ctx->Draw(6, 0);
+			ctx->DrawIndexed(6, 0, 0);
 		} else {
 			ctx->IASetInputLayout(rsh.ilRigid);
 			ID3D11Buffer *vbs[2] = { rigidVb, idVb };
@@ -1636,9 +1636,195 @@ void TestSuiteI_MergedOpaqueVertexAlpha(ID3D11Device *dev, ID3D11DeviceContext *
 	ctx->ClearState();
 	auto rel = [](auto *&p) { if (p) { p->Release(); p = nullptr; } };
 	rel(rs); rel(drawSrv); rel(drawBuf); rel(cbFrame);
-	rel(mergedVb); rel(idVb); rel(rigidIb); rel(rigidVb);
+	rel(mergedIb); rel(idVb); rel(rigidIb); rel(rigidVb);
 	rel(megaVbSrv); rel(megaVbRaw); rel(smp); rel(arrSrv); rel(arrTex);
 	rel(msRtv); rel(msTex); rel(rtv); rel(rtTex);
+}
+
+// Suite J: the pass that joins the city's drawings. Every corner must become an index that names its drawing and the vertex
+// of its mesh, hidden drawings must stay out, and the picture must come out of the joined index buffer.
+void TestSuiteJ_MergedIndices(ID3D11Device *dev, ID3D11DeviceContext *ctx, const mc::gfx::RetainedShaders &rsh)
+{
+	constexpr uint32_t W = 16u, H = 16u, kRefs = 64u, kFirst = 8u, kArg = 3u;
+	auto make = [&](const void *data, UINT bytes, UINT bind, UINT misc, UINT stride = 0u) {
+		D3D11_BUFFER_DESC bd{ bytes, D3D11_USAGE_DEFAULT, bind, 0u, misc, stride };
+		D3D11_SUBRESOURCE_DATA sd{ data, 0, 0 };
+		ID3D11Buffer *b = nullptr;
+		Check(SUCCEEDED(dev->CreateBuffer(&bd, data ? &sd : nullptr, &b)), "SuiteJ: buffer of %u bytes, bind %u", bytes, bind);
+		return b;
+	};
+	auto raw = [&](ID3D11Buffer *b, UINT words) {
+		D3D11_SHADER_RESOURCE_VIEW_DESC d{};
+		d.Format = DXGI_FORMAT_R32_TYPELESS; d.ViewDimension = D3D11_SRV_DIMENSION_BUFFEREX;
+		d.BufferEx.NumElements = words; d.BufferEx.Flags = D3D11_BUFFEREX_SRV_FLAG_RAW;
+		ID3D11ShaderResourceView *v = nullptr;
+		if (b) dev->CreateShaderResourceView(b, &d, &v);
+		return v;
+	};
+	auto uav = [&](ID3D11Buffer *b, UINT words, bool isRaw) {
+		D3D11_UNORDERED_ACCESS_VIEW_DESC d{};
+		d.Format = isRaw ? DXGI_FORMAT_R32_TYPELESS : DXGI_FORMAT_R32_UINT; d.ViewDimension = D3D11_UAV_DIMENSION_BUFFER;
+		d.Buffer.NumElements = words; d.Buffer.Flags = isRaw ? D3D11_BUFFER_UAV_FLAG_RAW : 0u;
+		ID3D11UnorderedAccessView *v = nullptr;
+		if (b) dev->CreateUnorderedAccessView(b, &d, &v);
+		return v;
+	};
+	auto read = [&](ID3D11Buffer *b, uint32_t words) {
+		std::vector<uint32_t> out(words, 0xDEADBEEFu);
+		D3D11_BUFFER_DESC bd{ words * 4u, D3D11_USAGE_STAGING, 0u, D3D11_CPU_ACCESS_READ, 0u, 0u };
+		ID3D11Buffer *s = nullptr;
+		if (!b || FAILED(dev->CreateBuffer(&bd, nullptr, &s))) return out;
+		ctx->CopyResource(s, b);
+		D3D11_MAPPED_SUBRESOURCE m{};
+		if (SUCCEEDED(ctx->Map(s, 0, D3D11_MAP_READ, 0, &m))) { memcpy(out.data(), m.pData, words * 4u); ctx->Unmap(s, 0); }
+		s->Release();
+		return out;
+	};
+	const uint32_t norm = (static_cast<uint32_t>(-511) & 0x3FFu) << 20u, red = 0xFF0000C8u, green = 0xFF00C800u;
+	RigidVert verts[8];
+	for (uint32_t v = 0u; v < 8u; ++v) {
+		const float x = (v < 4u ? -50.f : 0.f) + ((v & 1u) ? 50.f : 0.f), y = (v & 2u) ? -50.f : 50.f;
+		verts[v] = { x, y, 10.f, norm, v < 4u ? red : green, v < 4u ? red : green, 0.f, 0.f };
+	}
+	// Both meshes count their vertices from nought; the second one lies four vertices further.
+	const uint32_t idx[12] = { 0,1,2,2,1,3, 0,1,2,2,1,3 };
+	TestGpuDrawItem items[4]{};
+	for (uint32_t i = 0u; i < 4u; ++i) {
+		TestGpuDrawItem &d = items[i];
+		d.worldRow0[0] = d.worldRow1[1] = d.worldRow2[2] = 1.f;
+		d.boundSphere[2] = i == 2u ? -100.f : 10.f; d.boundSphere[3] = 5.f; // the third one is behind the camera
+		d.matColor = 0xFFFFFFFFu; d.flags = 4u | 32u; d.indexCount = 6u; d.persistSlot = i;
+	}
+	items[3].indexStart = 6u; items[3].baseVertex = 4u; items[2].groupBase = 6u; items[3].groupBase = 12u;
+	TestRetFrameCB fcb{};
+	fcb.mViewProj = MakePerspRevZ(.5f, 500.f); fcb.mView = IdentityMat();
+	fcb.frustumPlanes[0][2] = 1.f;
+	fcb.ambientColor[0] = fcb.ambientColor[1] = fcb.ambientColor[2] = fcb.ambientColor[3] = 1.f;
+	fcb.motionParams[1] = fcb.motionParams[2] = fcb.motionParams[3] = 1.f;
+	struct { uint32_t counts[4]; float params[4]; float dims[4]; } cs{};
+	auto bits = [](uint32_t v) { float f; memcpy(&f, &v, 4u); return f; };
+	cs.counts[0] = 3u; cs.counts[1] = 2u; cs.counts[2] = 1u; cs.counts[3] = 1u; // three drawings from the second one on
+	cs.params[2] = bits(kRefs); cs.dims[2] = bits(kArg); cs.dims[3] = bits(kFirst);
+	uint32_t args[20]{};
+	args[kArg * 5u + 1u] = 1u; args[kArg * 5u + 2u] = kFirst;
+	const uint32_t dispatch[4] = { 0u, 1u, 1u, 0u }, zeros[kRefs]{};
+	const UINT rawMisc = D3D11_RESOURCE_MISC_BUFFER_ALLOW_RAW_VIEWS, argMisc = D3D11_RESOURCE_MISC_DRAWINDIRECT_ARGS;
+	const UINT srvBit = D3D11_BIND_SHADER_RESOURCE, uavBit = D3D11_BIND_UNORDERED_ACCESS;
+	ID3D11Buffer *bufs[11] = {
+		make(verts, sizeof(verts), srvBit, rawMisc), make(idx, sizeof(idx), srvBit | D3D11_BIND_INDEX_BUFFER, rawMisc),
+		make(items, sizeof(items), srvBit, D3D11_RESOURCE_MISC_BUFFER_STRUCTURED, sizeof(TestGpuDrawItem)),
+		make(&fcb, sizeof(fcb), D3D11_BIND_CONSTANT_BUFFER, 0u), make(&cs, sizeof(cs), D3D11_BIND_CONSTANT_BUFFER, 0u),
+		make(args, sizeof(args), uavBit, argMisc), make(dispatch, sizeof(dispatch), uavBit, argMisc),
+		make(zeros, sizeof(zeros), uavBit | D3D11_BIND_INDEX_BUFFER, rawMisc), make(zeros, 80u, srvBit | uavBit, rawMisc),
+		make(zeros, 64u, uavBit, 0u), make(zeros, 64u, uavBit, 0u) };
+	ID3D11ShaderResourceView *srvs[5] = { raw(bufs[0], sizeof(verts) / 4u), raw(bufs[1], 12u), raw(bufs[8], 20u), nullptr, nullptr };
+	D3D11_SHADER_RESOURCE_VIEW_DESC dd{};
+	dd.ViewDimension = D3D11_SRV_DIMENSION_BUFFER; dd.Buffer.NumElements = 4u;
+	if (bufs[2]) dev->CreateShaderResourceView(bufs[2], &dd, &srvs[3]);
+	ID3D11UnorderedAccessView *uavs[6] = { uav(bufs[5], 20u, false), uav(bufs[6], 4u, false), uav(bufs[7], kRefs, true),
+	                                       uav(bufs[8], 20u, true), uav(bufs[9], 16u, false), uav(bufs[10], 16u, false) };
+	D3D11_TEXTURE2D_DESC td{ W, H, 1u, 1u, DXGI_FORMAT_R8G8B8A8_UNORM, { 1u, 0u }, D3D11_USAGE_DEFAULT,
+	                         D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE, 0u, 0u };
+	ID3D11Texture2D *rt = nullptr, *white = nullptr;
+	ID3D11RenderTargetView *rtv = nullptr;
+	Check(SUCCEEDED(dev->CreateTexture2D(&td, nullptr, &rt)) && SUCCEEDED(dev->CreateRenderTargetView(rt, nullptr, &rtv)), "SuiteJ: target");
+	const uint32_t whitePx = 0xFFFFFFFFu;
+	D3D11_SUBRESOURCE_DATA wsd{ &whitePx, 4u, 0u };
+	td.Width = td.Height = 1u; td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+	D3D11_SHADER_RESOURCE_VIEW_DESC wd{};
+	wd.Format = td.Format; wd.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2DARRAY; wd.Texture2DArray.MipLevels = 1u; wd.Texture2DArray.ArraySize = 1u;
+	Check(SUCCEEDED(dev->CreateTexture2D(&td, &wsd, &white)) && SUCCEEDED(dev->CreateShaderResourceView(white, &wd, &srvs[4])), "SuiteJ: texture");
+	D3D11_RASTERIZER_DESC rsd{}; rsd.FillMode = D3D11_FILL_SOLID; rsd.CullMode = D3D11_CULL_NONE;
+	ID3D11RasterizerState *rs = nullptr; dev->CreateRasterizerState(&rsd, &rs);
+	D3D11_SAMPLER_DESC smpd{};
+	smpd.AddressU = smpd.AddressV = smpd.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
+	ID3D11SamplerState *smp = nullptr; dev->CreateSamplerState(&smpd, &smp);
+
+	ID3D11ShaderResourceView *noSrvs[8]{};
+	ID3D11UnorderedAccessView *noUavs[8]{};
+	auto unbind = [&] { ctx->CSSetShaderResources(0, 8, noSrvs); ctx->CSSetUnorderedAccessViews(0, 8, noUavs, nullptr); };
+	ctx->ClearState();
+	ctx->CSSetConstantBuffers(0, 1, &bufs[3]); ctx->CSSetConstantBuffers(1, 1, &bufs[4]);
+	ctx->CSSetShader(rsh.csCullSB, nullptr, 0);
+	ctx->CSSetShaderResources(0, 1, &srvs[3]);
+	ID3D11UnorderedAccessView *cull[6] = { uavs[4], nullptr, uavs[0], uavs[5], uavs[3], uavs[1] };
+	ctx->CSSetUnorderedAccessViews(0, 6, cull, nullptr);
+	ctx->Dispatch(1u, 1u, 1u);
+	unbind();
+	const auto visible = read(bufs[6], 4u);
+	Check(visible[0] == 2u, "SuiteJ: two drawings of three are in view, got %u", visible[0]);
+	ctx->CSSetShader(rsh.csPackRefs, nullptr, 0);
+	ctx->CSSetShaderResources(5, 2, &srvs[1]);
+	ctx->CSSetUnorderedAccessViews(6, 1, &uavs[2], nullptr);
+	ctx->DispatchIndirect(bufs[6], 0u);
+	unbind();
+	const auto arg = read(bufs[5], 20u);
+	const uint32_t *a = &arg[kArg * 5u];
+	Check(a[0] == 12u && a[1] == 1u && a[2] == kFirst && !a[3] && !a[4], "SuiteJ: arguments %u %u %u %u %u", a[0], a[1], a[2], a[3], a[4]);
+	Check(!arg[0] && !arg[5] && !arg[10], "SuiteJ: arguments of other buckets touched");
+	auto refs = read(bufs[7], kRefs);
+	std::vector<uint32_t> different;
+	uint32_t right = 0u;
+	for (uint32_t i = 0u; i < 12u; ++i) {
+		const uint32_t ref = refs[kFirst + i], draw = ref >> 16u;
+		right += (draw == 1u || draw == 3u) && (ref & 65535u) == idx[i % 6u];
+		bool seen = false;
+		for (uint32_t d : different) seen = seen || d == ref;
+		if (!seen) different.push_back(ref);
+	}
+	Check(right == 12u, "SuiteJ: %u of 12 corners are right", right);
+	Check(different.size() == 8u, "SuiteJ: 12 corners must share 8 vertices, got %u", static_cast<uint32_t>(different.size()));
+	Check(!refs[kFirst - 1u] && !refs[kFirst + 12u], "SuiteJ: written outside of the range");
+
+	auto draw = [&](bool indirect, uint32_t start) {
+		const float clear[4]{};
+		const D3D11_VIEWPORT vp{ 0, 0, static_cast<float>(W), static_cast<float>(H), 0, 1 };
+		ctx->ClearState();
+		ctx->ClearRenderTargetView(rtv, clear);
+		ctx->OMSetRenderTargets(1, &rtv, nullptr);
+		ctx->RSSetViewports(1, &vp); ctx->RSSetState(rs);
+		ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+		ctx->IASetIndexBuffer(bufs[7], DXGI_FORMAT_R32_UINT, 0u);
+		ctx->VSSetConstantBuffers(0, 1, &bufs[3]); ctx->PSSetConstantBuffers(0, 1, &bufs[3]);
+		ctx->VSSetShaderResources(0, 1, &srvs[3]); ctx->VSSetShaderResources(4, 1, &srvs[0]);
+		ctx->PSSetShaderResources(2, 1, &srvs[4]); ctx->PSSetSamplers(0, 1, &smp);
+		ctx->VSSetShader(rsh.vsMergedOpaque, nullptr, 0); ctx->PSSetShader(rsh.psArrayMergedOpaque, nullptr, 0);
+		if (indirect) ctx->DrawIndexedInstancedIndirect(bufs[5], kArg * 20u);
+		else ctx->DrawIndexed(12u, start, 0);
+		std::vector<Rgba8> px;
+		if (!ReadbackTex2D(dev, ctx, rt, W, H, px)) px.assign(W * H, Rgba8{});
+		return px;
+	};
+	auto check = [&](const std::vector<Rgba8> &px, const char *what) {
+		const Rgba8 l = px[8u * W + 3u], q = px[8u * W + 12u];
+		Check(l.r > 100u && l.g < 20u && q.g > 100u && q.r < 20u, "SuiteJ: %s, left %u %u, right %u %u", what, l.r, l.g, q.r, q.g);
+	};
+	check(draw(true, 0u), "drawn by the card's own arguments");
+
+	// The other packer: drawings in a fixed order, each at its own place, hidden or not.
+	cs.counts[0] = 3u; cs.counts[1] = 40u;
+	ctx->UpdateSubresource(bufs[4], 0, nullptr, &cs, 0, 0);
+	items[2].indexCount = 0u; items[3].groupBase = 6u;
+	ctx->UpdateSubresource(bufs[2], 0, nullptr, items, 0, 0);
+	ctx->ClearState();
+	ctx->CSSetConstantBuffers(1, 1, &bufs[4]);
+	ctx->CSSetShader(rsh.csPackStatic, nullptr, 0);
+	ctx->CSSetShaderResources(0, 1, &srvs[3]); ctx->CSSetShaderResources(5, 1, &srvs[1]);
+	ctx->CSSetUnorderedAccessViews(6, 1, &uavs[2], nullptr);
+	ctx->Dispatch(3u, 1u, 1u);
+	unbind();
+	refs = read(bufs[7], kRefs);
+	bool same = true;
+	for (uint32_t i = 0u; i < 12u; ++i) same = same && refs[40u + i] == ((i < 6u ? 1u : 3u) << 16u | idx[i]);
+	Check(same, "SuiteJ: the fixed order is wrong");
+	check(draw(false, 40u), "drawn in the fixed order");
+
+	auto rel = [](auto *p) { if (p) p->Release(); };
+	ctx->ClearState();
+	for (auto *b : bufs) rel(b);
+	for (auto *v : srvs) rel(v);
+	for (auto *v : uavs) rel(v);
+	rel(rtv); rel(rt); rel(white); rel(rs); rel(smp);
 }
 
 } // namespace
@@ -1670,12 +1856,15 @@ int main()
 		TestSuiteG_SkinnedPointLights(dev, ctx, retSh);
 		TestSuiteH_AmbientOcclusion(dev, ctx);
 		TestSuiteI_MergedOpaqueVertexAlpha(dev, ctx, retSh);
+		TestSuiteJ_MergedIndices(dev, ctx, retSh);
 	}
 
 	if (retSh.vsMergedCutout) retSh.vsMergedCutout->Release();
 	if (retSh.psArrayMergedCutout) retSh.psArrayMergedCutout->Release();
 	if (retSh.psArrayMergedCutoutMsaa) retSh.psArrayMergedCutoutMsaa->Release();
-	if (retSh.ilMerged) retSh.ilMerged->Release();
+	if (retSh.csCullSB) retSh.csCullSB->Release();
+	if (retSh.csPackRefs) retSh.csPackRefs->Release();
+	if (retSh.csPackStatic) retSh.csPackStatic->Release();
 	if (retSh.psArrayMergedOpaque) retSh.psArrayMergedOpaque->Release();
 	if (retSh.vsMergedOpaque) retSh.vsMergedOpaque->Release();
 	if (retSh.ilSkinned) retSh.ilSkinned->Release();

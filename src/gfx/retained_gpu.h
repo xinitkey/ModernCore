@@ -205,7 +205,7 @@ public:
 	static constexpr uint32_t kFrameMaxInitArgs    = 8192u;             // 160 KB x3 ring = 480 KB VRAM
 	static constexpr uint32_t kMaxGroups           = 8192u;
 	static constexpr uint32_t kMaxSuperBuckets     = 2048u;             // 32 KB indirect args across all batches/passes
-	static constexpr uint32_t kMaxMergedRefs       = 4u * 1024u * 1024u;// 32 MB GPU-local uint2(absVert, drawIdx)
+	static constexpr uint32_t kMaxMergedRefs       = 4u * 1024u * 1024u;// 16 MB of indices
 	static constexpr uint32_t kPersistSlots        = 65536u;
 	static constexpr uint32_t kHiZMips             = 7u;
 	static constexpr uint32_t kMaxMotionEntities   = 4096u;
@@ -403,9 +403,10 @@ private:
 	};
 
 	struct SbIndirectArgs {
-		uint32_t vertexCount;
+		uint32_t indexCount;
 		uint32_t instanceCount;
-		uint32_t startVertex;
+		uint32_t startIndex;
+		uint32_t baseVertex;
 		uint32_t startInstance;
 	};
 
@@ -443,7 +444,7 @@ private:
 		std::vector<uint32_t>     transOrder;
 		float                     lastSortCam[3]  = {};
 		bool                      hasSortCam      = false;
-		// GPU Super-Bucket Mega-Draw state (collapses ~900 indirect draws into ~8-14 DrawInstancedIndirect calls)
+		// GPU Super-Bucket Mega-Draw state (collapses ~900 indirect draws into ~8-14 DrawIndexedInstancedIndirect calls)
 		bool                      useSuperBuckets  = false;
 		bool                      useDirectPass[2] = {};
 		std::vector<TransDrawRef> directRefs[2];
@@ -657,12 +658,12 @@ private:
 	bool                        m_hasPendingRawEnv            = false;
 	RetainedFrameEnv            m_pendingRawEnv{};
 	bool                        m_pendingUseLiveView          = false;
-	ID3D11Buffer               *m_mergedRefBuf[kRingCount]  = {}; // VB slot 0 + raw UAV: uint2(absVert, drawIdx)
+	ID3D11Buffer               *m_mergedRefBuf[kRingCount]  = {}; // index buffer + raw UAV: drawIdx << 16 | vertex of the mesh
 	ID3D11UnorderedAccessView  *m_mergedRefUav[kRingCount]  = {};
 	ID3D11Buffer               *m_visDrawBuf   = nullptr; // raw SRV + UAV: 20B VisDrawRec
 	ID3D11ShaderResourceView   *m_visDrawSrv   = nullptr;
 	ID3D11UnorderedAccessView  *m_visDrawUav   = nullptr;
-	ID3D11Buffer               *m_sbIndirectBuf[kRingCount] = {}; // DrawInstancedIndirect + raw UAV (16B/super-bucket)
+	ID3D11Buffer               *m_sbIndirectBuf[kRingCount] = {}; // DrawIndexedInstancedIndirect + UAV (20B/super-bucket)
 	ID3D11UnorderedAccessView  *m_sbIndirectUav[kRingCount] = {};
 	ID3D11Buffer               *m_sbInitArgsBuf[kRingCount] = {}; // 3-ring zero-vertexCount init args
 	ID3D11Buffer               *m_packDispatchBuf     = nullptr; // DispatchIndirect { visCount, 1, 1 }

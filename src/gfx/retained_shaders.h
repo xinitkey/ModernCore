@@ -40,7 +40,6 @@ struct RetainedShaders {
 	ID3D11ComputeShader *csPackRefs          = nullptr;
 	ID3D11ComputeShader *csPackStatic        = nullptr;
 	ID3D11InputLayout   *ilRigid             = nullptr;
-	ID3D11InputLayout   *ilMerged            = nullptr;
 	ID3D11InputLayout   *ilSkinned           = nullptr;
 	ID3D11InputLayout   *ilIm3D              = nullptr;
 

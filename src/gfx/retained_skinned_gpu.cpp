@@ -914,8 +914,7 @@ void RetainedGpuRenderer::FlushPrepSkipUploads()
 		m_im3dIbNeedDiscard = false; ++m_frameMapCalls;
 	}
 	if (!m_pendingPackJobs.empty() && m_shaders.csPackStatic && m_csCb && m_drawSrv[m_ringIdx] && m_megaIbSrv && m_mergedRefUav[MergedSlot()]) {
-		ID3D11Buffer *nullVb = nullptr; UINT z = 0u;
-		m_ctx->IASetVertexBuffers(0, 1, &nullVb, &z, &z);
+		m_ctx->IASetIndexBuffer(nullptr, DXGI_FORMAT_R32_UINT, 0u);
 		m_ctx->CSSetShader(m_shaders.csPackStatic, nullptr, 0);
 		m_ctx->CSSetConstantBuffers(1, 1, &m_csCb);
 		m_ctx->CSSetShaderResources(0, 1, &m_drawSrv[m_ringIdx]);

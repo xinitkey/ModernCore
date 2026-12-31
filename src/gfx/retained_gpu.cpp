@@ -907,7 +907,7 @@ void RetainedGpuRenderer::ExecuteBatch(const RetainedFrameEnv &env, const Retain
 	}
 	const bool doHiZ = doHiZBase && !m_fastCamThisFrame;
 
-	// Fast path: GPU Super-Bucket Mega-Draw (~8-14 DrawInstancedIndirect calls instead of ~900, and 0 compute on stationary Replay!).
+	// Fast path: GPU Super-Bucket Mega-Draw (~8-14 DrawIndexedInstancedIndirect calls instead of ~900, and 0 compute on stationary Replay!).
 	if (b.useSuperBuckets) {
 		const bool transDone = ExecuteSuperBucketBatch(baseCb, env, b, curRtv, curDsv, depthSrv, isReplay, doHiZ);
 		if (m_recordingReplayCl && m_clAborted)

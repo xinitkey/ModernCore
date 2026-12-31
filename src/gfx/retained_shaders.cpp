@@ -303,12 +303,15 @@ VsOut VsRetainedRigid(RigidVsIn inp)
 }
 
 struct MergedVsIn {
-	uint2 vertDraw : TEXCOORD0; // x=absVertIdx in m_megaVb, y=drawIdx in g_draws
+	uint id : SV_VertexID; // the index CsPack*Refs wrote: drawIdx in g_draws << 16 | vertex of the mesh
 };
+
+// Corners of one drawing that share a vertex have the same index, so the card works them out once.
+uint MergedVertByte(MergedVsIn inp, GpuDrawItem d) { return (d.baseVertex + (inp.id & 65535u)) * 32u; }
 
 VsOut VsRetainedMerged(MergedVsIn inp)
 {
-	uint  vOff = inp.vertDraw.x * 32u;
+	uint  vOff = MergedVertByte(inp, g_draws[inp.id >> 16u]);
 	uint4 v0   = g_megaVbRaw.Load4(vOff);
 	uint4 v1   = g_megaVbRaw.Load4(vOff + 16u);
 	RigidVsIn r;
@@ -317,7 +320,7 @@ VsOut VsRetainedMerged(MergedVsIn inp)
 	r.dayCol   = v1.x;
 	r.nightCol = v1.y;
 	r.uv0      = asfloat(v1.zw);
-	r.drawIdx  = inp.vertDraw.y;
+	r.drawIdx  = inp.id >> 16u;
 	return VsRetainedRigid(r);
 }
 
@@ -348,10 +351,10 @@ struct VsOutCutout { WorldSurface surface; float4 pos : SV_POSITION; float4 colo
 
 VsOutOpaqueUnlit VsRetainedMergedOpaqueUnlit(MergedVsIn inp)
 {
-	uint  vOff = inp.vertDraw.x * 32u;
+	GpuDrawItem d = g_draws[inp.id >> 16u];
+	uint  vOff = MergedVertByte(inp, d);
 	uint4 v0   = g_megaVbRaw.Load4(vOff);
 	uint4 v1   = g_megaVbRaw.Load4(vOff + 16u);
-	GpuDrawItem d = g_draws[inp.vertDraw.y];
 	float3 nW = float3(0.0f, 0.0f, 1.0f);
 	bool isLit = (d.flags & 4u) != 0u;
 	if (isLit) {
@@ -392,7 +395,7 @@ VsOutOpaqueUnlit VsRetainedMergedOpaqueUnlit(MergedVsIn inp)
 VsOutCutoutUnlit VsRetainedMergedCutoutUnlit(MergedVsIn inp)
 {
 	VsOutOpaqueUnlit b = VsRetainedMergedOpaqueUnlit(inp);
-	GpuDrawItem d = g_draws[inp.vertDraw.y];
+	GpuDrawItem d = g_draws[inp.id >> 16u];
 	VsOutCutoutUnlit o;
 	o.pos = b.pos; o.color = b.color; o.uvFog = b.uvFog; o.texSlice = b.texSlice;
 	o.alphaRef = (d.flags & 524288u) ? (2.0f + d.alphaRef) : ((d.flags & 8u) ? d.alphaRef : -1.0f);
@@ -401,10 +404,10 @@ VsOutCutoutUnlit VsRetainedMergedCutoutUnlit(MergedVsIn inp)
 
 VsOutOpaque VsRetainedMergedOpaque(MergedVsIn inp)
 {
-	uint  vOff = inp.vertDraw.x * 32u;
+	GpuDrawItem d = g_draws[inp.id >> 16u];
+	uint  vOff = MergedVertByte(inp, d);
 	uint4 v0   = g_megaVbRaw.Load4(vOff);
 	uint4 v1   = g_megaVbRaw.Load4(vOff + 16u);
-	GpuDrawItem d = g_draws[inp.vertDraw.y];
 	float3 nW = float3(0.0f, 0.0f, 1.0f);
 	bool isLit = (d.flags & 4u) != 0u;
 	if (isLit) {
@@ -446,7 +449,7 @@ VsOutOpaque VsRetainedMergedOpaque(MergedVsIn inp)
 VsOutCutout VsRetainedMergedCutout(MergedVsIn inp)
 {
 	VsOutOpaque b = VsRetainedMergedOpaque(inp);
-	GpuDrawItem d = g_draws[inp.vertDraw.y];
+	GpuDrawItem d = g_draws[inp.id >> 16u];
 	VsOutCutout o;
 	o.surface = b.surface;
 	o.pos = b.pos; o.color = b.color; o.uvFog = b.uvFog; o.texSlice = b.texSlice;
@@ -1034,7 +1037,7 @@ ByteAddressBuffer   g_megaIbRaw    : register(t5);
 ByteAddressBuffer   g_visDrawsSrv  : register(t6);
 RWByteAddressBuffer g_visDrawsRaw  : register(u4); // 5 uints (20B) per visible draw
 RWBuffer<uint>      g_packArgs     : register(u5); // DispatchIndirect { visCount, 1, 1 } plus sampled Hi-Z rejects
-RWByteAddressBuffer g_mergedRefs   : register(u6); // 2 uints (8B) per compacted vertex ref
+RWByteAddressBuffer g_mergedRefs   : register(u6); // one R32 index per corner: drawIdx << 16 | vertex of the mesh (at most 65535 of them)
 
 [numthreads(64, 1, 1)]
 void CsCullSuperBuckets(uint3 tid : SV_DispatchThreadID)
@@ -1047,11 +1050,11 @@ void CsCullSuperBuckets(uint3 tid : SV_DispatchThreadID)
 	if (EvalDrawVisibility(d, localIdx, rejectedByHiZ)) {
 		uint sbArgBase      = asuint(csDims.z);
 		uint mergedPassBase = asuint(csDims.w);
-		uint p0End = (csCounts.y == 1u) ? g_indirect[(asuint(csParams.y) + d.groupId) * 4u] : 0u;
+		uint p0End = (csCounts.y == 1u) ? g_indirect[(asuint(csParams.y) + d.groupId) * 5u] : 0u;
 		uint dstOff = 0u;
-		InterlockedAdd(g_indirect[(sbArgBase + d.groupId) * 4u], d.indexCount, dstOff);
+		InterlockedAdd(g_indirect[(sbArgBase + d.groupId) * 5u], d.indexCount, dstOff);
 		if (csCounts.y == 1u && dstOff == 0u)
-			g_indirect[(sbArgBase + d.groupId) * 4u + 2u] = mergedPassBase + d.groupBase + p0End;
+			g_indirect[(sbArgBase + d.groupId) * 5u + 2u] = mergedPassBase + d.groupBase + p0End;
 		uint visIdx = 0u;
 		InterlockedAdd(g_packArgs[0u], 1u, visIdx);
 		uint outByte = visIdx * 20u;
@@ -1068,8 +1071,8 @@ void CsPackMergedRefs(uint3 gid : SV_GroupID, uint tid : SV_GroupIndex)
 	if (csCounts.w == 0xFFFFFFFFu) {
 		uint sbIdx = gid.x * 64u + tid;
 		if (sbIdx < csCounts.x) {
-			uint p1 = g_indirect[(asuint(csParams.y) + sbIdx) * 4u];
-			if (p1 > 0u) InterlockedAdd(g_indirect[(asuint(csDims.z) + sbIdx) * 4u], p1);
+			uint p1 = g_indirect[(asuint(csParams.y) + sbIdx) * 5u];
+			if (p1 > 0u) InterlockedAdd(g_indirect[(asuint(csDims.z) + sbIdx) * 5u], p1);
 		}
 		return;
 	}
@@ -1079,8 +1082,7 @@ void CsPackMergedRefs(uint3 gid : SV_GroupID, uint tid : SV_GroupIndex)
 	uint  maxRefs  = asuint(csParams.z);
 	uint  safeCnt  = (outOff < maxRefs) ? min(r0.y, maxRefs - outOff) : 0u;
 	for (uint i = tid; i < safeCnt; i += 64u) {
-		uint absV = g_megaIbRaw.Load((r0.x + i) * 4u) + r0.z;
-		g_mergedRefs.Store2((outOff + i) * 8u, uint2(absV, r0.w));
+		g_mergedRefs.Store((outOff + i) * 4u, (r0.w << 16u) | g_megaIbRaw.Load((r0.x + i) * 4u));
 	}
 }
 
@@ -1092,11 +1094,9 @@ void CsPackStaticRefs(uint3 gid : SV_GroupID, uint tid : SV_GroupIndex)
 	GpuDrawItem d = g_draws[drawIdx];
 	uint idxStart = d.indexStart;
 	uint idxCount = d.indexCount;
-	uint baseVert = d.baseVertex;
 	uint outOff   = csCounts.y + d.groupBase;
 	for (uint i = tid; i < idxCount; i += 64u) {
-		uint absV = g_megaIbRaw.Load((idxStart + i) * 4u) + baseVert;
-		g_mergedRefs.Store2((outOff + i) * 8u, uint2(absV, drawIdx));
+		g_mergedRefs.Store((outOff + i) * 4u, (drawIdx << 16u) | g_megaIbRaw.Load((idxStart + i) * 4u));
 	}
 }
 )HLSL";
@@ -1174,11 +1174,7 @@ bool RetainedShaders::Init(ID3D11Device *dev)
 		{ "TEXCOORD", 3, DXGI_FORMAT_R32_UINT,        0, 28, D3D11_INPUT_PER_VERTEX_DATA,   0 },
 		{ "TEXCOORD", 2, DXGI_FORMAT_R32_UINT,        1,  0, D3D11_INPUT_PER_INSTANCE_DATA, 1 },
 	};
-	static constexpr D3D11_INPUT_ELEMENT_DESC kMergedLayout[] = {
-		{ "TEXCOORD", 0, DXGI_FORMAT_R32G32_UINT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0 },
-	};
 	if (FAILED(dev->CreateInputLayout(kLayout, 6, vsBc.data(), vsBc.size(), &ilRigid)) ||
-	    FAILED(dev->CreateInputLayout(kMergedLayout, 1, vsMrgBc.data(), vsMrgBc.size(), &ilMerged)) ||
 	    FAILED(dev->CreateInputLayout(kSkinLayout, 8, vsSkinBc.data(), vsSkinBc.size(), &ilSkinned)) ||
 	    FAILED(dev->CreateInputLayout(kIm3DLayout, 6, vsIm3DBc.data(), vsIm3DBc.size(), &ilIm3D))) {
 		Shutdown();
@@ -1194,7 +1190,7 @@ void RetainedShaders::Shutdown()
 	rel(vsRigid); rel(vsMerged); rel(vsMergedOpaque); rel(vsMergedOpaqueUnlit); rel(vsMergedCutout); rel(vsMergedCutoutUnlit); rel(vsSkinned); rel(vsIm3D);
 	rel(psArray); rel(psArrayMsaa); rel(psSingle); rel(psSingleMsaa); rel(psArrayOpaque); rel(psArrayMergedOpaque); rel(psArrayMergedOpaqueUnlit); rel(psArrayMergedCutout); rel(psArrayMergedCutoutUnlit); rel(psArrayMergedCutoutMsaa); rel(psArrayMergedCutoutMsaaUnlit); rel(psSingleOpaque); rel(psArrayCar); rel(psSingleCar); rel(psIm3D); rel(psIm3DOpaque);
 	rel(csHiZInit4); rel(csHiZInit4Msaa); rel(csHiZDown3); rel(csCull); rel(csCullSB); rel(csPackRefs); rel(csPackStatic);
-	rel(ilRigid); rel(ilMerged); rel(ilSkinned); rel(ilIm3D);
+	rel(ilRigid); rel(ilSkinned); rel(ilIm3D);
 }
 
 } // namespace mc::gfx
