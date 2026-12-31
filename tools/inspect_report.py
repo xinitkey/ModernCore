@@ -531,13 +531,26 @@ SIM_GPU_IO = re.compile(r"SIM_GPU_IO: frame=(\d+) .*? creates=(\d+) .*? burstTop
                         r"burstUntracked=(\d+)\s*$", re.M)
 
 
+BUFFER_PEAK = re.compile(r"bufSubmits=(\d+) peakBuffer=(vb|ib) peakBufferBytes=(\d+) "
+                         r"peakBufferMs=(\d+\.\d+) peakBufferPath=(direct|submit)\b")
+
+
 def sim_gpu_io(text):
-    """The load-screen burst with the most distinct texture kinds: one texture copied 2041 times, or 2041 kinds."""
-    rows = [{"frame": int(m[1]), "creates": int(m[2]), "burst_top": m[3].strip(), "burst_kinds": int(m[4]),
-             "burst_untracked": int(m[5])} for m in SIM_GPU_IO.finditer(text or "")]
-    if not rows:
-        return {}
-    return {"count": len(rows), "worst": max(rows, key=lambda row: (row["burst_kinds"], row["creates"]))}
+    """Texture variety and slowest single buffer read can peak in different frames."""
+    result = {}
+    for m in SIM_GPU_IO.finditer(text or ""):
+        row = {"frame": int(m[1]), "creates": int(m[2]), "burst_top": m[3].strip(),
+               "burst_kinds": int(m[4]), "burst_untracked": int(m[5])}
+        result["count"] = result.get("count", 0) + 1
+        worst = result.get("worst")
+        if not worst or (row["burst_kinds"], row["creates"]) > (worst["burst_kinds"], worst["creates"]):
+            result["worst"] = row
+        # Older reports only measured surfaces. Never attribute their time to buffers.
+        peak = BUFFER_PEAK.search(m[0])
+        if peak and ("slowest_buffer" not in result or float(peak[4]) > result["slowest_buffer"]["ms"]):
+            result["slowest_buffer"] = {"frame": row["frame"], "frame_submits": int(peak[1]), "kind": peak[2],
+                                        "bytes": int(peak[3]), "ms": float(peak[4]), "path": peak[5]}
+    return result
 
 
 # FRAME is printed only while full logging is on (/mc log). gpuBound=1 means the presenter was waiting on the GPU.

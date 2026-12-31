@@ -8,6 +8,7 @@
 #include "../core/debug_diag.h"
 #include "../core/delay_load_guard.h"
 #include "../core/log.h"
+#include "../core/wine_env.h"
 
 #include <atomic>
 #include <d3dcompiler.h>
@@ -812,28 +813,34 @@ bool CompileHlslWithOptions(const char *src, size_t len, const char *entry, cons
 {
 	if (!src || !entry || !profile)
 		return false;
-#if defined(MC_HAS_PRECOMPILED_SHADERS)
 	if (useGenericCache) {
+		const bool lighting = strncmp(entry, "PsModern", sizeof("PsModern") - 1u) == 0;
+#if defined(MC_HAS_PRECOMPILED_SHADERS)
 		const uint8_t *prePtr = nullptr;
 		size_t preSz = 0;
 		if (LookupPrecompiledDxbc(entry, profile, prePtr, preSz)) {
 			outDxbc.assign(prePtr, prePtr + preSz);
 			return true;
 		}
-		// Compiling missing light shaders on Wine can fault before D3DCompile
-		// returns. Let the lighting pass fall back to GTA instead.
-		if (strncmp(entry, "PsModern", sizeof("PsModern") - 1u) == 0) {
+		// A packaged build must contain the complete lighting set.
+		const bool allowCache = !lighting;
+#else
+		// Source-only builds may still have working bytecode in the cache.
+		const bool allowCache = true;
+#endif
+		if (allowCache && ShaderCacheLookup(src, len, entry, profile, outDxbc))
+			return true;
+		// Wine can fault on PsModernSoft or stall on PsModernLight before
+		// D3DCompile returns. Let the lighting pass fall back to GTA instead.
+		if (lighting && (!allowCache || IsRunningUnderWine())) {
 			outDxbc.clear();
 			if (!silent) {
 				Diag().shaderFail.fetch_add(1u, std::memory_order_relaxed);
-				LogError("ModernLighting: missing built-in shader %s/%s, skipping runtime compilation", entry, profile);
+				LogError("ModernLighting: no bytecode for %s/%s, skipping runtime compilation", entry, profile);
 			}
 			return false;
 		}
 	}
-#endif
-	if (useGenericCache && ShaderCacheLookup(src, len, entry, profile, outDxbc))
-		return true;
 	DWORD dlErr = 0u;
 	if (!EnsureDelayLoadDll(L"D3DCOMPILER_47.dll", &dlErr)) {
 		static std::atomic<bool> s_loggedMissingCompiler{ false };

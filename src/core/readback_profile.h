@@ -72,6 +72,12 @@ struct SurfaceReads {
 	SurfaceReadPath peakPath = SurfaceReadPath::Unknown;
 };
 
+struct BufferReads {
+	uint32_t submits = 0, peakBytes = 0;
+	ReadbackKind peakKind = ReadbackKind::Vertex;
+	bool peakSubmitted = false;
+};
+
 struct ReadbackProfile {
 	uint32_t count = 0;
 	float totalMs = 0, beforeCopyMs = 0, mapMs = 0, worstMs = 0;
@@ -80,6 +86,8 @@ struct ReadbackProfile {
 	float peakSurfaceMs = 0;
 	uint32_t submitTimed = 0;
 	std::array<uint32_t, ReadbackPhaseTicks::Count> submitUs{};
+	BufferReads buffers{};
+	float peakBufferMs = 0;
 };
 
 struct FrameReadbacks {
@@ -92,6 +100,8 @@ struct FrameReadbacks {
 	int64_t peakSurface = 0;
 	uint32_t submitTimed = 0;
 	std::array<int64_t, ReadbackPhaseTicks::Count> submitTicks{};
+	BufferReads buffers{};
+	int64_t peakBuffer = 0;
 
 	void Record(uint64_t id, int64_t start, int64_t finish, const ReadbackTimes &t,
 	            ReadbackKind kind = ReadbackKind::Surface, bool ok = true,
@@ -134,6 +144,21 @@ struct FrameReadbacks {
 		}
 	}
 
+	// Track the slowest VB/IB independently of surface reads in the same frame.
+	void RecordBuffer(uint64_t id, int64_t start, int64_t finish, const ReadbackTimes &times,
+	                  ReadbackKind kind, bool ok, uint32_t bytes, bool submitted)
+	{
+		if (finish < start || kind == ReadbackKind::Surface) return;
+		Record(id, start, finish, times, kind, ok);
+		buffers.submits += submitted;
+		if (vertex + index == 1u || finish - start > peakBuffer) {
+			peakBuffer = finish - start;
+			buffers.peakBytes = bytes;
+			buffers.peakKind = kind;
+			buffers.peakSubmitted = submitted;
+		}
+	}
+
 	ReadbackProfile Sample(uint64_t id, double msPerTick) const
 	{
 		if (frame != id) return {};
@@ -141,6 +166,8 @@ struct FrameReadbacks {
 		                        static_cast<float>(map * msPerTick), static_cast<float>(worst * msPerTick),
 		                        vertex, index, failed, untimedMap, surfaces, static_cast<float>(peakSurface * msPerTick),
 		                        submitTimed};
+		profile.buffers = buffers;
+		profile.peakBufferMs = static_cast<float>(peakBuffer * msPerTick);
 		if (submitTimed)
 			for (unsigned i = 0; i < submitTicks.size(); ++i)
 				profile.submitUs[i] = ReadbackPhaseTicks::ToUs(submitTicks[i], msPerTick * 1000.0);

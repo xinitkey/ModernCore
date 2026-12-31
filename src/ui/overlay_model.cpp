@@ -105,11 +105,11 @@ static constexpr SettingDescriptor kSettings[kSettingCount] = {
 		SettingId::SunShadows,
 		ControlKind::Toggle,
 		nullptr, nullptr, nullptr,
-		"Тени от солнца", "Sun shadows", "太阳阴影",
-		"Тени от солнца", "Sun shadows", "太阳阴影",
-		"Дома, деревья, машины и люди отбрасывают настоящие тени. Работает днём и только вместе со «Свет ModernCore».",
-		"Buildings, trees, cars and people cast real shadows. Works by day and only together with ModernCore lighting.",
-		"建筑、树木、车辆和人物会投射真实阴影。仅在白天且开启 ModernCore 光照时有效。",
+		"Тени днём и ночью", "Day and night shadows", "昼夜阴影",
+		"Тени от солнца и луны", "Sun and moon shadows", "日光与月光下的阴影",
+		"При включённом свете ModernCore здания, деревья, машины и люди отбрасывают тени от солнца днём и от луны ночью.",
+		"With ModernCore lighting on, buildings, trees, vehicles and people cast shadows in sunlight and moonlight.",
+		"开启 ModernCore 光照后，建筑、树木、车辆和人物在阳光和月光下都会投下阴影。",
 		0u, 1u, 1u
 	},
 	// Exclusive Fullscreen

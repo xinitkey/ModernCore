@@ -321,12 +321,17 @@ void PublishSimViewToCamera(const D3DMATRIX &simView, const D3DMATRIX &simProj, 
 				mc::LogInfo("SIM_GPU_IO: frame=%llu texCrMs=%.2f creates=%u peakCrMs=%.2f size=%ux%u fmt=0x%X mips=%u "
 				            "rbAll=%u rbSim=%u rbMs=%.2f beforeCopyMs=%.2f mapMs=%.2f worstMs=%.2f failed=%u untimedMap=%u "
 				            "front=%u isolated=%u submit=%u direct=%u vb=%u ib=%u peakSurface=%ux%u peakSurfaceMs=%.2f "
+				            "bufSubmits=%u peakBuffer=%s peakBufferBytes=%u peakBufferMs=%.2f peakBufferPath=%s "
 				            "burstTop=%s burstKinds=%u burstUntracked=%u",
 				            static_cast<unsigned long long>(frameId), fCr, tick.texCrCnt, peak.qpc * inv,
 				            peak.width, peak.height, peak.format, peak.mips, tick.readbacks, rb.count, rb.totalMs,
 				            rb.beforeCopyMs, rb.mapMs, rb.worstMs, rb.failed, rb.untimedMap,
 				            s.front, s.isolated, s.submit, s.direct, rb.vertex, rb.index,
-				            s.peakWidth, s.peakHeight, rb.peakSurfaceMs, burstTop, tick.burst.kinds, tick.burst.untracked);
+				            s.peakWidth, s.peakHeight, rb.peakSurfaceMs, rb.buffers.submits,
+				            !rb.buffers.peakBytes ? "none" : rb.buffers.peakKind == mc::ReadbackKind::Vertex ? "vb" : "ib",
+				            rb.buffers.peakBytes, rb.peakBufferMs,
+				            !rb.buffers.peakBytes ? "none" : rb.buffers.peakSubmitted ? "submit" : "direct",
+				            burstTop, tick.burst.kinds, tick.burst.untracked);
 			}
 		}
 	}

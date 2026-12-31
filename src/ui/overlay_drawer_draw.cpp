@@ -2,6 +2,7 @@
 #include "overlay_renderer_internal.h"
 #include "../core/version.h"
 #include "../core/config.h"
+#include "../core/lighting.h"
 #include "../core/math_consts.h"
 
 #include <algorithm>
@@ -229,6 +230,8 @@ void NativeUiRenderer::DrawFloatingTooltip(UINT sw, UINT sh, const DrawerLayout 
 	char warnBuf[280]{};
 	uint32_t worldHz = 0u;
 	const bool showPedWarn = (row == static_cast<int32_t>(SettingId::PedTickHz)) && IsPedTickBelowWorld(worldHz);
+	const bool lightFallback = d.id == SettingId::ModernLighting && lighting::UsingGtaFallback();
+	const bool showWarn = showPedWarn || lightFallback;
 	if (showPedWarn) {
 		const char *fmt = PickLang(
 			lang,
@@ -246,7 +249,7 @@ void NativeUiRenderer::DrawFloatingTooltip(UINT sw, UINT sh, const DrawerLayout 
 
 	const char *effCmd = (chatCommandName && chatCommandName[0]) ? chatCommandName : "mc";
 	const bool tipCacheHit = (m_tipCache.row == row && m_tipCache.lang == lang &&
-	                          m_tipCache.showWarn == showPedWarn &&
+	                          m_tipCache.showWarn == showWarn &&
 	                          (!showPedWarn || (m_tipCache.pedHz == g_cfg.pedTickHz && m_tipCache.worldHz == worldHz)) &&
 	                          fabsf(m_tipCache.textW - textW) < 0.5f &&
 	                          fabsf(m_tipCache.fontScale - m_fontScale) < 1e-3f &&
@@ -254,7 +257,7 @@ void NativeUiRenderer::DrawFloatingTooltip(UINT sw, UINT sh, const DrawerLayout 
 	if (!tipCacheHit) {
 		m_tipCache.row       = row;
 		m_tipCache.lang      = lang;
-		m_tipCache.showWarn  = showPedWarn;
+		m_tipCache.showWarn  = showWarn;
 		m_tipCache.pedHz     = g_cfg.pedTickHz;
 		m_tipCache.worldHz   = worldHz;
 		m_tipCache.textW     = textW;
@@ -264,6 +267,13 @@ void NativeUiRenderer::DrawFloatingTooltip(UINT sw, UINT sh, const DrawerLayout 
 		WrapTextLines(1, commandBody, textW, m_tipCache.bodyLines);
 		m_tipCache.warnLines.clear();
 		if (showPedWarn) WrapTextLines(1, warnBuf, textW, m_tipCache.warnLines);
+		if (lightFallback) {
+			const char *warning = PickLang(lang,
+				"Свет ModernCore не запустился. Сейчас работает освещение GTA. Подробности в ModernCore.log.",
+				"ModernCore lighting failed to start. GTA lighting is active. See ModernCore.log for details.",
+				"ModernCore 光照未能启动。当前使用 GTA 原版光照。详情请查看 ModernCore.log。");
+			WrapTextLines(1, warning, textW, m_tipCache.warnLines);
+		}
 	}
 	const auto &titleLines = m_tipCache.titleLines;
 	const auto &bodyLines  = m_tipCache.bodyLines;
@@ -289,7 +299,7 @@ void NativeUiRenderer::DrawFloatingTooltip(UINT sw, UINT sh, const DrawerLayout 
 	(void)sw;
 
 	PushRect(tipX, tipY, tipW, tipH, ScaleAlpha(kColPanelBg, alpha));
-	PushFlatBorder(*this, tipX, tipY, tipW, tipH, ScaleAlpha(showPedWarn ? kColWarnEdge : kColPanelEdge, alpha));
+	PushFlatBorder(*this, tipX, tipY, tipW, tipH, ScaleAlpha(showWarn ? kColWarnEdge : kColPanelEdge, alpha));
 
 	float y = tipY + padY;
 	for (const std::string &ln : titleLines) {
@@ -378,7 +388,8 @@ void NativeUiRenderer::RenderDrawer(UINT sw, UINT sh, const TelemetrySnapshot &t
 		UiRect infoR = rl.infoRect;
 		infoR.x += slideX;
 		uint32_t tmpWorldHz = 0u;
-		const bool infoWarn = (i == static_cast<int32_t>(SettingId::PedTickHz)) && IsPedTickBelowWorld(tmpWorldHz);
+		const bool lightFallback = d.id == SettingId::ModernLighting && lighting::UsingGtaFallback();
+		const bool infoWarn = lightFallback || (d.id == SettingId::PedTickHz && IsPedTickBelowWorld(tmpWorldHz));
 
 		if (d.kind == ControlKind::Toggle) {
 			PushText(2, rl.labelX + slideX, CenteredTextY(2, rl.rowRect.y, rl.rowRect.h),
@@ -397,11 +408,11 @@ void NativeUiRenderer::RenderDrawer(UINT sw, UINT sh, const TelemetrySnapshot &t
 			const float actW = on ? (tr.w - halfW) : halfW;
 			PushRect(actX, tr.y, actW, tr.h, ScaleAlpha(kColPillActiveBg, alpha));
 			if (on) {
-				PushRect(actX, tr.y + tr.h - 2.0f, actW, 2.0f, ScaleAlpha(kColAccent, alpha));
+				PushRect(actX, tr.y + tr.h - 2.0f, actW, 2.0f, ScaleAlpha(lightFallback ? kColWarn : kColAccent, alpha));
 			}
 
 			const char *offLbl = PickLang(lang, "ВЫКЛ", "OFF", "关");
-			const char *onLbl  = PickLang(lang, "ВКЛ",  "ON",  "开");
+			const char *onLbl  = lightFallback ? "GTA" : PickLang(lang, "ВКЛ", "ON", "开");
 			const float offW = MeasureText(1, offLbl);
 			const float onW  = MeasureText(1, onLbl);
 			PushText(1, floorf(tr.x + (halfW - offW) * 0.5f), CenteredTextY(1, tr.y, tr.h),

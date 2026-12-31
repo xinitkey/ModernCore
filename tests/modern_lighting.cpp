@@ -15,7 +15,14 @@ int main()
 	CHECK(lighting::Parse("off", false) == 0 && lighting::Parse("ON", false) == 1);
 	CHECK(lighting::Parse("10", false) < 0 && lighting::Parse("on off", true) < 0);
 	lighting::Set(true);
-	CHECK(lighting::Enabled());
+	CHECK(lighting::Enabled() && !lighting::UsingGtaFallback());
+	lighting::SetFailed(true);
+	CHECK(lighting::UsingGtaFallback() && lighting::Enabled());
+	lighting::Set(false);
+	CHECK(!lighting::UsingGtaFallback()); // choosing GTA is not a failure
+	lighting::SetFailed(false);
+	lighting::Set(true);
+	CHECK(!lighting::UsingGtaFallback()); // successful retry
 	lighting::Set(false);
 
 	using namespace gfx;

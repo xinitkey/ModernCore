@@ -740,7 +740,8 @@ bool ProxyD3D11Device9::ReadbackBufferToCpu(ID3D11Buffer *buf, uint32_t size, co
 	const uint64_t writeFrm = pMainCmdWriteFrame ? *pMainCmdWriteFrame : curFrame;
 	const bool needFlush = isSim && !m_savedMainCmd && (writeFrm == curFrame) &&
 	                       m_curCmd && m_curCmd->CmdBytes() > 0u && m_curSlot >= 0;
-	if (needFlush && m_presenter.CanSubmitSync()) {
+	const bool submitted = needFlush && m_presenter.CanSubmitSync();
+	if (submitted) {
 		const bool canPreserve = !m_mainColorDirtyThisFrame && !m_emittedRetainedThisFrame;
 		SyncHeldDeviceRefs();
 		m_presenter.BeginSubmitSlotWithSync(
@@ -756,7 +757,7 @@ bool ProxyD3D11Device9::ReadbackBufferToCpu(ID3D11Buffer *buf, uint32_t size, co
 	}
 	LARGE_INTEGER finish{};
 	if (timed && QueryPerformanceCounter(&finish))
-		m_dbgReads.Record(curFrame, start.QuadPart, finish.QuadPart, times, kind, rctx.ok);
+		m_dbgReads.RecordBuffer(curFrame, start.QuadPart, finish.QuadPart, times, kind, rctx.ok, size, submitted);
 	return rctx.ok;
 }
 

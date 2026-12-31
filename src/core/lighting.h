@@ -18,6 +18,8 @@ inline void SetSunShown(bool on) { g_sunShown.store(on, std::memory_order_relaxe
 inline std::atomic<bool> g_failed{false};
 inline bool Failed() { return g_failed.load(std::memory_order_relaxed); }
 inline void SetFailed(bool on) { g_failed.store(on, std::memory_order_relaxed); }
+// Keep the user's selection separate from the light actually visible after a failure.
+inline bool UsingGtaFallback() { return Enabled() && Failed(); }
 inline void SetShadows(bool on) { g_shadows.store(on, std::memory_order_relaxed); }
 
 inline int Parse(std::string_view word, bool current)

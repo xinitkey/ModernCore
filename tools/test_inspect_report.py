@@ -265,6 +265,24 @@ class ReadbackBurstPaceTests(unittest.TestCase):
         self.assertEqual(report.slow_readbacks("SLOW_READBACK: 18.5ms [wait] 512x512 fmt=0x15 pool=1 path=2 frame=9 "
                                                "slow=3 phasesUs=10/20/30 caller=x"), {})
 
+    def test_slowest_buffer_is_independent_of_texture_burst(self):
+        self.assertIn("bufSubmits=%u peakBuffer=%s peakBufferBytes=%u peakBufferMs=%.2f peakBufferPath=%s ",
+                      self.source("src/main.cpp"))
+        def row(frame, creates, buffer):
+            return (f"SIM_GPU_IO: frame={frame} texCrMs=0.02 creates={creates} peakCrMs=0.00 "
+                    f"peakSurfaceMs=32.00 {buffer} burstTop=n/a burstKinds=0 burstUntracked=0")
+        old = row(1, 85, "")
+        empty = row(2, 0, "bufSubmits=0 peakBuffer=none peakBufferBytes=0 peakBufferMs=0.00 peakBufferPath=none")
+        self.assertNotIn("slowest_buffer", report.sim_gpu_io(old + "\n" + empty))
+        vertex = row(3, 6, "bufSubmits=2 peakBuffer=vb peakBufferBytes=8192 peakBufferMs=3.25 peakBufferPath=direct")
+        index = row(4, 1, "bufSubmits=1 peakBuffer=ib peakBufferBytes=128 peakBufferMs=11.20 peakBufferPath=submit")
+        found = report.sim_gpu_io("\r\n".join([old, empty, vertex, index]))
+        self.assertEqual(found["count"], 4)
+        self.assertEqual(found["worst"]["frame"], 1)
+        self.assertEqual(found["slowest_buffer"], {"frame": 4, "kind": "ib", "bytes": 128, "ms": 11.2,
+                                                   "path": "submit", "frame_submits": 1})
+        self.assertEqual(report.sim_gpu_io(vertex)["slowest_buffer"]["path"], "direct")
+
     def test_sim_gpu_io_burst(self):
         head = ("SIM_GPU_IO: frame=4411 texCrMs=2.10 creates=2041 peakCrMs=0.40 size=2048x2048 fmt=0x15 mips=1 "
                 "rbAll=0 rbSim=0 rbMs=0.00 beforeCopyMs=0.00 mapMs=0.00 worstMs=0.00 failed=0 untimedMap=0 front=0 "
