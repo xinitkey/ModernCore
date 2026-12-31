@@ -77,6 +77,14 @@ int main()
 	loading.Part(40u);
 	Check(loading.looks > before, "a minute later it goes on");
 
+	Clock stops{ SlowTickPace(SlowTickPace::kStopsOnly) };
+	for (uint32_t i = 0u; i < 100u; ++i) stops.Part(30u);
+	Check(stops.looks == 0u, "the watcher that is always there does not mind a slow tick");
+	stops.Part(110u);
+	stops.Part(5u);
+	stops.Part(20u);
+	Check(stops.looks >= 4u && stops.reports == 1u, "but looks at a stop until it is over");
+
 	std::printf("slow_tick_pace failures=%d\n", g_failures);
 	return g_failures ? 1 : 0;
 }

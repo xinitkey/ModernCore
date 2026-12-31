@@ -4,8 +4,8 @@
 
 namespace mc {
 
-// Writes to the log what the game thread was doing when a part of a tick took 15 ms or more. For SlowTickStacks=1 only.
-// Call it on the game thread, later calls do nothing.
-void StartSlowTickWatch();
+// Writes to the log what the game thread was doing when a part of a tick took 15 ms or more (`everySlow`, SlowTickStacks=1),
+// or only when it stood still for 40 ms. Call it on the game thread, later calls do nothing.
+void StartSlowTickWatch(bool everySlow);
 
 } // namespace mc

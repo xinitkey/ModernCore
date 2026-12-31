@@ -18,20 +18,26 @@ public:
 	enum class Call : uint8_t { kScene, kDraw, kIndexed, kUserDraw, kUserIndexed, kTarget, kClear, kTexture, kEnd };
 
 	static constexpr size_t kWords = 192u;
-	static constexpr double kWorthMs = 6.0; // only a pause of this length is worth a copy of the stack
+	static constexpr double kWorthMs = 3.0; // only a pause of this length is worth a copy of the stack
 
 	struct Longest {
 		uint64_t  ticks = 0u, whole = 0u; // of the same clock: only their ratio is of use
 		uintptr_t before = 0u, after = 0u;
 		uint32_t  at = 0u, calls = 0u;
+		uint64_t  pauseTicks = 0u; // all pauses of a third of kWorthMs and more together
+		uint32_t  pauses = 0u;
 		Call      from = Call::kScene, to = Call::kScene;
 		const uintptr_t *stack = nullptr; // of the call after the pause: whoever was busy is still in it. Good until the next scene ends.
 		size_t    words = 0u;
 
 		// `sceneMs` is the length of the scene by a clock that knows milliseconds.
-		float Ms(float sceneMs) const
+		float Ms(float sceneMs) const { return Part(ticks, sceneMs); }
+		float PausesMs(float sceneMs) const { return Part(pauseTicks, sceneMs); }
+
+	private:
+		float Part(uint64_t some, float sceneMs) const
 		{
-			return whole ? static_cast<float>(static_cast<double>(ticks) / static_cast<double>(whole) * static_cast<double>(sceneMs)) : 0.0f;
+			return whole ? static_cast<float>(static_cast<double>(some) / static_cast<double>(whole) * static_cast<double>(sceneMs)) : 0.0f;
 		}
 	};
 
@@ -59,6 +65,10 @@ public:
 	{
 		if (!m_open) return;
 		++m_now.calls;
+		if (m_worth && now > m_last && now - m_last >= m_worth / 3u) {
+			++m_now.pauses;
+			m_now.pauseTicks += now - m_last;
+		}
 		if (now > m_last && now - m_last > m_now.ticks) {
 			m_now.ticks = now - m_last;
 			m_now.before = m_from; m_now.after = from;

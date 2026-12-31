@@ -4,6 +4,7 @@
 #include "core/config.h"
 #include "core/config_log.h"
 #include "core/build_identity.h"
+#include "core/wine_env.h"
 #include "core/frame_spikes.h"
 #include "core/heap_probe.h"
 #include "core/full_log.h"
@@ -167,7 +168,7 @@ void PublishSimViewToCamera(const D3DMATRIX &simView, const D3DMATRIX &simProj, 
 	mc::sim::TickArizonaGraphics();
 	mc::sim::TickArizonaTextCopy();
 	mc::sim::InstallModelRemovalWatch();
-	if (mc::g_cfg.slowTickStacks) mc::StartSlowTickWatch();
+	if (mc::g_cfg.slowTickStacks || mc::IsRunningUnderWine()) mc::StartSlowTickWatch(mc::g_cfg.slowTickStacks);
 	mc::sim::InstallSyncLoad();
 	mc::sim::TickHookStubs();
 	if ((frameId & 0x3Fu) == 1u) {
@@ -309,13 +310,13 @@ void PublishSimViewToCamera(const D3DMATRIX &simView, const D3DMATRIX &simProj, 
 				            hookMs, cs.paceMs, cs.waitSlotMs, progress.acceptedAge, progress.acceptedFrame, progress.replay,
 				            g_activeDev->DebugReplayBlocks().Previous(frameId), g_activeDev->DebugReplayBlocks().current);
 			}
-			if (const auto &gap = g_activeDev->DebugSceneGap(); logSpike && validScene && gap.Ms(cs.sceneMs) >= 6.0f) {
+			if (const auto &gap = g_activeDev->DebugSceneGap(); logSpike && validScene && gap.Ms(cs.sceneMs) >= (cs.sceneMs >= 30.0f ? 3.0f : 6.0f)) {
 				char before[96], after[96], within[480];
 				mc::FormatCodeAddress(before, sizeof(before), gap.before);
 				mc::FormatCodeAddress(after, sizeof(after), gap.after);
 				mc::FormatReturnAddresses(within, sizeof(within), gap.stack, gap.words, 9);
-				mc::LogInfo("SIM_SCENE_GAP: frame=%llu scene=%.1fms longest pause=%.1fms, call %u of %u, after %s from %s, before %s from %s, within %s",
-				            static_cast<unsigned long long>(frameId), cs.sceneMs, gap.Ms(cs.sceneMs), gap.at, gap.calls,
+				mc::LogInfo("SIM_SCENE_GAP: frame=%llu scene=%.1fms longest pause=%.1fms, of 1 ms and more %u with %.1fms, call %u of %u, after %s from %s, before %s from %s, within %s",
+				            static_cast<unsigned long long>(frameId), cs.sceneMs, gap.Ms(cs.sceneMs), gap.pauses, gap.PausesMs(cs.sceneMs), gap.at, gap.calls,
 				            mc::gfx::SceneGap::Name(gap.from), before, mc::gfx::SceneGap::Name(gap.to), after, within);
 			}
 			// These timings overlap game/scene. The remainder of a tick also includes pacing, driver and mod work.
