@@ -428,30 +428,16 @@ using GetUppercaseKeyFn = uint32_t(__cdecl *)(const char *);
 struct ModelInfoHashIndex {
 	void *const   *ptrs  = nullptr;
 	int32_t        limit = 20000;
+	int32_t        minId = 0; // SA-MP 0.3.DL puts models in front of the table
 	ModelNameIndex names;
 
 	void SyncLiveTableMeta()
 	{
-		uintptr_t arrAddr = 0u;
-		const auto *pGet = reinterpret_cast<const uint8_t *>(0x00403DA4u);
-		if (pGet[0] == 0x8Bu && pGet[1] == 0x04u && pGet[2] == 0x85u)
-			memcpy(&arrAddr, pGet + 3, 4);
-		if (arrAddr < 0x10000u || arrAddr == 0x00A9B0C8u) {
-			const auto *pMov = reinterpret_cast<const uint8_t *>(0x004C5A40u);
-			if (pMov[0] == 0x8Bu && pMov[1] == 0x04u && pMov[2] == 0x8Du) {
-				uintptr_t alt = 0u; memcpy(&alt, pMov + 3, 4);
-				if (alt >= 0x10000u && (alt != 0x00A9B0C8u || arrAddr < 0x10000u)) arrAddr = alt;
-			}
-		}
-		if (arrAddr < 0x10000u || arrAddr == 0x00A9B0C8u) {
-			const auto *pOn = reinterpret_cast<const uint8_t *>(0x0053454Au);
-			if (pOn[0] == 0x8Bu && pOn[1] == 0x0Cu && pOn[2] == 0x85u) {
-				uintptr_t alt = 0u; memcpy(&alt, pOn + 3, 4);
-				if (alt >= 0x10000u && (alt != 0x00A9B0C8u || arrAddr < 0x10000u)) arrAddr = alt;
-			}
-		}
+		const uintptr_t arrAddr = ScanLiveModelInfoPtrs();
 		if (arrAddr >= 0x10000u && reinterpret_cast<void *const *>(arrAddr) != ptrs) {
 			ptrs = reinterpret_cast<void *const *>(arrAddr);
+			const bool u16 = (*reinterpret_cast<const uint8_t *>(0x00534547u) == 0xB7u);
+			minId = ComputeModelInfoMinId(arrAddr, u16, WritableBytesBeforePtr(ptrs));
 		}
 		int32_t maxLim = limit;
 		for (uintptr_t cmpAt : { uintptr_t{ 0x004C59D1u }, uintptr_t{ 0x004C5956u } }) {
@@ -467,6 +453,12 @@ struct ModelInfoHashIndex {
 	void *LookupRange(uint32_t key, int32_t minIdx, int32_t maxIdx, int32_t *outIdx, uint32_t file = 0u)
 	{
 		SyncLiveTableMeta();
+		for (int32_t i = (std::max)(minIdx, minId); ptrs && i < -1 && i <= maxIdx; ++i) {
+			void *const mi = ptrs[i];
+			if (reinterpret_cast<uintptr_t>(mi) < 0x10000u || *reinterpret_cast<const uint32_t *>(static_cast<const uint8_t *>(mi) + 4u) != key) continue;
+			if (outIdx) *outIdx = i;
+			return mi;
+		}
 		return names.Find(ptrs, limit, key, minIdx, maxIdx, GetTickCount(), outIdx, file);
 	}
 };
