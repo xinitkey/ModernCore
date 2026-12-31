@@ -78,12 +78,19 @@ int main()
 	Check(loading.looks > before, "a minute later it goes on");
 
 	Clock stops{ SlowTickPace(SlowTickPace::kStopsOnly) };
-	for (uint32_t i = 0u; i < 100u; ++i) stops.Part(30u);
+	for (uint32_t i = 0u; i < 100u; ++i) stops.Part(16u);
 	Check(stops.looks == 0u, "the watcher that is always there does not mind a slow tick");
 	stops.Part(110u);
 	stops.Part(5u);
 	stops.Part(20u);
 	Check(stops.looks >= 4u && stops.reports == 1u, "but looks at a stop until it is over");
+	for (uint32_t before40 = 1u; before40 <= 16u; ++before40) {
+		Clock brief{ SlowTickPace(SlowTickPace::kStopsOnly) };
+		brief.Part(before40);
+		brief.Part(40u);
+		brief.Part(9u);
+		Check(brief.looks >= 1u && brief.reports == 1u, "a stop of 40 ms is seen whenever it begins");
+	}
 
 	std::printf("slow_tick_pace failures=%d\n", g_failures);
 	return g_failures ? 1 : 0;
