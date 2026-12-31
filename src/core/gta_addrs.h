@@ -261,6 +261,7 @@ constexpr uintptr_t kWorldGetIsLineOfSightClear = 0x0056A490u; // CWorld::GetIsL
 constexpr uintptr_t kWorldIgnoreEntity         = 0x00B7CD68u; // CWorld::pIgnoreEntity
 constexpr uintptr_t kEntityGetColModel         = 0x00535300u; // CEntity::GetColModel
 constexpr uintptr_t kPhysicalCheckCollision    = 0x0054D920u; // CPhysical::CheckCollision
+constexpr uintptr_t kTakeFreeTexture           = 0x0072FF60u; // the search in a CD3DTextureBuffer
 constexpr uintptr_t kPedPlaceOutsideCar        = 0x005E0820u; // finds a place for a ped beside a car, or on a road
 
 // World-space RwIm3D entry points

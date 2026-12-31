@@ -63,6 +63,7 @@
 #include "sim/stream_copy.h"
 #include "sim/subtick_engine.h"
 #include "sim/exit_place.h"
+#include "sim/free_textures.h"
 #include "sim/world_priority_budget.h"
 #include "ui/overlay_controller.h"
 #include "ui/overlay_renderer.h"
@@ -484,6 +485,7 @@ void PublishSimViewToCamera(const D3DMATRIX &simView, const D3DMATRIX &simProj, 
 			mc::LogInfo("GFX_PLAIN: size/levels%s", list);
 		}
 		if (char reads[256]; mc::sim::DescribeStreamCopy(reads, sizeof(reads))) mc::LogInfo("STREAM_COPY: %s", reads);
+		if (char free[128]; mc::sim::DescribeFreeTextures(free, sizeof(free))) mc::LogInfo("FREE_TEXTURES: %s", free);
 		if (const auto pool = mc::gfx::TakeRawPoolCounts(); pool.reused + pool.fresh >= 50u)
 			mc::LogInfo("TEX_BUFFERS: used again=%u new=%u waiting=%uMB", pool.reused, pool.fresh, pool.heldMB);
 		if (const auto az = mc::sim::GetArizonaGraphicsState(); az.present) {
@@ -610,6 +612,7 @@ void OnMainDeviceReady(mc::gfx::ProxyD3D11Device9 *dev)
 	mc::sim::InstallModelInfoHashOpt();
 	mc::sim::InstallPngChecksum();
 	mc::sim::InstallStreamCopy();
+	mc::sim::InstallFreeTextures();
 	mc::sim::InstallDsoundAplCache();
 	mc::sim::InstallVirtualProtectRwxCache();
 	mc::sim::InstallVehEnvMapCoeffCache();
