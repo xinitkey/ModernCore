@@ -1078,7 +1078,7 @@ void InstallRendererOpt(bool retainedReady)
 	static constexpr uint8_t kSigLodOffX[3] = { 0x83, 0xC1, 0xF1 }; // add ecx, -15
 	static constexpr uint8_t kSigLodOffY[3] = { 0x83, 0xC0, 0xF1 }; // add eax, -15
 	bool okScanBig = false;
-	if (okBigVis && SafeMatch(kScanBigBuildingList, kSigScanBig, sizeof(kSigScanBig)) &&
+	if (g_cfg.farScan && okBigVis && SafeMatch(kScanBigBuildingList, kSigScanBig, sizeof(kSigScanBig)) &&
 	    SafeMatch(0x554B28u, kSigLodCmpX, 3) && SafeMatch(0x554B31u, kSigLodCmpY, 3) &&
 	    SafeMatch(0x554B3Cu, kSigLodMul, 3)  && SafeMatch(0x554B41u, kSigLodOffX, 3) &&
 	    SafeMatch(0x554B48u, kSigLodOffY, 3) &&
@@ -1090,7 +1090,7 @@ void InstallRendererOpt(bool retainedReady)
 			okScanBig = WriteJmp5(kScanBigBuildingList, reinterpret_cast<const void *>(&HkScanBigBuildingList));
 			if (okScanBig) ++hooked;
 		}
-	} else if (okBigVis) {
+	} else if (g_cfg.farScan && okBigVis) {
 		NoteOtherBytes("ScanBig", kScanBigBuildingList, kSigScanBig, sizeof(kSigScanBig));
 		NoteOtherBytes("ScanBig", 0x554B28u, kSigLodCmpX, 3);
 		NoteOtherBytes("ScanBig", 0x554B31u, kSigLodCmpY, 3);

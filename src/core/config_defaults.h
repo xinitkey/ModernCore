@@ -41,6 +41,7 @@ inline void ApplyConfigDefaults(Config &dst, const Config &def)
 	dst.arizonaHdr          = def.arizonaHdr;
 	dst.replayKeepTargets   = def.replayKeepTargets;
 	dst.slowTickStacks      = def.slowTickStacks;
+	dst.farScan             = def.farScan;
 	dst.pipelineWarmup      = def.pipelineWarmup;
 	dst.fpsBalance          = def.fpsBalance;
 	dst.textureBackup       = def.textureBackup;

@@ -37,6 +37,7 @@ struct Config {
 	bool     arizonaHdr           = false; // Arizona RP ONLY: 1 = as set in the client, 0 = hold its HDR exposure off (/mc hdr)
 	bool     replayKeepTargets    = true;  // In-between frames leave finished off-screen targets alone, 0 = draw all of them again (/mc keep)
 	bool     slowTickStacks       = false; // Write to the log what the game thread did in ticks of 15 ms and more
+	bool     farScan              = false; // The mod's own search for far buildings; adds what lies around the camera, never tried in play
 	bool     fpsBalance           = false; // With MaxFps=0: fewer in-between frames while the game's own tick is late
 	bool     pipelineWarmup       = true;  // On a Mac: prepare combinations of shaders met in earlier starts ahead of their use
 	bool     arizonaCpuOpt        = true;  // Arizona RP ONLY: MinGW SJLJ TEB TLS fast-path + main-thread WinAPI caches

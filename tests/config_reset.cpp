@@ -44,6 +44,7 @@ void MakeNonDefault(Config &c)
 	c.arizonaShadows = !c.arizonaShadows;
 	c.arizonaHdr = !c.arizonaHdr;
 	c.replayKeepTargets = !c.replayKeepTargets;
+	c.farScan = !c.farScan;
 	c.textureBackup = !c.textureBackup;
 	c.hudEnabled = !c.hudEnabled;
 	c.hudToggleVk = c.hudToggleVk + 1u;
@@ -88,7 +89,7 @@ int main()
 	      custom.refPoolFix == defaults.refPoolFix && custom.staticShadowCache == defaults.staticShadowCache &&
 	      custom.occlusionOff == defaults.occlusionOff && custom.mathSse2 == defaults.mathSse2 &&
 	      custom.arizonaCpuOpt == defaults.arizonaCpuOpt && custom.arizonaShadows == defaults.arizonaShadows &&
-	      custom.arizonaHdr == defaults.arizonaHdr && custom.replayKeepTargets == defaults.replayKeepTargets && custom.textureBackup == defaults.textureBackup && custom.hudEnabled == defaults.hudEnabled &&
+	      custom.arizonaHdr == defaults.arizonaHdr && custom.replayKeepTargets == defaults.replayKeepTargets && custom.farScan == defaults.farScan && custom.textureBackup == defaults.textureBackup && custom.hudEnabled == defaults.hudEnabled &&
 	      custom.hudToggleVk == defaults.hudToggleVk && custom.logEnabled == before.logEnabled &&
 	      custom.startupDiagnostics == defaults.startupDiagnostics && custom.fullLog == defaults.fullLog && custom.telemetry == before.telemetry &&
 	      custom.maxFps == defaults.maxFps && custom.simHz == defaults.simHz &&
