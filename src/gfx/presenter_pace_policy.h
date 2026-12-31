@@ -346,24 +346,24 @@ struct GpuPaceDepthPolicy {
 	}
 };
 
-// Which of the finished frames are handed over to the screen on a Mac. The window server puts every one of them on the
-// screen, and there are three pictures to hand over in all. A 60 Hz screen was given 440 a second: the server spent half
-// a core on them, and whenever it had all three the next frame waited for the screen to turn over, 12 to 20 ms, several
-// times a second. The frames between are drawn and counted as before, they only are not handed over. The frame of a new
-// tick always is: nothing newer may follow it for a while.
+// Which of the finished frames are handed over to the screen on a Mac. A layer has three pictures to hand over in all.
+// Measured on a 60 Hz screen with frames of 2.3 ms: given every one of them, the next frame waited 10 to 15 ms for a
+// free picture up to twenty times a second; given 240 a second or fewer it did not wait, at the same work for the card.
+// The screen turns every picture it gets over at once, so an even row matters: this keeps the pace, not a gap after
+// the last one, which would halve the rate for frames a little shorter than the gap. The frames between are drawn and
+// counted as before. The frame of a new tick always goes.
 struct ScreenHandover {
 	static constexpr uint32_t kPerRefresh = 3u;
 
-	int64_t  lastQpc = 0;
-	uint32_t handed = 0u, kept = 0u; // since the last look at them
+	int64_t nextQpc = 0;
 
 	bool Due(int64_t now, int64_t freq, uint32_t refreshHz, bool fromReplay) noexcept
 	{
-		const int64_t hz   = (std::clamp)(refreshHz, 60u, 240u);
-		const bool    due  = !fromReplay || lastQpc == 0 || now < lastQpc || (now - lastQpc) * hz * kPerRefresh >= freq;
-		if (due) { lastQpc = now; ++handed; }
-		else     { ++kept; }
-		return due;
+		const int64_t step = freq / static_cast<int64_t>((std::clamp)(refreshHz, 60u, 240u) * kPerRefresh);
+		const bool    back = nextQpc - now > 2 * step; // the clock was set back
+		if (fromReplay && !back && now < nextQpc) return false;
+		nextQpc = back ? now + step : (std::min)((std::max)(nextQpc + step, now), now + 2 * step);
+		return true;
 	}
 };
 

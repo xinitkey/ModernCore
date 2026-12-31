@@ -650,32 +650,40 @@ static void TestFpsBalance()
 static void TestScreenHandover()
 {
 	static constexpr int64_t second = 10000000;
-	auto share = [](uint32_t fps, uint32_t hz, uint32_t ticks) {
+	struct Row { uint32_t handed, longest; }; // longest: frames from one handed over to the next
+	auto play = [](uint32_t fps, uint32_t hz, uint32_t ticks) {
 		ScreenHandover s;
-		int64_t longest = 0, last = 1;
-		uint32_t tick = 0u;
+		Row r{};
+		uint32_t tick = 0u, since = 0u;
 		for (uint32_t i = 0; i < fps; ++i) {
-			const int64_t now = 1 + second * i / fps;
 			const bool isTick = ticks && i * ticks / fps >= tick;
 			if (isTick) ++tick;
-			if (!s.Due(now, second, hz, !isTick)) continue;
-			longest = (std::max)(longest, now - last);
-			last = now;
+			++since;
+			if (!s.Due(1 + second * i / fps, second, hz, !isTick)) { Check(!isTick, "a new tick is never kept back"); continue; }
+			r.longest = (std::max)(r.longest, since);
+			since = 0u;
+			++r.handed;
 		}
-		Check(s.handed + s.kept == fps, "every frame is counted once");
-		Check(longest <= second / (hz * ScreenHandover::kPerRefresh) + 2 * second / fps, "the screen never waits long for a new picture");
-		return s.handed;
+		return r;
 	};
-	const uint32_t at60 = share(440u, 60u, 0u), at120 = share(440u, 120u, 0u), withTicks = share(440u, 60u, 60u);
-	Check(at60 >= 60u * 2u && at60 <= 60u * ScreenHandover::kPerRefresh, "a 60 Hz screen gets only what it can show");
-	Check(at120 > at60, "a faster screen gets more");
-	Check(withTicks >= at60 && withTicks <= at60 + 60u, "new ticks are not lost");
-	Check(share(100u, 60u, 0u) == 100u, "a slow game keeps nothing back");
+	auto near = [](uint32_t value, uint32_t wanted) { return value + 3u >= wanted && value <= wanted + 3u; };
+	const uint32_t most = 60u * ScreenHandover::kPerRefresh;
+	Check(near(play(440u, 60u, 0u).handed, most) && near(play(1000u, 60u, 0u).handed, most), "a 60 Hz screen gets what it can take");
+	Check(near(play(440u, 60u, 60u).handed, most), "ticks count in the pace");
+	Check(near(play(200u, 60u, 0u).handed, most) && play(200u, 60u, 0u).longest <= 2u, "frames a little too fast are not halved");
+	Check(play(120u, 60u, 60u).handed == 120u && play(170u, 60u, 0u).handed == 170u, "a slower game hands over everything");
+	Check(near(play(440u, 120u, 0u).handed, 2u * most), "a faster screen gets more");
+	Check(play(440u, 0u, 0u).handed == play(440u, 60u, 0u).handed, "an unknown screen counts as one of 60 Hz");
 
 	ScreenHandover s;
-	Check(s.Due(500, second, 60u, true) && !s.Due(600, second, 60u, true) && s.Due(601, second, 60u, false), "a new tick goes at once");
-	Check(!s.Due(700, second, 60u, true) && s.Due(100, second, 60u, true), "a clock that went back stops nothing");
-	Check(s.Due(100 + second / 60, second, 0u, true), "an unknown screen counts as one of 60 Hz");
+	const int64_t step = second / most;
+	const int64_t t0 = second * 5;
+	Check(s.Due(t0, second, 60u, true) && s.Due(t0, second, 60u, true) && !s.Due(t0 + 100, second, 60u, true), "one ahead after a pause, not more");
+	Check(s.Due(t0 + 101, second, 60u, false) && !s.Due(t0 + step + 1, second, 60u, true), "a tick goes at once and takes its place in the row");
+	for (int i = 0; i < 9; ++i) s.Due(t0 + 200, second, 60u, false);
+	Check(s.Due(t0 + 201 + 2 * step, second, 60u, true), "many ticks in a row leave no long debt");
+	Check(s.Due(second * 9, second, 60u, false) && s.Due(100, second, 60u, true), "a clock that went back stops nothing");
+	Check(!s.Due(200, second, 60u, true) && s.Due(100 + step, second, 60u, true), "and the pace is kept from there");
 }
 
 int main()
