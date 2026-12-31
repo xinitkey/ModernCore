@@ -820,6 +820,16 @@ bool CompileHlslWithOptions(const char *src, size_t len, const char *entry, cons
 			outDxbc.assign(prePtr, prePtr + preSz);
 			return true;
 		}
+		// Compiling missing light shaders on Wine can fault before D3DCompile
+		// returns. Let the lighting pass fall back to GTA instead.
+		if (strncmp(entry, "PsModern", sizeof("PsModern") - 1u) == 0) {
+			outDxbc.clear();
+			if (!silent) {
+				Diag().shaderFail.fetch_add(1u, std::memory_order_relaxed);
+				LogError("ModernLighting: missing built-in shader %s/%s, skipping runtime compilation", entry, profile);
+			}
+			return false;
+		}
 	}
 #endif
 	if (useGenericCache && ShaderCacheLookup(src, len, entry, profile, outDxbc))

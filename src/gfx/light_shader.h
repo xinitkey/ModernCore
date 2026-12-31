@@ -74,10 +74,17 @@ bool inFrame(float2 p)
 {
 	return all(p>=.5) && all(p<dimensions.xy-.5);
 }
+float rawZ(int2 p,bool ms)
+{
+	return ms ? sceneZMs.Load(p,0) : sceneZ.Load(int3(p,0));
+}
+float linearDepth(float z)
+{
+	return z>1.e-6 ? min(10000.,depthRange.x/max(z+depthRange.y,1.e-6)) : 10000.;
+}
 float linearZ(int2 p,bool ms)
 {
-	float z=ms ? sceneZMs.Load(p,0) : sceneZ.Load(int3(p,0));
-	return z>1.e-6 ? min(10000.,depthRange.x/max(z+depthRange.y,1.e-6)) : 10000.;
+	return linearDepth(rawZ(p,ms));
 }
 float3 readLight(int2 p)
 {
@@ -485,7 +492,9 @@ float4 relight(float2 pixel,bool ms,bool dark)
 	// The outermost row has no neighbours to take a normal from, so it repeats the one beside it.
 	pixel=clamp(pixel,1.5,dimensions.xy-1.5);
 	int2 ip=int2(pixel);
-	float z=linearZ(ip,ms);
+	// Reuse sample zero for both the surface depth and the MSAA edge test.
+	float rev=rawZ(ip,ms);
+	float z=linearDepth(rev);
 	float night=dark?ambientLight.w:0.;
 	bool lamps=dark && night>0. && haloRgb[0].w>0.;
 	if(z<=.15 || (z>=depthRange.z && !lamps)) discard;
@@ -495,9 +504,8 @@ float4 relight(float2 pixel,bool ms,bool dark)
 		// Preserve mixed-coverage MSAA silhouettes and samples straddling the sky.
 		uint width,height,count;
 		sceneZMs.GetDimensions(width,height,count);
-		float rev=sceneZMs.Load(ip,0);
 		[loop] for(uint sampleId=1;sampleId<count;++sampleId)
-			if(abs(rev-sceneZMs.Load(ip,sampleId))>max(1.e-6,rev*.018)) airOnly=true;
+			if(abs(rev-sceneZMs.Load(ip,sampleId))>max(1.e-6,rev*.018)) { airOnly=true; break; }
 	}
 	[branch] if(airOnly) {
 		// The sky and the edges of things keep their colour, only the light of the lamps in front of them is added.
