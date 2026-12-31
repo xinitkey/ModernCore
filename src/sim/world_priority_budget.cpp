@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Softik Inquisitor (https://t.me/softik_inquisitor). SPDX-License-Identifier: CC-BY-NC-SA-4.0 (see LICENSE).
 #include "sim/world_priority_budget.h"
 #include "../core/debug_activity.h"
+#include "sim/exit_place.h"
 #include "sim/subtick_engine.h"
 
 #include "core/gta_addrs.h"
@@ -279,9 +280,11 @@ void __cdecl HkWorldProcess()
 	g_localLinkedVeh = g_localVeh ? mc::retained::ResolveLinkedTrailerVehicle(g_localVeh) : nullptr;
 
 	g_hasLocalPos = GetEntityPos(g_localVeh ? g_localVeh : g_localPed, g_localX, g_localY, g_localZ);
+	WatchExit(g_localPed, false);
 
 	__try {
 		if (g_origWorldProcess) g_origWorldProcess();
+		WatchExit(*reinterpret_cast<void *const *>(kLocalPedPtrAddr), true);
 	} __finally {
 		g_inWorldProcess = false;
 		const bool trace = g_manualTrace.load(std::memory_order_relaxed);

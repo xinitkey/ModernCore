@@ -258,6 +258,10 @@ constexpr uintptr_t kMatFxMaterialPluginOff    = 0x00C9AB74u; // rpMatFXMaterial
 constexpr uintptr_t kWorldSectors              = 0x00B7D0B8u; // 120 x 120 CSector (8B each)
 constexpr uintptr_t kWorldRepeatSectors        = 0x00B992B8u; // 16 x 16 CRepeatSector (12B each)
 constexpr uintptr_t kWorldGetIsLineOfSightClear = 0x0056A490u; // CWorld::GetIsLineOfSightClear (FLA-patched)
+constexpr uintptr_t kWorldIgnoreEntity         = 0x00B7CD68u; // CWorld::pIgnoreEntity
+constexpr uintptr_t kEntityGetColModel         = 0x00535300u; // CEntity::GetColModel
+constexpr uintptr_t kPhysicalCheckCollision    = 0x0054D920u; // CPhysical::CheckCollision
+constexpr uintptr_t kPedPlaceOutsideCar        = 0x005E0820u; // finds a place for a ped beside a car, or on a road
 
 // World-space RwIm3D entry points
 constexpr uintptr_t kRwIm3DTransform           = 0x007EF450u;

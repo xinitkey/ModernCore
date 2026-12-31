@@ -62,6 +62,7 @@
 #include "sim/sign_text_order.h"
 #include "sim/stream_copy.h"
 #include "sim/subtick_engine.h"
+#include "sim/exit_place.h"
 #include "sim/world_priority_budget.h"
 #include "ui/overlay_controller.h"
 #include "ui/overlay_renderer.h"
@@ -644,6 +645,7 @@ void OnMainDeviceReady(mc::gfx::ProxyD3D11Device9 *dev)
 	}
 	// Defer SubtickEngine's 29 GTA .text hooks until PedTick or Downsample is enabled (#213).
 	mc::sim::InstallWorldPriorityBudget();
+	mc::sim::InstallExitPlace();
 	if (mc::sim::ShouldInstallSubtickEngine())
 		mc::sim::InstallSubtickEngine();
 }
