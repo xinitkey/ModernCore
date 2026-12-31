@@ -507,6 +507,8 @@ public:
 	bool                      CanGenerateMips() const { return m_canGenMips; }
 	bool                      IsDepth() const { return m_isDepth; }
 	uint32_t                  ContentRevision() const { return m_contentRev; }
+	uint8_t                   Lightness() const { return m_lightness; } // see block_lightness.h
+	void                      SetLightness(uint8_t v) { m_lightness = v; }
 	void                      BumpContentRev() { ++m_contentRev; }
 	void                      MarkMipUploaded(UINT level)
 	{
@@ -629,6 +631,7 @@ private:
 	DWORD                     m_prio       = 0;
 	DWORD                     m_lod        = 0;
 	uint32_t                  m_contentRev = 1;
+	uint8_t                   m_lightness = 0;
 	uint64_t                  m_uniqueId   = 0;
 	D3DTEXTUREFILTERTYPE      m_filter     = D3DTEXF_LINEAR;
 	std::vector<D11Surface9 *> m_surfs;

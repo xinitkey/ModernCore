@@ -619,7 +619,7 @@ bool TryCaptureBuildingAtomic(rw::RpAtomic *atomic, uint32_t geomFlags, bool isD
 			item.srcTex = pTex->m_noArrayPool ? nullptr : pTex->D3DTex(); item.srcSrv = pTex->Srv();
 			item.texKey = pTex->UniqueId(); item.texRev = pTex->ContentRevision();
 			item.texValidMips = static_cast<uint8_t>(pTex->ValidMipCount());
-			if (g_wetRoads > 0.01f && item.stillWorld && g_asphalt.Is(item.texKey, rwTex->name)) item.stillWorld = 3u;
+			if (g_wetRoads > 0.01f && item.stillWorld && g_asphalt.Is(item.texKey, rwTex->name, pTex->Lightness())) item.stillWorld = 3u;
 		} else {
 			item.srcTex = nullptr; item.srcSrv = nullptr; item.texKey = 0u; item.texRev = 0u; item.texValidMips = 0u;
 		}

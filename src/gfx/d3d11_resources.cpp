@@ -1,5 +1,6 @@
 // Copyright (c) 2026 Softik Inquisitor (https://t.me/softik_inquisitor). SPDX-License-Identifier: CC-BY-NC-SA-4.0 (see LICENSE).
 #include "d3d11_resources.h"
+#include "block_lightness.h"
 #include "d3d11_device9.h"
 #include "d3d11_formats.h"
 #include "device_loss_policy.h"
@@ -905,6 +906,9 @@ HRESULT STDMETHODCALLTYPE D11Surface9::UnlockRect()
 		w = rx - x;
 		h = ry - y;
 	}
+
+	if (m_subresource == 0 && m_ownerTex && fi.isBlockCompressed && !m_hasLockRect)
+		m_ownerTex->SetLightness(BlockLightness(m_cpuBuf.data(), m_cpuBuf.size(), fi.bytesPerPixel));
 
 	LARGE_INTEGER tu0{}, tu1{};
 	QueryPerformanceCounter(&tu0);

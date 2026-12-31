@@ -32,13 +32,16 @@ inline bool IsAsphaltName(const char *raw)
 }
 
 // [SimThread] The answer for a picture is asked for in every drawing, so it is remembered.
+// The roads of the winter maps under snow measure 176 to 245, asphalt 80 to 160. 0 = not measured, then the name decides.
+inline constexpr uint8_t kSnowLightness = 176u;
+
 class AsphaltCache {
 public:
-	bool Is(uint64_t id, const char *name)
+	bool Is(uint64_t id, const char *name, uint8_t lightness)
 	{
 		Place &p = m_place[id & (kPlaces - 1u)];
 		if (p.id != id) p = { id, IsAsphaltName(name) };
-		return p.yes;
+		return p.yes && lightness < kSnowLightness;
 	}
 private:
 	static constexpr uint32_t kPlaces = 2048u;
