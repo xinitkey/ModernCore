@@ -127,6 +127,7 @@ void RetainedGpuRenderer::SetSunShadows(bool) {}
 void RetainedGpuRenderer::BeginSunTick(const float *, const WorldLightFrame *) {}
 void RetainedGpuRenderer::SetLightView(const LightFrame &) {}
 void RetainedGpuRenderer::NoteSunBatch(const RetainedFrameEnv &, const RetainedDrawSubmit *, uint32_t) {}
+void RetainedGpuRenderer::NoteShadowOnly(const ShadowOnlyPool &) {}
 bool RetainedGpuRenderer::DrawSunMovers() { return false; }
 void RetainedGpuRenderer::BindSunShadows(bool) {}
 bool RetainedGpuRenderer::SunNeedsDark() const { return false; }

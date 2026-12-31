@@ -158,6 +158,8 @@ struct Scene {
 	}
 
 	float strength = 1.0f; // of the sun
+	std::vector<RetainedDrawSubmit> bodies; // drawn by somebody else, only their shadows are ours
+	float bodyEye = 0.0f;                   // how far the camera they were drawn for stands from the one of the picture
 	void Tick(const Camera &cam, const std::vector<RetainedDrawSubmit> &draws, bool upload = false, float carStep = 0.0f)
 	{
 		buf.Reset(++seq);
@@ -213,6 +215,8 @@ struct Scene {
 		const uint32_t first = buf.RetainedDrawsMut().size();
 		buf.RetainedDrawsMut().AppendRaw(draws.data(), static_cast<uint32_t>(draws.size()));
 		buf.Emit(CmdOp::RetainedBatch, CmdRetainedBatch{ env, first, static_cast<uint32_t>(draws.size()) });
+		const float eye[3] = { cam.eye.x + bodyEye, cam.eye.y, cam.eye.z };
+		for (const RetainedDrawSubmit &b : bodies) buf.ShadowOnlyMut().Add(eye, b);
 		exec.Execute(buf, false, nullptr, rtv.Get());
 	}
 	void Again(const Camera &cam, float alpha)
@@ -317,6 +321,32 @@ int main()
 	for (int i = 0; i < 8; ++i) s.Tick(above, town);
 	s.Read();
 	Check(s.px == day, "shadows switched on again give the same picture");
+
+	// The client of a server draws the car itself: its shape is noted for the shadows and must not show up in the picture.
+	const std::vector<RetainedDrawSubmit> noCar{ town[0], town[1], town[3] };
+	for (int i = 0; i < 3; ++i) s.Tick(above, noCar);
+	s.Read();
+	const float noShade = s.At(above, carShade);
+	Check(noShade > 0.90f * lit, "no car, no shadow: %.0f of %.0f", noShade, lit);
+	s.bodies = { s.Car(-20.0f) };
+	for (int i = 0; i < 2; ++i) s.Tick(above, noCar);
+	s.Read();
+	Check(s.At(above, carShade) < 0.86f * lit, "a car drawn by the client throws a shadow too: %.0f of %.0f", s.At(above, carShade), lit);
+	s.bodyEye = 6.0f;
+	s.Tick(above, noCar);
+	s.Read();
+	Check(s.At(above, carShade) > 0.90f * lit, "a car in a mirror or a window of the interface throws none here");
+	s.bodyEye = 0.0f;
+	mc::lighting::SetShadows(false);
+	s.Tick(above, noCar);
+	s.Read();
+	const std::vector<uint8_t> withBody = s.px;
+	s.bodies.clear();
+	s.Tick(above, noCar);
+	s.Read();
+	Check(s.px == withBody, "the shape itself is never drawn");
+	mc::lighting::SetShadows(true);
+	for (int i = 0; i < 8; ++i) s.Tick(above, town);
 
 	// By night the moon throws them, from the south. The house hides its own from the usual camera.
 	const Camera north({ -2, 50, 30 }, { -2, 14, 0 }, 2.0f);

@@ -193,6 +193,8 @@ public:
 	const std::vector<GpuMotionDelta> &MotionDeltas() const { return m_motionDeltas; }
 	const WorldLightFrame             &WorldLights() const { return m_retainedDraws.worldLights; }
 	RetainedDrawPool                  &RetainedDrawsMut() { return m_retainedDraws; }
+	ShadowOnlyPool                    &ShadowOnlyMut() { return m_shadowOnly; }
+	const ShadowOnlyPool              &ShadowOnly() const { return m_shadowOnly; }
 	const RetainedDrawSubmit          *RetainedDrawsAt(uint32_t i) const { return (i < m_retainedDraws.size()) ? (m_retainedDraws.data() + i) : nullptr; }
 	const uint8_t *ArenaPtr(uint32_t off, size_t bytes = 1) const
 	{
@@ -255,6 +257,7 @@ private:
 	mutable std::vector<PooledUpload> m_pooled; // [SimThread -> RenderThread] Same lifetime as the frame slot.
 	std::vector<GpuMotionDelta>     m_motionDeltas;
 	RetainedDrawPool                m_retainedDraws;
+	ShadowOnlyPool                  m_shadowOnly;
 };
 
 struct CmdUploadBuffer {

@@ -121,6 +121,21 @@ void RetainedGpuRenderer::NoteSunBatch(const RetainedFrameEnv &env, const Retain
 	s.batches.push_back({ items, count });
 }
 
+// Right after BeginSunTick: these stand outside of the order of the picture.
+void RetainedGpuRenderer::NoteShadowOnly(const ShadowOnlyPool &pool)
+{
+	if (!m_sun || !m_sun->world) return;
+	SunState &s = *m_sun;
+	uint32_t taken = 0u;
+	for (const ShadowOnlyPool::Span &p : pool.spans) {
+		const float dx = p.camera[0] - s.camera[0], dy = p.camera[1] - s.camera[1], dz = p.camera[2] - s.camera[2];
+		if (!(dx * dx + dy * dy + dz * dz < 0.01f) || p.from + p.count > pool.items.size()) continue;
+		s.batches.push_back({ pool.items.data() + p.from, p.count });
+		taken += p.count;
+	}
+	s.bodiesMost = (std::max)(s.bodiesMost, taken);
+}
+
 void RetainedGpuRenderer::NoteSunMesh(bool indices, uint32_t start, uint32_t count)
 {
 	if (!indices) {
@@ -598,11 +613,11 @@ void RetainedGpuRenderer::LogSun()
 	LARGE_INTEGER hz{};
 	QueryPerformanceFrequency(&hz);
 	const double ms = hz.QuadPart > 0 ? 1000.0 / static_cast<double>(hz.QuadPart) : 0.0;
-	LogInfo("SUN: kept=%u moving=%u drawings=%u maps near=%u far=%u runs=%u/%u without a picture=%u, lamps=%u, %.2f ms a tick, longest %.1f",
-	        static_cast<uint32_t>(s.set.All().size()), s.moversMost, s.runsDrawn, s.builds[0], s.builds[1],
+	LogInfo("SUN: kept=%u moving=%u bodies=%u drawings=%u maps near=%u far=%u runs=%u/%u without a picture=%u, lamps=%u, %.2f ms a tick, longest %.1f",
+	        static_cast<uint32_t>(s.set.All().size()), s.moversMost, s.bodiesMost, s.runsDrawn, s.builds[0], s.builds[1],
 	        static_cast<uint32_t>(s.still[0].runs.size()), static_cast<uint32_t>(s.still[1].runs.size()), s.still[1].bare, s.lamps.builds,
 	        static_cast<double>(s.spent) * ms / s.ticks, static_cast<double>(s.longest) * ms);
-	s.ticks = s.runsDrawn = s.builds[0] = s.builds[1] = s.moversMost = 0u;
+	s.ticks = s.runsDrawn = s.builds[0] = s.builds[1] = s.moversMost = s.bodiesMost = 0u;
 	s.spent = s.longest = 0;
 	s.lamps.builds = 0u;
 }

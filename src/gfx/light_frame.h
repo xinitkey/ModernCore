@@ -14,10 +14,11 @@ struct LightCamera {
 struct LightEnvironment {
 	float sunDir[3], sunColor[3], ambientColor[3], night;
 	float wet; // asphalt in the rain, 0..1
+	float gain[3]; // the game multiplies the finished picture by this after the light, 0 = it does not
 };
 
 struct alignas(16) LightFrame {
-	float right[4], up[4], forward[4], origin[4];
+	float right[4], up[4], forward[4], origin[4]; // the fourth of the first three: LightEnvironment::gain
 	float proj[4], depth[4], size[4];
 	float sun[4], key[4], sky[4], ambient[4];
 	float haloAt[8][4], haloRgb[8][4]; // see HaloSet in lamps.h
@@ -78,6 +79,10 @@ inline bool MakeLightFrame(LightFrame &out, const LightCamera &v, const LightEnv
 		power += out.key[i];
 		out.sky[i] = tints[skyId][i];
 		out.ambient[i] = LightClamp(env.ambientColor[i], 1.5f);
+	}
+	for (unsigned i=0; i<3; ++i) {
+		const float gain = env.gain[i] > 1.f ? LightClamp(env.gain[i], 4.f) : 1.f;
+		(i == 0 ? out.right : i == 1 ? out.up : out.forward)[3] = gain;
 	}
 	out.ambient[3] = LightClamp(env.night);
 	out.sky[3] = skyId == 0 ? .29f : .69f;

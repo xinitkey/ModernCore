@@ -162,6 +162,25 @@ struct RetainedDrawPool {
 	const RetainedDrawSubmit  *data() const { return ptr; }
 };
 
+// [SimThread -> RenderThread] What throws a shadow without being in the lists above: a client that draws the cars with its own code
+// keeps them out of there. Noted next to the camera it was drawn for, nothing here is ever drawn into the picture.
+struct ShadowOnlyPool {
+	static constexpr size_t kMost = 2048u;
+	struct Span { float camera[3]; uint32_t from, count; };
+	std::vector<RetainedDrawSubmit> items;
+	std::vector<Span>               spans;
+
+	void clear() { items.clear(); spans.clear(); }
+	void Add(const float camera[3], const RetainedDrawSubmit &item)
+	{
+		if (items.size() >= kMost) return;
+		if (spans.empty() || memcmp(spans.back().camera, camera, sizeof(Span::camera)) != 0)
+			spans.push_back({ { camera[0], camera[1], camera[2] }, static_cast<uint32_t>(items.size()), 0u });
+		items.push_back(item);
+		++spans.back().count;
+	}
+};
+
 struct alignas(16) GpuMotionDelta {
 	float pivot[4];       // xyz = currRootPos (world pivot), w = maxDisp (cull radius pad)
 	float negDeltaPos[4]; // xyz = prevRootPos - currRootPos, w = 0
@@ -300,6 +319,7 @@ public:
 	bool SunShadows() const { return m_sun != nullptr; }
 	void BeginSunTick(const float *camera, const WorldLightFrame *lights); // nullptr: no world in this tick
 	void NoteSunBatch(const RetainedFrameEnv &env, const RetainedDrawSubmit *items, uint32_t count);
+	void NoteShadowOnly(const ShadowOnlyPool &pool);
 	bool DrawSunMovers();
 	void BindSunShadows(bool on);
 	bool SunNeedsDark() const; // the moon, a lamp or wet asphalt is in the picture

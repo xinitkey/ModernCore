@@ -212,6 +212,9 @@ bool D3D11Executor::ExecuteFrame(const FrameCmdBuffer &buf, bool isReplay,
 	m_execMainRtv = activeMainRtv;
 	const bool useInShaderCf = !keepReplay && mtInfo.cfFold.valid && mtInfo.cfFold.inShaderOk &&
 	                           (isReplay || !mtInfo.bindsMainAsSrv) && (m_cbCfMulActive != nullptr) && (m_cbCfMulIdent != nullptr);
+	// The filter multiplies what the light leaves behind. Folded into the shaders it comes first and the light sees its result.
+	if (m_lightActive && mtInfo.cfFold.valid && !useInShaderCf && mtInfo.last3dAoCmdOff < mtInfo.cfFold.stretchOff)
+		for (int i = 0; i < 3; ++i) mtInfo.lightEnv.gain[i] = 1.0f + mtInfo.cfFold.kRgb[i];
 	const bool canPrepSkipBase = (directToBb || (mainRtv != nullptr && mtInfo.overwritesMainFirst)) &&
 	                             !mtInfo.hasUnsafeDynamicPreDraw &&
 	                             !mtInfo.reusesOffscreenRt && !effBindsMain2 &&
@@ -1235,11 +1238,11 @@ bool D3D11Executor::ExecuteFrame(const FrameCmdBuffer &buf, bool isReplay,
 			m_lightReportIn = 1800u;
 			const auto &env = mtInfo.lightEnv;
 			LogInfo("ModernLighting: pass=%s sky=%u night=%.2f sceneSun=(%.2f,%.2f,%.2f) sunZ=%.2f "
-			        "shadows=%u shown=%u worldLights=%u game=%.2f objects=%.2f..%.2f pictures=%u without=%u",
+			        "shadows=%u shown=%u worldLights=%u game=%.2f objects=%.2f..%.2f later=(%.2f,%.2f,%.2f) pictures=%u without=%u",
 			        lightPass, skyId, env.night, env.sunColor[0], env.sunColor[1], env.sunColor[2], env.sunDir[2],
 			        lighting::Shadows() ? 1u : 0u,
 			        lighting::SunShown() ? 1u : 0u, buf.WorldLights().count, mtInfo.gameSun.power,
-			        m_lightSeen.low, m_lightSeen.high, m_lightSeen.drawn, m_lightSeen.skipped);
+			        m_lightSeen.low, m_lightSeen.high, env.gain[0], env.gain[1], env.gain[2], m_lightSeen.drawn, m_lightSeen.skipped);
 			m_lightSeen = { 0u, 0u, 99.0f, 0.0f };
 		}
 	}

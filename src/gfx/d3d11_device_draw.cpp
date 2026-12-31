@@ -683,6 +683,14 @@ void ProxyD3D11Device9::SubmitRetainedBatchRange(const RetainedFrameEnv &env, ui
 	Cmd().Emit(CmdOp::RetainedBatch, CmdRetainedBatch{ env, startIdx, count });
 }
 
+void ProxyD3D11Device9::NoteShadowOnly(const RetainedDrawSubmit &item)
+{
+	if (!(fabsf(m_proj._34) > 0.5f && fabsf(m_proj._44) < 0.5f)) return;
+	float eye[3];
+	mc::input::ExtractViewCamPos(m_view, eye);
+	Cmd().ShadowOnlyMut().Add(eye, item);
+}
+
 void ProxyD3D11Device9::SubmitRetainedBatch(const RetainedFrameEnv &env, const RetainedDrawSubmit *items, uint32_t count)
 {
 	if (!items || count == 0) return;

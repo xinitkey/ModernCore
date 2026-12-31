@@ -356,6 +356,7 @@ void D3D11Executor::BeginSunTick(const FrameCmdBuffer &buf, const MainTargetInfo
 	float camera[3];
 	EyeOf(info.last3dView, camera);
 	m_retained.BeginSunTick(info.has3dAoWorld ? camera : nullptr, &buf.WorldLights());
+	m_retained.NoteShadowOnly(buf.ShadowOnly());
 }
 
 void D3D11Executor::EndSunTick()

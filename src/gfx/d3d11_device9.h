@@ -465,6 +465,7 @@ public:
 	                                                     uint32_t firstIdx, const uint32_t *indices, uint32_t idxCnt);
 	RetainedDrawPool    &RetainedDrawStream() { return Cmd().RetainedDrawsMut(); }
 	void                 SubmitRetainedBatchRange(const RetainedFrameEnv &env, uint32_t startIdx, uint32_t count);
+	void                 NoteShadowOnly(const RetainedDrawSubmit &item); // see ShadowOnlyPool
 	void                 SubmitRetainedBatch(const RetainedFrameEnv &env, const RetainedDrawSubmit *items, uint32_t count);
 	float               *AllocRetainedSkinnedBones(uint32_t float4Count, uint32_t &outArenaOff);
 	uint32_t             SubmitRetainedSkinnedBatchPrealloc(const RetainedFrameEnv &env, const SkinnedDrawSubmit *items,

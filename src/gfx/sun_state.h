@@ -132,7 +132,7 @@ struct RetainedGpuRenderer::SunState {
 	bool counting = true; // this tick looks at the still world too
 	uint32_t turn = 0;
 	uint32_t dark = 0; // ticks in a row without the sun and the moon
-	uint32_t ticks = 0, builds[2] = {}, runsDrawn = 0, moversMost = 0; // a line in the log once a minute
+	uint32_t ticks = 0, builds[2] = {}, runsDrawn = 0, moversMost = 0, bodiesMost = 0; // a line in the log once a minute
 	int64_t  spent = 0, longest = 0;
 };
 

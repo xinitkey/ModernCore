@@ -21,6 +21,7 @@
 #include "../core/debug_session.h"
 #include "../core/debug_session_cam_deep.h"
 #include "../core/gta_addrs.h"
+#include "../core/lighting.h"
 #include "../core/log.h"
 #include "../core/patch.h"
 #include "../core/rw_types.h"
@@ -971,6 +972,64 @@ bool TryCaptureSkinnedSeh(void *self, rw::RpAtomic *atomic)
 	}
 }
 
+// The client of a server may draw the cars with its own code, see ShouldRouteCurCarToPassthrough. The picture is its business, but the
+// body never reaches the lists the shadows are made of: the sun shone through the car, and only what hangs on it threw a shadow.
+constexpr float kCarShadowReach = 64.0f; // the map of what moves ends there
+int g_carShadowFaults = 0;               // [SimThread]
+
+void NoteCarShadow(const rw::RpAtomic &atomic)
+{
+	const rw::RpGeometry *geom = atomic.geometry;
+	auto *frame = static_cast<rw::RwFrame *>(atomic.object.object.parent);
+	if (!geom || !frame || !geom->mesh || geom->mesh->numMeshes == 0 || (geom->flags & 0x03000000u) != 0u) return;
+	const rw::RwMatrix *ltm = reinterpret_cast<FrameGetLtmFn>(gta::kRwFrameGetLtm)(frame);
+	if (!ltm) return;
+	const float *cam = reinterpret_cast<const float *>(gta::kTheCamera + 0x9A4u);
+	const float dx = ltm->pos.x - cam[0], dy = ltm->pos.y - cam[1], dz = ltm->pos.z - cam[2];
+	const float away2 = dx * dx + dy * dy + dz * dz;
+	if (!(away2 < kCarShadowReach * kCarShadowReach)) return;
+	const CachedGeometry *cg = g_geomCache->GetOrExtract(g_dev, geom, false);
+	if (!cg || cg->submeshes.size() != geom->mesh->numMeshes) return;
+
+	const float scale = sqrtf((std::max)({ ltm->right.x * ltm->right.x + ltm->right.y * ltm->right.y + ltm->right.z * ltm->right.z,
+	                                       ltm->up.x * ltm->up.x + ltm->up.y * ltm->up.y + ltm->up.z * ltm->up.z,
+	                                       ltm->at.x * ltm->at.x + ltm->at.y * ltm->at.y + ltm->at.z * ltm->at.z, 1e-8f }));
+	const float least = (std::max)(0.1f, sqrtf(away2) / 90.0f); // a door handle at the end of the street throws no shadow anyone sees
+	const rw::RpMesh *meshes = rw::FirstMesh(geom->mesh);
+	mc::gfx::RetainedDrawSubmit item{};
+	item.worldRow0[0] = ltm->right.x; item.worldRow0[1] = ltm->up.x; item.worldRow0[2] = ltm->at.x; item.worldRow0[3] = ltm->pos.x;
+	item.worldRow1[0] = ltm->right.y; item.worldRow1[1] = ltm->up.y; item.worldRow1[2] = ltm->at.y; item.worldRow1[3] = ltm->pos.y;
+	item.worldRow2[0] = ltm->right.z; item.worldRow2[1] = ltm->up.z; item.worldRow2[2] = ltm->at.z; item.worldRow2[3] = ltm->pos.z;
+	item.motionId   = g_dev->CurPassthroughMotionId(); // it moves between two ticks exactly as the body the client draws
+	item.matColor   = 0xFFFFFFFFu;
+	item.baseVertex = cg->baseVertex;
+	item.pass       = mc::gfx::RetainedPass::SolidOpaque;
+	for (uint16_t m = 0; m < geom->mesh->numMeshes; ++m) {
+		const rw::RpMaterial *mat = meshes[m].material;
+		const auto &cs = cg->submeshes[m];
+		if (cs.indexCount == 0 || (mat && (geom->flags & rw::kRpGeomModulateMatCol) && mat->color.a < 128u)) continue; // glass
+		const float *c = cs.localSphere;
+		item.boundSphere[3] = c[3] * scale;
+		if (item.boundSphere[3] < least) continue;
+		item.boundSphere[0] = c[0] * ltm->right.x + c[1] * ltm->up.x + c[2] * ltm->at.x + ltm->pos.x;
+		item.boundSphere[1] = c[0] * ltm->right.y + c[1] * ltm->up.y + c[2] * ltm->at.y + ltm->pos.y;
+		item.boundSphere[2] = c[0] * ltm->right.z + c[1] * ltm->up.z + c[2] * ltm->at.z + ltm->pos.z;
+		item.indexStart = cs.indexStart;
+		item.indexCount = cs.indexCount;
+		g_dev->NoteShadowOnly(item);
+	}
+}
+
+void NoteCarShadowSeh(const rw::RpAtomic *atomic)
+{
+	if (!atomic || !g_dev || !g_geomCache || g_carShadowFaults >= 3 || !lighting::Enabled() || !lighting::Shadows()) return;
+	__try {
+		NoteCarShadow(*atomic);
+	} __except (EXCEPTION_EXECUTE_HANDLER) {
+		if (++g_carShadowFaults == 3) LogWarn("LeafCapture: cars throw no shadow any more, three of them could not be read");
+	}
+}
+
 // A stale prelight stream we decline to rebuild is what leaves GTA's COLOR0 scan without a write
 // base, so both ways of declining get one line each instead of silence.
 void ReportPrelightSkip(PrelightSkip reason, uintptr_t cb0, uintptr_t cb1,
@@ -1093,6 +1152,7 @@ int32_t __cdecl hkD3D9AtomicAllInOneNode(void *self, const rw::RxPipelineNodePar
 				    geom->mesh && geom->mesh->numMeshes > 0 && (isBld || isCar || isMfx || !atomic->pipeline || atomic->pipeline->pluginId == 0u)) {
 					if (TryCaptureSeh(atomic, geom->flags, isDn, isBld, isCar, isMfx)) return 1;
 					pm.TrackAtomicIf(atomic, !isCarPid);
+					if (isCarPid) NoteCarShadowSeh(atomic);
 					g_inAllInOneFallback = true;
 					const int32_t r = g_origAllInOneNode(self, params);
 					g_inAllInOneFallback = prevFb; return r;
@@ -1106,6 +1166,7 @@ int32_t __cdecl hkD3D9AtomicAllInOneNode(void *self, const rw::RxPipelineNodePar
 				const bool allowDeleg = !clientColors && nativeLighting;
 				if (!allowDeleg) FlushLeafCaptureIfTransparent();
 				if (!nativeLighting || isCarPid || ShouldTrackBuildingPassthroughSeh(atomic)) pm.TrackAtomicIf(atomic, !isCarPid);
+				if (isCarPid || (PedAttachLock::IsInVehicleRender() && !isGtaCb(rcb))) NoteCarShadowSeh(atomic);
 				const bool prevCap = g_leafCapturedInNode; g_leafCapturedInNode = false;
 				g_inAllInOneFallback = !allowDeleg;
 				int32_t r;

@@ -29,6 +29,11 @@ Texture2D<float3> softHaze : register(t13);   // what they light in the air
 SamplerState linearClamp : register(s0);
 
 float luminance(float3 rgb) { return dot(rgb,float3(.2126,.7152,.0722)); }
+// The game brightens the finished picture once more (its colour filter), after this light: by up to two and a half times.
+// What is white here would be burnt out there, so whatever is bright has to leave room for it. Squared, as light is counted here.
+float3 laterGain() { float3 g=float3(viewRight.w,viewUp.w,viewForward.w); return g*g; }
+// The sky, the far distance and everything else this light leaves alone: the same picture, but nothing in it ends up beyond white.
+float3 leaveRoom(float3 c,float3 gain) { return c*rsqrt(1.+luminance(c*c)*1.2*max(gain-1.,0.)); }
 // Separate bright sources before blurring, otherwise dark walls bleed into lamp halos.
 // Four bilinear samples cover one 4x4 footprint. Normalized coordinates handle odd sizes.
 float3 brightSource(float2 uv)
@@ -497,9 +502,9 @@ float4 relight(float2 pixel,bool ms,bool dark)
 	float z=linearDepth(rev);
 	float night=dark?ambientLight.w:0.;
 	bool lamps=dark && night>0. && haloRgb[0].w>0.;
-	if(z<=.15 || (z>=depthRange.z && !lamps)) discard;
 	float haze=.019*night;
-	bool airOnly=z>=depthRange.z;
+	float3 gain=laterGain();
+	bool airOnly=z<=.15 || z>=depthRange.z;
 	if(ms && !airOnly) {
 		// Preserve mixed-coverage MSAA silhouettes and samples straddling the sky.
 		uint width,height,count;
@@ -509,7 +514,7 @@ float4 relight(float2 pixel,bool ms,bool dark)
 	}
 	[branch] if(airOnly) {
 		// The sky and the edges of things keep their colour, only the light of the lamps in front of them is added.
-		float3 c=sceneColor.Load(int3(ip,0)).rgb;
+		float3 c=leaveRoom(sceneColor.Load(int3(ip,0)).rgb,gain);
 		// No discard in here: behind a loop some drivers write black instead.
 		[branch] if(lamps) {
 			float3 air=haze*softAt(pixel,z,true).haze;
@@ -578,14 +583,16 @@ float4 relight(float2 pixel,bool ms,bool dark)
 	lit+=bounce.rgb*(src+.074)*.89;
 	// The picture was lit once already: snow is almost white in it, and twice the light would leave nothing but white.
 	// The brighter a surface, the less it gains. Sun and shadow lose the same, so the shadow stays as deep as it was.
-	lit/=1.+brightness*max(most*1.22-1.,0.);
+	// Each colour on its own: a filter that makes everything orange must not turn the snow into sand.
+	// A grey road is left almost as it is: only what is really bright has to give way.
+	lit/=1.+brightness*brightness/(brightness+.06)*max(most*lerp(luminance(gain).xxx,gain,.85)*lerp(1.4,1.2,night)-1.,0.);
 
 	// No roughness buffer exists in D3D9. Keep the approximation deliberately weak on matte surfaces.
 	float contrast=max(src.r,max(src.g,src.b))-min(src.r,min(src.g,src.b));
 	float gloss=saturate(.084+.31*brightness+.25*contrast+.183*night)*(1.-.8*leaf)*(1.-smoothstep(.45,.8,wn.z)); // the ground is matte
 	float3 halfDir=unitVector(l+eye);
 	float highlight=pow(saturate(dot(n,halfDir)),18.+72.*gloss);
-	lit+=sunlight*highlight*(.061+.51*gloss)*direct*shade;
+	lit+=sunlight*highlight*(.061+.51*gloss)*direct*shade/gain;
 	// The night colours of the game are already dark. A lamp brings the surface back, a plain grey would lie on it like fog.
 	lit+=soft.lamps*(diffuse*(.66+2.6*night)+lerp(.066,.014,night));
 	[branch] if(wet>.01) {
@@ -599,8 +606,8 @@ float4 relight(float2 pixel,bool ms,bool dark)
 	}
 	lit+=glow.SampleLevel(linearClamp,pixel*dimensions.zw,0.).rgb*(.031+.19*night)*(1.-smoothstep(.26,.83,brightness));
 	float mist=daylight*(1.-exp2(-z*.016))*(.27+.73*saturate(dot(l,-eye)));
-	float3 dust=lerp(fill,sunlight,.61)*.39;
-	float3 beams=sunlight*soft.air.y;
+	float3 dust=lerp(fill,sunlight,.61)*.39/gain;
+	float3 beams=sunlight*soft.air.y/gain;
 	[branch] if(real>0. && daylight>.02) {
 		// Haze glows only where the sun reaches it. Between houses and under trees that is what draws the beams.
 		float air=soft.air.x;
@@ -610,17 +617,18 @@ float4 relight(float2 pixel,bool ms,bool dark)
 	lit=lerp(lit,dust,mist*.15);
 	lit+=beams;
 	// Compress excess energy only in the shoulder. Preserve emissive surfaces and the game's fog.
-	float peak=max(lit.r,max(lit.g,lit.b));
+	float3 shown=lit*gain;
+	float peak=max(shown.r,max(shown.g,shown.b));
 	float shoulder=max(0.,peak-.78);
 	lit*=(peak-shoulder+.22*shoulder/(.22+shoulder))/max(.00001,peak);
 	float fade=1.-smoothstep(.61*depthRange.z,depthRange.z,z);
 	// By night a bright spot is a lamp or a window. By day it is a white wall, and a shadow falls on that too.
 	// White ground is snow at any hour: left as it was, it would be one white sheet without a shape or a shadow.
 	float wall=1.-smoothstep(.45,.8,wn.z);
-	fade*=1.-lerp(.86,.5,real)*wall*smoothstep(lerp(.61,.90,real),.995,brightness);
+	fade*=1.-lerp(.86,.35,real)*wall*smoothstep(lerp(.61,.90,real),.995,brightness);
 	// A lit window on a wall is far below white, and moonlight must not put it out. Snow on the ground is no lamp.
 	fade*=1.-.9*night*smoothstep(.34,.62,brightness)*wall;
-	float3 seenColor=lerp(src,sqrt(max(lit,0.)),fade);
+	float3 seenColor=lerp(leaveRoom(src,gain),sqrt(max(lit,0.)),fade);
 	// The air is in front of everything, and it must meet the air before the sky without a seam.
 	[branch] if(lamps) seenColor=sqrt(seenColor*seenColor+haze*soft.haze);
 	return float4(seenColor,1.);

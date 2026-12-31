@@ -79,5 +79,12 @@ int main()
 	CHECK(!MakeLightFrame(a, cam, env, 801, 603, 1, 0, 0));
 	cam.p34=1; cam.up[1]=NAN;
 	CHECK(!MakeLightFrame(a, cam, env, 801, 603, 1, 0, 0));
+	// The game may brighten the finished picture after the light. Nothing known or nonsense means it does not.
+	cam.up[1] = 0; env = {};
+	CHECK(MakeLightFrame(a, cam, env, 801, 603, 1, 0, 0));
+	CHECK(a.right[3] == 1 && a.up[3] == 1 && a.forward[3] == 1);
+	env.gain[0] = 1.9f; env.gain[1] = .5f; env.gain[2] = 90.f;
+	CHECK(MakeLightFrame(a, cam, env, 801, 603, 1, 0, 0));
+	CHECK(a.right[3] == 1.9f && a.up[3] == 1 && a.forward[3] == 4);
 	std::puts("PASS: lighting controls, camera, reverse Z, daylight, sky tints, invalid inputs");
 }
