@@ -1,4 +1,5 @@
 // Copyright (c) 2026 Softik Inquisitor (https://t.me/softik_inquisitor). SPDX-License-Identifier: CC-BY-NC-SA-4.0 (see LICENSE).
+#include "core/patch.h"
 #include "sim/renderer_opt.h"
 #include "sim/replay_frustum.h"
 #include <cstdio>
@@ -76,6 +77,19 @@ int main()
 		    wideScan != bool(mode & 1) || widePhase != bool(mode & 2))
 			++failures;
 	}
-	printf("sector_streaming: 32 queue cases + 4 view modes, failures=%d\n", failures);
+	// Model info table capacity rules (stock 20000, SA-MP 0.3.DL / CodsMP relocated int16 32768, FLA uint16 / explicit).
+	if (mc::ComputeModelInfoCount(0x00A9B0C8u, false, true, 20000, true, 20000) != 20000) ++failures;
+	if (mc::ComputeModelInfoCount(0x12340000u, false, true, 20000, true, 20000) != 32768) ++failures;
+	if (mc::ComputeModelInfoCount(0x12340000u, true,  true, 20000, true, 20000) != 65535) ++failures;
+	if (mc::ComputeModelInfoCount(0x12340000u, true,  true, 100000, true, 20000) != 100000) ++failures;
+	if (mc::ComputeModelInfoCount(0x12340000u, false, false, 0, false, 0) != 32768) ++failures;
+	if (mc::ComputeModelInfoCount(0x12340000u, true,  false, 0, false, 0) != 65535) ++failures;
+	// A body with a number outside of the table must not have the memory looked through every time.
+	mc::ModelInfoReprobe reprobe;
+	if (!reprobe.Due(0u) || reprobe.Due(0u) || reprobe.Due(999u) || !reprobe.Due(1000u) || reprobe.Due(1500u)) ++failures;
+	mc::ModelInfoReprobe wrapped;
+	if (!wrapped.Due(0xFFFFFF00u) || wrapped.Due(0x10u) || !wrapped.Due(0x400u)) ++failures;
+	if (!mc::IsNoModel(-1) || !mc::IsNoModel(0xFFFF) || mc::IsNoModel(0) || mc::IsNoModel(24000)) ++failures;
+	printf("sector_streaming: 32 queue cases + 4 view modes + 6 model table cases, failures=%d\n", failures);
 	return failures != 0;
 }

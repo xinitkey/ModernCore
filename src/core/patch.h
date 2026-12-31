@@ -13,6 +13,44 @@ struct ModelInfoTable {
 	bool     uint16Index = false;
 };
 
+// Computes the effective upper bound of ms_modelInfoPtrs from probed instruction immediates.
+// Stock GTA SA (0x00A9B0C8) holds 20000 entries. When a limit adjuster or multiplayer client
+// (SA-MP 0.3.DL-R1, CodsMP, Open Limit Adjuster, FLA) relocates ms_modelInfoPtrs without
+// patching the cmp ecx, 20000 immediates at 0x4C5956/0x4C59D1, signed int16_t indices reach
+// 32767 (count=32768, covering 0.3.DL custom skins 20001..30000) and uint16_t indices reach
+// 65534 (count=65535).
+inline int32_t ComputeModelInfoCount(uintptr_t ptrsAddr, bool uint16Index,
+                                     bool hasGetLimit, int32_t getLimit,
+                                     bool hasHashLimit, int32_t hashLimit) noexcept
+{
+	int32_t count = 20000;
+	if (hasGetLimit || hasHashLimit) {
+		const int32_t a = hasGetLimit ? getLimit : 0;
+		const int32_t b = hasHashLimit ? hashLimit : 0;
+		count = (a >= b) ? a : b;
+	}
+	if (ptrsAddr != 0x00A9B0C8u && count <= 20000)
+		count = uint16Index ? 65535 : 32768;
+	return count;
+}
+
+// Looking the table up anew asks the system about memory, which is far too slow for every body in the world that has a
+// number outside of the table. Once a second is enough to notice that a client has put a larger table in place.
+struct ModelInfoReprobe {
+	uint32_t lastMs = 0u;
+	bool     asked  = false;
+
+	bool Due(uint32_t nowMs) noexcept
+	{
+		if (asked && nowMs - lastMs < 1000u) return false;
+		asked  = true;
+		lastMs = nowMs;
+		return true;
+	}
+};
+
+inline bool IsNoModel(int modelId) noexcept { return modelId == -1 || modelId == 0xFFFF; }
+
 struct GtaPoolLayout {
 	uintptr_t poolPtrAddr = 0u;
 	int32_t   stride      = 0;

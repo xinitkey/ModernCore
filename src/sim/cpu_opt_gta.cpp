@@ -432,26 +432,36 @@ struct ModelInfoHashIndex {
 
 	void SyncLiveTableMeta()
 	{
+		uintptr_t arrAddr = 0u;
 		const auto *pGet = reinterpret_cast<const uint8_t *>(0x00403DA4u);
-		if (pGet[0] == 0x8Bu && pGet[1] == 0x04u && pGet[2] == 0x85u) {
-			uintptr_t arrAddr = 0; memcpy(&arrAddr, pGet + 3, 4);
-			if (arrAddr >= 0x10000u && reinterpret_cast<void *const *>(arrAddr) != ptrs) {
-				ptrs = reinterpret_cast<void *const *>(arrAddr);
-			}
-		} else {
+		if (pGet[0] == 0x8Bu && pGet[1] == 0x04u && pGet[2] == 0x85u)
+			memcpy(&arrAddr, pGet + 3, 4);
+		if (arrAddr < 0x10000u || arrAddr == 0x00A9B0C8u) {
 			const auto *pMov = reinterpret_cast<const uint8_t *>(0x004C5A40u);
 			if (pMov[0] == 0x8Bu && pMov[1] == 0x04u && pMov[2] == 0x8Du) {
-				uintptr_t arrAddr = 0; memcpy(&arrAddr, pMov + 3, 4);
-				if (arrAddr >= 0x10000u && reinterpret_cast<void *const *>(arrAddr) != ptrs) {
-					ptrs = reinterpret_cast<void *const *>(arrAddr);
-				}
+				uintptr_t alt = 0u; memcpy(&alt, pMov + 3, 4);
+				if (alt >= 0x10000u && (alt != 0x00A9B0C8u || arrAddr < 0x10000u)) arrAddr = alt;
 			}
 		}
-		const auto *pCmp = reinterpret_cast<const uint8_t *>(0x004C59D1u);
-		if (pCmp[0] == 0x81u && pCmp[1] == 0xF9u) {
-			int32_t lim = 0; memcpy(&lim, pCmp + 2, 4);
-			if (lim >= 20000 && lim <= 524288 && lim != limit) { limit = lim; }
+		if (arrAddr < 0x10000u || arrAddr == 0x00A9B0C8u) {
+			const auto *pOn = reinterpret_cast<const uint8_t *>(0x0053454Au);
+			if (pOn[0] == 0x8Bu && pOn[1] == 0x0Cu && pOn[2] == 0x85u) {
+				uintptr_t alt = 0u; memcpy(&alt, pOn + 3, 4);
+				if (alt >= 0x10000u && (alt != 0x00A9B0C8u || arrAddr < 0x10000u)) arrAddr = alt;
+			}
 		}
+		if (arrAddr >= 0x10000u && reinterpret_cast<void *const *>(arrAddr) != ptrs) {
+			ptrs = reinterpret_cast<void *const *>(arrAddr);
+		}
+		int32_t maxLim = limit;
+		for (uintptr_t cmpAt : { uintptr_t{ 0x004C59D1u }, uintptr_t{ 0x004C5956u } }) {
+			const auto *pCmp = reinterpret_cast<const uint8_t *>(cmpAt);
+			if (pCmp[0] == 0x81u && pCmp[1] == 0xF9u) {
+				int32_t lim = 0; memcpy(&lim, pCmp + 2, 4);
+				if (lim >= 20000 && lim <= 524288 && lim > maxLim) maxLim = lim;
+			}
+		}
+		limit = maxLim;
 	}
 
 	void *LookupRange(uint32_t key, int32_t minIdx, int32_t maxIdx, int32_t *outIdx, uint32_t file = 0u)
