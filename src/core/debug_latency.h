@@ -103,15 +103,16 @@ struct DebugLatency {
 };
 
 struct DebugGpuSpans {
-	double sum[5]{}, peak[5]{};
-	uint32_t seq[5]{}, samples = 0, invalid = 0, full = 0;
+	static constexpr unsigned kPasses = 7u;
+	double sum[kPasses]{}, peak[kPasses]{};
+	uint32_t seq[kPasses]{}, samples = 0, invalid = 0, full = 0;
 
 	void Record(uint32_t frameSeq, const double *ms, bool saturated)
 	{
 		if (!ms) { ++invalid; return; }
 		if (saturated) { ++full; return; }
 		++samples;
-		for (unsigned i = 0; i < 5; ++i) {
+		for (unsigned i = 0; i < kPasses; ++i) {
 			sum[i] += ms[i];
 			if (ms[i] > peak[i]) { peak[i] = ms[i]; seq[i] = frameSeq; }
 		}
@@ -123,8 +124,8 @@ struct DebugGpuSpans {
 		sprintf_s(line, "[MC_GPU samples=%u invalid=%u saturated=%u source=async_sim_spans]\n", samples, invalid, full);
 		out += line;
 		if (!samples) return;
-		static constexpr const char *passes[] = {"retained", "skin", "custom", "ffp", "offscreen"};
-		for (unsigned i = 0; i < 5; ++i) {
+		static constexpr const char *passes[] = {"retained", "skin", "custom", "ffp", "offscreen", "light", "shadows"};
+		for (unsigned i = 0; i < kPasses; ++i) {
 			sprintf_s(line, "  pass=%s meanMs=%.4f peakMs=%.4f peakSeq=%u\n", passes[i], sum[i] / samples, peak[i], seq[i]);
 			out += line;
 		}

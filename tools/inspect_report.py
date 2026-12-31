@@ -226,7 +226,7 @@ def diagnostics(report):
         if row:
             result[key.lower()] = numbers(row[1], names)
     if "gpu" in result:
-        for name, line in re.findall(r"^  pass=(retained|skin|custom|ffp|offscreen) (.*)$", report, re.M):
+        for name, line in re.findall(r"^  pass=(retained|skin|custom|ffp|offscreen|light|shadows) (.*)$", report, re.M):
             result["gpu"][name] = numbers(line, "meanMs peakMs peakSeq")
     reserve = re.search(r"^\[MC_MAP_TEXTURE (.*)\]$", report, re.M)
     if reserve:

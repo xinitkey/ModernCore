@@ -410,7 +410,7 @@ void PublishSimViewToCamera(const D3DMATRIX &simView, const D3DMATRIX &simProj, 
 		const auto &dg = mc::Diag();
 		float simExMs = 0.0f, repExMs = 0.0f, presMs = 0.0f;
 		g_activeDev->GetRenderTimingMs(simExMs, repExMs, presMs);
-		float gpuBrk[5] = {};
+		float gpuBrk[7] = {};
 		g_activeDev->GetGpuBreakdownMs(gpuBrk);
 		mc::TelemetrySnapshot tel{};
 		mc::TelemetryRead(tel);
@@ -479,7 +479,7 @@ void PublishSimViewToCamera(const D3DMATRIX &simView, const D3DMATRIX &simProj, 
 			mc::retained::TakeBuildingCaptureCounts(reached, captured);
 			mc::LogInfo("ARZ_GFX: shadows=%d hdr=%d buildings/s stock=%.0f fast=%.0f", az.shadows, az.hdr, reached / secs, captured / secs);
 		}
-		mc::LogInfo("STAT L=L%u Sim=%.1fHz(max=%.1fms) Render=%.1fFPS(avg=%.1f,1%%=%s,0.1%%=%s,max=%s,cap=%u) Replay/s=%.0f RTms=%.2f/%.2f/%.2f Gpu=%.2fms(R:%.2f S:%.2f C:%.2f F:%.2f O:%.2f) Focus=%d VA=%uMB | "
+		mc::LogInfo("STAT L=L%u Sim=%.1fHz(max=%.1fms) Render=%.1fFPS(avg=%.1f,1%%=%s,0.1%%=%s,max=%s,cap=%u) Replay/s=%.0f RTms=%.2f/%.2f/%.2f Gpu=%.2fms(R:%.2f S:%.2f C:%.2f F:%.2f O:%.2f L:%.2f M:%.2f) Focus=%d VA=%uMB | "
 		            "Draws/f: Rigid=%u Skin=%u Im3D=%u Pass=%u WT=%u | Cam: ok=%d mode=%d rawPkt/s=%.0f | "
 		            "Diag: il=%u shd=%u tex=%u haz=%u rb=%u oom=%u peak=%uKB dxgi=%u fnt=%u/%u/%u cam=%u/%u/%u | "
 		            "Rep: gpu=%.2fms dc=%u(map=%u) dBb=%u cf=%u hud=%u(%u) cl=%u wsd=%u wait=%.2fms | "
@@ -495,7 +495,7 @@ void PublishSimViewToCamera(const D3DMATRIX &simView, const D3DMATRIX &simProj, 
 		            mc::GetMaxFps(),
 		            static_cast<double>(replays) / secs,
 		            simExMs, repExMs, presMs, tel.gpuMs,
-		            gpuBrk[0], gpuBrk[1], gpuBrk[2], gpuBrk[3], gpuBrk[4],
+		            gpuBrk[0], gpuBrk[1], gpuBrk[2], gpuBrk[3], gpuBrk[4], gpuBrk[5], gpuBrk[6],
 		            g_activeDev->LastFocused() ? 1 : 0,
 		            freeVaMB,
 		            ds.rigid, ds.skinned, ds.im3d, ds.passthrough, ds.worldText,

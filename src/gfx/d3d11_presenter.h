@@ -136,7 +136,7 @@ public:
 	bool            IsGammaActive() const { return m_gammaState.IsActive(); }
 	bool            NeedsShaderGamma() const { return m_gammaState.IsActive() && !m_hwFseGammaActive.load(std::memory_order_acquire); }
 	void            RestoreHwFseGamma();
-	void            GetGpuBreakdownMs(float outMs[5]) const { m_exec.GetGpuBreakdownMs(outMs); }
+	void            GetGpuBreakdownMs(float outMs[7]) const { m_exec.GetGpuBreakdownMs(outMs); }
 	void            GetReplayDiagStats(ReplayDiagStats &out);
 	bool            IsVirtualGpu() const { return m_exec.IsVirtualGpu(); }
 	bool            IsLowEndIgpu() const { return m_exec.IsLowEndIgpu(); }

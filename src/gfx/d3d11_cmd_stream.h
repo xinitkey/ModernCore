@@ -630,7 +630,7 @@ public:
 	bool CanResolveByLight() const { return !m_isVirtualGpu && !m_isAppleMetal && !(m_isLowEndIgpu && m_adapterHasOutputs); }
 	void BlitCursorOverlay(ID3D11RenderTargetView *dstRtv, UINT dstW, UINT dstH,
 	                       ID3D11ShaderResourceView *cursorSrv, int dstX, int dstY, UINT curW, UINT curH);
-	void GetGpuBreakdownMs(float outMs[5]) const;
+	void GetGpuBreakdownMs(float outMs[7]) const;
 	bool IsVirtualGpu() const { return m_isVirtualGpu; } bool IsHybridGpu() const { return m_isHybridGpu.load(std::memory_order_relaxed); } bool IsDiscreteGpu() const { return m_isDiscreteGpu; } bool IsLowEndIgpu() const { return m_isLowEndIgpu; }
 	void SetHybridGpu(bool hybrid) { m_isHybridGpu.store(hybrid, std::memory_order_relaxed); }
 	void SetWindowFocused(bool focused) { m_retained.SetWindowFocused(focused); }
@@ -643,7 +643,8 @@ public:
 	bool WantsGpuProfNextSim() const;
 
 private:
-	enum class GpuProfBucket : uint8_t { Ret = 0, Skin = 1, Cust = 2, Ffp = 3, Off = 4, Count = 5 };
+	enum class GpuProfBucket : uint8_t { Ret = 0, Skin = 1, Cust = 2, Ffp = 3, Off = 4, Light = 5, Sun = 6, Count = 7 };
+	static constexpr int kGpuProfBuckets = static_cast<int>(GpuProfBucket::Count);
 	void InitGpuProfiler();
 	void EnsureGpuProfilerReady();
 	void ShutdownGpuProfiler();
@@ -1130,8 +1131,8 @@ private:
 	uint32_t                  m_gpuProfTick      = 0;
 	bool                      m_gpuProfReady     = false;
 	bool                      m_gpuProfActive    = false;
-	uint8_t                   m_gpuProfCurBucket = 5u;
-	std::atomic<float>        m_gpuProfMs[5]{};
+	uint8_t                   m_gpuProfCurBucket = static_cast<uint8_t>(GpuProfBucket::Count);
+	std::atomic<float>        m_gpuProfMs[7]{};
 	bool                      m_inReplayExec     = false;
 	uint32_t                  m_curRepMapCnt     = 0u;
 	uint32_t                  m_curRepExtraDraws = 0u;

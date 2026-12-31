@@ -264,6 +264,7 @@ bool D3D11Executor::DrawLightPass(const FrameCmdBuffer &buf, const MainTargetInf
 		return false;
 	}
 
+	if (m_gpuProfActive) SwitchGpuProfBucket(GpuProfBucket::Light);
 	// The colour and light grid used by a recorded draw must belong to the frame being replayed.
 	m_ctx->OMSetRenderTargets(0, nullptr, nullptr);
 	if (ms) m_ctx->ResolveSubresource(m_lightColor, 0, src, 0, target.Format);
@@ -272,7 +273,9 @@ bool D3D11Executor::DrawLightPass(const FrameCmdBuffer &buf, const MainTargetInf
 	ID3D11Buffer *nullCb = nullptr;
 	bool dark = BindLightingSources(buf) || !(frame.env.night <= 0.f);
 	if (m_retainedReady) {
+		if (m_gpuProfActive) SwitchGpuProfBucket(GpuProfBucket::Sun);
 		m_retained.BindSunShadows(m_retained.DrawSunMovers());
+		if (m_gpuProfActive) SwitchGpuProfBucket(GpuProfBucket::Light);
 		dark = dark || m_retained.SunNeedsDark();
 	}
 	const D3D11_VIEWPORT vp{0.f,0.f,static_cast<float>(frame.w),static_cast<float>(frame.h),0.f,1.f};
@@ -327,6 +330,7 @@ bool D3D11Executor::DrawLightPass(const FrameCmdBuffer &buf, const MainTargetInf
 	if (m_retainedReady) m_retained.BindSunShadows(false);
 	InvalidateBindCache();
 	m_ctx->OMSetRenderTargets(1, &m_curRtv, m_curDsv);
+	if (m_gpuProfActive) SwitchGpuProfBucket(GpuProfBucket::Off);
 	return true;
 }
 
@@ -360,6 +364,7 @@ void D3D11Executor::EndSunTick()
 	D3D11_VIEWPORT vp{};
 	UINT count = 1u;
 	m_ctx->RSGetViewports(&count, &vp);
+	if (m_gpuProfActive) SwitchGpuProfBucket(GpuProfBucket::Sun);
 	if (!m_retained.UpdateSunMaps()) return;
 	InvalidateBindCache();
 	m_ctx->OMSetRenderTargets(m_curRtv ? 1u : 0u, m_curRtv ? &m_curRtv : nullptr, m_curDsv);

@@ -256,6 +256,7 @@ private:
 	uint32_t                               m_framePromotions = 0;
 	uint32_t                               m_frameGrows      = 0;
 	uint32_t                               m_frameMipGens    = 0;
+	uint32_t                               m_madeMips = 0, m_madePacked = 0, m_refused = 0; // for the log
 	bool                                   m_compact         = false;
 	bool                                   m_allocPaused     = false;
 	uint64_t                               m_maxBytesOverride = 0;

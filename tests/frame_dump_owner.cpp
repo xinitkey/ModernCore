@@ -78,7 +78,7 @@ void RecordIntervals()
 	DebugSessionPollTick();
 	static uint32_t previous = 0;
 	const uint32_t id = g_debugCaptureId.load();
-	const double costs[5] = {0.2, 0.3, 2.7, 0.05, 0.0};
+	const double costs[7] = {0.2, 0.3, 2.7, 0.05, 0.0, 0.9, 0.4};
 	DebugSessionRecordGpu(previous, 9, costs, false);
 	DebugSessionRecordGpu(id, 801, costs, false);
 	DebugSessionRecordGpu(id, 802, costs, true);

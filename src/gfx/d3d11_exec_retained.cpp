@@ -397,7 +397,7 @@ void D3D11Executor::InitGpuProfiler()
 		m_gpuProf[s].pollAge   = 0;
 		m_gpuProf[s].issued    = false;
 	}
-	for (int b = 0; b < 5; ++b)
+	for (int b = 0; b < kGpuProfBuckets; ++b)
 		m_gpuProfMs[b].store(0.0f, std::memory_order_relaxed);
 }
 
@@ -477,15 +477,15 @@ void D3D11Executor::BeginGpuProfFrame(bool isReplay)
 			}
 			if (failed) invalid();
 			else {
-				double sum[5] = {};
+				double sum[kGpuProfBuckets] = {};
 				const double scale = 1000.0 / static_cast<double>(disj.Frequency);
 				for (uint32_t i = 0; i < rs.spanCount; ++i) {
 					const uint8_t b = rs.bucket[i];
-					if (b < 5u && tsVal[i + 1u] >= tsVal[i])
+					if (b < kGpuProfBuckets && tsVal[i + 1u] >= tsVal[i])
 						sum[b] += static_cast<double>(tsVal[i + 1u] - tsVal[i]) * scale;
 				}
 				DebugSessionRecordGpu(rs.captureId, rs.frameSeq, sum, rs.spanCount == kGpuProfMaxSpans);
-				for (int b = 0; b < 5; ++b) {
+				for (int b = 0; b < kGpuProfBuckets; ++b) {
 					const float prev = m_gpuProfMs[b].load(std::memory_order_relaxed);
 					const float cur  = static_cast<float>(sum[b]);
 					m_gpuProfMs[b].store((prev <= 0.0f) ? cur : (prev * 0.8f + cur * 0.2f), std::memory_order_relaxed);
@@ -519,11 +519,11 @@ void D3D11Executor::SwitchGpuProfBucket(GpuProfBucket next)
 	const uint8_t nb = static_cast<uint8_t>(next);
 	if (nb == m_gpuProfCurBucket) return;
 	auto &ws = m_gpuProf[m_gpuProfWrite];
-	if (m_gpuProfCurBucket < 5u && ws.spanCount < kGpuProfMaxSpans && ws.ts[ws.spanCount + 1u]) {
+	if (m_gpuProfCurBucket < kGpuProfBuckets && ws.spanCount < kGpuProfMaxSpans && ws.ts[ws.spanCount + 1u]) {
 		ws.bucket[ws.spanCount] = m_gpuProfCurBucket;
 		++ws.spanCount;
 		m_ctx->End(ws.ts[ws.spanCount]);
-	} else if (m_gpuProfCurBucket >= 5u && ws.spanCount == 0u && ws.ts[0]) {
+	} else if (m_gpuProfCurBucket >= kGpuProfBuckets && ws.spanCount == 0u && ws.ts[0]) {
 		m_ctx->End(ws.ts[0]);
 	}
 	m_gpuProfCurBucket = nb;
@@ -533,7 +533,7 @@ void D3D11Executor::EndGpuProfFrame()
 {
 	if (!m_gpuProfActive) return;
 	auto &ws = m_gpuProf[m_gpuProfWrite];
-	if (m_gpuProfCurBucket < 5u && ws.spanCount < kGpuProfMaxSpans && ws.ts[ws.spanCount + 1u]) {
+	if (m_gpuProfCurBucket < kGpuProfBuckets && ws.spanCount < kGpuProfMaxSpans && ws.ts[ws.spanCount + 1u]) {
 		ws.bucket[ws.spanCount] = m_gpuProfCurBucket;
 		++ws.spanCount;
 		m_ctx->End(ws.ts[ws.spanCount]);
@@ -547,9 +547,9 @@ void D3D11Executor::EndGpuProfFrame()
 	m_gpuProfCurBucket = static_cast<uint8_t>(GpuProfBucket::Count);
 }
 
-void D3D11Executor::GetGpuBreakdownMs(float outMs[5]) const
+void D3D11Executor::GetGpuBreakdownMs(float outMs[7]) const
 {
-	for (int b = 0; b < 5; ++b)
+	for (int b = 0; b < kGpuProfBuckets; ++b)
 		outMs[b] = m_gpuProfMs[b].load(std::memory_order_relaxed);
 }
 

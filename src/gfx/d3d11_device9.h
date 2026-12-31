@@ -399,7 +399,7 @@ public:
 	void                 GetRenderTimingMs(float &simMs, float &repMs, float &presMs) const {
 		m_presenter.GetRenderTimingMs(simMs, repMs, presMs);
 	}
-	void                 GetGpuBreakdownMs(float outMs[5]) const { m_presenter.GetGpuBreakdownMs(outMs); }
+	void                 GetGpuBreakdownMs(float outMs[7]) const { m_presenter.GetGpuBreakdownMs(outMs); }
 	void                 GetReplayDiagStats(ReplayDiagStats &out) { m_presenter.GetReplayDiagStats(out); }
 	bool                 IsVirtualGpu() const { return m_presenter.IsVirtualGpu(); }
 	bool                 IsUnsupportedHardware() const { return m_presenter.IsUnsupportedHardware(); }

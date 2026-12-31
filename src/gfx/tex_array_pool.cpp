@@ -172,6 +172,11 @@ void TexArrayPool::BeginFrame()
 	m_framePromotions = 0;
 	m_frameGrows      = 0;
 	m_frameMipGens    = 0;
+	if ((m_frameNum + 1u) % 7200u == 0u && !m_buckets.empty()) {
+		LogInfo("TEX_POOL: %s, %u textures in %u arrays = %u MB, levels made for %u (%u packed), draws refused %u",
+		        m_compact ? "compact" : "full", m_entryUsed, BucketCount(), static_cast<unsigned>(m_totalBytes >> 20u), m_madeMips, m_madePacked, m_refused);
+		m_refused = 0u;
+	}
 	++m_frameNum;
 }
 
@@ -556,7 +561,7 @@ TexArrayHandle TexArrayPool::ResolveOrUpload(ID3D11Texture2D *srcTex, uint64_t u
 	static constexpr uint32_t kMaxGrowsPerFrame      = 1u;
 	const bool enforceBudget = (m_frameNum > 4u);
 	if (enforceBudget && m_framePromotions >= kMaxPromotionsPerFrame) {
-		mc::DebugSessionRecordTexPoolEvent(5u);
+		mc::DebugSessionRecordTexPoolEvent(5u); ++m_refused;
 		return {};
 	}
 
@@ -586,7 +591,7 @@ TexArrayHandle TexArrayPool::ResolveOrUpload(ID3D11Texture2D *srcTex, uint64_t u
 	// Each takes a few passes of its own: a street that comes into view gets them over several pictures.
 	static constexpr uint32_t kMaxMipGensPerFrame = 8u;
 	if (wantMipGen && enforceBudget && m_frameMipGens >= kMaxMipGensPerFrame) {
-		mc::DebugSessionRecordTexPoolEvent(5u);
+		mc::DebugSessionRecordTexPoolEvent(5u); ++m_refused;
 		return {};
 	}
 	uint16_t bucketMips = useMips;
@@ -625,7 +630,7 @@ TexArrayHandle TexArrayPool::ResolveOrUpload(ID3D11Texture2D *srcTex, uint64_t u
 		}
 		const uint64_t needBytes = EstimateBucketBytes(bk.fmt, bk.w, bk.h, bk.mips, wantCap);
 		if (enforceBudget && m_frameGrows >= kMaxGrowsPerFrame) {
-			mc::DebugSessionRecordTexPoolEvent(5u);
+			mc::DebugSessionRecordTexPoolEvent(5u); ++m_refused;
 			return {};
 		}
 		// Recycle an emptied or idle empty bucket (>=8 frames unused) before growing m_buckets or hitting the cap.
@@ -658,7 +663,7 @@ TexArrayHandle TexArrayPool::ResolveOrUpload(ID3D11Texture2D *srcTex, uint64_t u
 		}
 		const uint64_t recycleBytes = (recycleIdx != TexArrayHandle::kInvalidBucket) ? m_buckets[recycleIdx].bytes : 0ull;
 		if (m_totalBytes + needBytes > maxBytes + recycleBytes) {
-			mc::DebugSessionRecordTexPoolEvent(5u);
+			mc::DebugSessionRecordTexPoolEvent(5u); ++m_refused;
 			return {};
 		}
 		if (recycleIdx != TexArrayHandle::kInvalidBucket) {
@@ -681,7 +686,7 @@ TexArrayHandle TexArrayPool::ResolveOrUpload(ID3D11Texture2D *srcTex, uint64_t u
 			bucketId = recycleIdx;
 		} else {
 			if (m_buckets.size() >= maxBuckets) {
-				mc::DebugSessionRecordTexPoolEvent(5u);
+				mc::DebugSessionRecordTexPoolEvent(5u); ++m_refused;
 				return {};
 			}
 			Bucket nb{};
@@ -715,6 +720,8 @@ TexArrayHandle TexArrayPool::ResolveOrUpload(ID3D11Texture2D *srcTex, uint64_t u
 			return {};
 		}
 		++m_frameMipGens;
+		++m_madeMips;
+		m_madePacked += bcMips;
 	} else {
 		CopyMipsToSlice(b, slice, srcTex);
 	}
