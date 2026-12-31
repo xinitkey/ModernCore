@@ -29,6 +29,11 @@ template<auto member> struct CmdAccess {
 };
 void Bind(ProxyD3D11Device9 &, FrameCmdBuffer *);
 template struct CmdAccess<&ProxyD3D11Device9::m_curCmd>;
+template<auto member> struct RecentAccess {
+	friend RecentBufferUploads &Recent(ProxyD3D11Device9 &dev) { return dev.*member; }
+};
+RecentBufferUploads &Recent(ProxyD3D11Device9 &);
+template struct RecentAccess<&ProxyD3D11Device9::m_recentUploads>;
 
 static unsigned failures;
 static void Check(bool ok, const char *why)
@@ -223,6 +228,33 @@ int main()
 	Check(writePart(100, 100, 20) && writePart(300, 100, 80), "disjoint mesh pages");
 	Check(!writePart(100, 200, 11), "adjacent edit needs uncached bytes from earlier writes");
 	page->Release();
+
+	// The same page where reading from the card is slow: what earlier meshes wrote comes from the copy outside of the address space.
+	static_assert(KeepsVertexPage(true, false, false, false, true, 800u, pageBytes) && !KeepsVertexPage(false, false, false, false, true, 800u, pageBytes),
+	              "only where the card is slow to read");
+	static_assert(!KeepsVertexPage(true, false, false, false, true, pageBytes, pageBytes) && !KeepsVertexPage(true, false, false, false, false, 800u, pageBytes),
+	              "a mesh of its own and a page seen too late are left alone");
+	static_assert(!KeepsVertexPage(true, true, true, true, false, 800u, pageBytes) && !KeepsVertexPage(true, false, true, false, false, 800u, pageBytes),
+	              "one copy is enough, and a broken one is dropped");
+	D11VertexBuffer9::s_keepPages.store(true);
+	{
+		pageGpu = create();
+		page = new D11VertexBuffer9(dev, pageGpu, pageBytes, 0, 0, D3DPOOL_DEFAULT);
+		pageGpu->Release();
+		const auto pageReads = mc::Diag().readbackCnt.load();
+		Check(writePart(100, 100, 20) && writePart(300, 100, 80) && writePart(9000, 5000, 7), "three meshes of a page");
+		for (unsigned round = 0; round < 3u; ++round) {
+			Check(writePart(100, 200, BYTE(40 + round)), "a mesh written where another one was");
+			Check(writePart(9100, 10, 9), "a colour changed in a mesh");
+			Recent(*dev).Trim(); // As after a few other models: the page has to come from its copy.
+			Check(readPart(100, 300, BYTE(40 + round), 80) && readPart(300, 100, 80, 80), "the neighbour is still there");
+			Check(readPart(9000, 5000, 7, 7) && readPart(9099, 2, 7, 9) && readPart(9109, 2, 9, 7), "the changed mesh is right");
+			Check(readPart(0, pageBytes, 0, 0) && readPart(14000, 1000, 0, 0), "nothing else was written");
+		}
+		Check(mc::Diag().readbackCnt.load() == pageReads, "and the card was never asked");
+		page->Release();
+	}
+	D11VertexBuffer9::s_keepPages.store(false);
 	desc.ByteWidth = size;
 
 	auto *partialGpu = create();

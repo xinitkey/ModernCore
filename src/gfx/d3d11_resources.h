@@ -754,6 +754,7 @@ public:
 	bool                        RebuildForNewDevice(ID3D11Device *dev);
 	bool                        DataLost() const { return m_dataLost && !IsDynamic(); }
 	static const void          *StaticVtbl() { return s_vtbl; }
+	static inline std::atomic<bool> s_keepPages{ false }; // see KeepsVertexPage()
 	uint32_t m_lastRetainFrame   = 0;
 	uint64_t m_mainCmdWriteFrame = 0;
 

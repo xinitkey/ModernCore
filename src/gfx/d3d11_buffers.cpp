@@ -195,7 +195,10 @@ HRESULT STDMETHODCALLTYPE D11VertexBuffer9::Lock(UINT Offset, UINT SizeToLock, v
 			}
 		}
 		if (needPreserve) {
-			m_keepCpuShadow = true;
+			// A page that is saved as a whole need not stay in the address space as well.
+			m_keepCpuShadow = !(s_keepPages.load(std::memory_order_relaxed) && m_backupComplete && m_backup.Valid());
+			m_shadowLo = 0u;
+			m_shadowHi = m_desc.Size;
 		} else {
 			m_cpuBuf.resize(m_desc.Size, 0);
 			m_shadowLo = Offset;
@@ -267,7 +270,8 @@ HRESULT STDMETHODCALLTYPE D11VertexBuffer9::Unlock()
 		m_everUploaded = true;
 		if (lOff < m_writtenLo) m_writtenLo = lOff;
 		if (lOff + lSz > m_writtenHi) m_writtenHi = lOff + lSz;
-		if (TextureBackupEnabled()) {
+		if (TextureBackupEnabled() || KeepsVertexPage(s_keepPages.load(std::memory_order_relaxed), m_keepCpuShadow, m_backup.Valid(),
+		                                              m_backupComplete, firstUpload, lSz, m_desc.Size)) {
 			if (m_backup.Valid() && TextureBackupSize(m_backup) == m_desc.Size) {
 				if (!PatchTextureBackup(m_backup, m_desc.Size, lOff, m_cpuBuf.data() + lOff, lSz, TextureBackupKind::Buffer))
 					m_backupComplete = false;

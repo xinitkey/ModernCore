@@ -120,6 +120,13 @@ constexpr size_t ComputeAsyncBackupQueueBudget(uint32_t freeVaMb, uint32_t critM
 	return 64u * 1024u * 1024u;
 }
 
+// RenderWare puts many meshes into one static vertex buffer, and writing a mesh where another one was needs the rest of that page.
+// Where reading it back from the card is slow, a page is saved from its first write on. One seen too late is left alone.
+constexpr bool KeepsVertexPage(bool slowReads, bool onCpu, bool saved, bool whole, bool firstWrite, uint32_t bytes, uint32_t size)
+{
+	return slowReads && !onCpu && size <= kTextureBackupChunkBytes && (saved ? whole : firstWrite && bytes < size);
+}
+
 // Queues a pagefile texture backup off SimThread when in-flight bytes fit in maxQueueBytes.
 // Returns true if queued (worker owns dataToken/owner release); false leaves caller responsible.
 bool QueueTextureBackupAsync(const AsyncTextureBackupJob &job, size_t maxQueueBytes = 64u * 1024u * 1024u);
