@@ -154,7 +154,8 @@ void TestTex2DPoolBudgetPolicy()
 	Check(ComputeTex2DPoolMaxBytes(8192u, 2000u) == (128ull << 20), "Healthy desktop GPU keeps 128 MB Tex2DPool");
 	Check(ComputeTex2DPoolMaxBytes(0u, 0u) == (128ull << 20), "Unknown VRAM/VA defaults to 128 MB Tex2DPool");
 
-	Check(ComputeRawPoolMaxBytes(2000u) == (64u << 20), "Healthy VA keeps 64 MB RawByteBuf pool");
+	Check(ComputeRawPoolMaxBytes(2000u) == (128u << 20) && ComputeRawPoolMaxBytes(1536u) == (128u << 20), "Plenty of VA keeps 128 MB RawByteBuf pool");
+	Check(ComputeRawPoolMaxBytes(1535u) == (64u << 20) && ComputeRawPoolMaxBytes(550u) == (64u << 20), "Healthy VA keeps 64 MB RawByteBuf pool");
 	Check(ComputeRawPoolMaxBytes(0u) == (64u << 20), "Unknown VA defaults to 64 MB RawByteBuf pool");
 	Check(ComputeRawPoolMaxBytes(517u) == (8u << 20), "Soft VA pressure (<550 MB) caps RawByteBuf pool at 8 MB");
 	Check(ComputeRawPoolMaxBytes(216u) == 0u, "Critical VA (<260 MB) disables RawByteBuf caching");

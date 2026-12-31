@@ -29,7 +29,7 @@ int main()
 	check(pool->Count() == 0u && pool->Bytes() == 0u, "all of them can be taken");
 
 	for (size_t i = 0u; pool->HasRoom(mc::gfx::kRawPoolMinBytes, kLimit); ++i) pool->Add(at(i), mc::gfx::kRawPoolMinBytes);
-	check(pool->Count() == RawPool::kSlots && pool->Bytes() == kLimit, "the smallest buffers fill the 64 MB and no more");
+	check(pool->Count() == RawPool::kSlots && pool->Bytes() == kLimit, "the smallest buffers fill it to the limit and no more");
 	while (pool->TakeOldest()) {}
 	check(!pool->HasRoom(kLimit + 1u, kLimit) && pool->HasRoom(kLimit, kLimit) && !pool->HasRoom(1u, 0u), "a buffer over the limit has no room");
 

@@ -9,10 +9,10 @@
 namespace mc::gfx {
 
 inline constexpr size_t kRawPoolMinBytes = 65536u;
-inline constexpr size_t kRawPoolMaxBytes = 64u * 1024u * 1024u;
+inline constexpr size_t kRawPoolMaxBytes = 128u * 1024u * 1024u;
 
 // Buffers waiting to be used again, the oldest first. Only the bookkeeping: the caller holds the lock and frees what falls out.
-// There is a slot for every buffer the 64 MB can hold. With 24 of them a street of 500 textures of 128 KB found 3 MB here and took
+// There is a slot for every buffer the 128 MB can hold. With 24 of them a street of 500 textures of 128 KB found 3 MB here and took
 // the rest from the system, which clears each page first: 3.0 s in 80 minutes of play, the copying itself took 1.1 s.
 class RawPool {
 public:

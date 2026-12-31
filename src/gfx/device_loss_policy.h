@@ -134,15 +134,18 @@ inline constexpr uint64_t ComputeTex2DPoolMaxBytes(uint32_t adapterVramMb, uint3
 // Dynamic CPU staging RawByteBuf pool byte budget under 32-bit VA pressure.
 // Keeps full 64 MB reuse on healthy desktops while preventing 63.5 MB of idle staging buffers
 // from lingering below the soft VA guard threshold (550 MB) and triggering CEF OOM crashes.
+// A new place in the world loads up to 240 MB in a few seconds. With 64 MB half of it went into memory fresh from the
+// system, whose pages are cleared at the first touch, 31 ms of it. Where plenty of addresses is free it is 128 MB.
 inline constexpr size_t ComputeRawPoolMaxBytes(uint32_t freeVaMb,
                                                uint32_t critVaMb = 260u,
-                                               uint32_t softVaMb = 550u) noexcept
+                                               uint32_t softVaMb = 550u,
+                                               uint32_t plentyVaMb = 1536u) noexcept
 {
 	if (freeVaMb > 0u && freeVaMb < critVaMb)
 		return 0u;
 	if (freeVaMb > 0u && freeVaMb < softVaMb)
 		return 8u * 1024u * 1024u;
-	return 64u * 1024u * 1024u;
+	return (freeVaMb >= plentyVaMb ? 128u : 64u) * 1024u * 1024u;
 }
 
 // Dynamic transient CPU staging budget (m_pendingCpuTrims) under 32-bit VA pressure.

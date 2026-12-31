@@ -25,7 +25,7 @@ namespace {
 constexpr size_t kRawPoolMaxEntryBytes = 40u * 1024u * 1024u; // covers up to 3840x2160 4K BGRA8 CEF HUD textures
 SRWLOCK g_rawPoolLock = SRWLOCK_INIT;
 RawPool g_rawPool;                                 // [g_rawPoolLock]
-size_t  g_rawPoolLimitBytes = kRawPoolMaxBytes;    // [g_rawPoolLock] Shared by upload producers and slot retirement.
+size_t  g_rawPoolLimitBytes = ComputeRawPoolMaxBytes(0u); // [g_rawPoolLock] Shared by upload producers and slot retirement.
 std::atomic<uint32_t> g_rawPoolReused{ 0u }, g_rawPoolFresh{ 0u };
 
 // Takes buffers out, the oldest first, until `done` says so, and frees them outside of the lock.
