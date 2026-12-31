@@ -27,8 +27,120 @@ void TexArrayPool::SetMipGenPipeline(ID3D11VertexShader *vs, ID3D11PixelShader *
 	m_mipVs = vs; m_mipPs = ps; m_mipSmp = smp; m_mipBs = bs; m_mipDs = ds; m_mipRs = rs;
 }
 
+void TexArrayPool::SetBcEncoder(ID3D11PixelShader *source, ID3D11PixelShader *bc1, ID3D11PixelShader *bc3)
+{
+	for (ID3D11PixelShader *old : { m_bcSource, m_bcPs[0], m_bcPs[1] }) if (old) old->Release();
+	m_bcSource = source; m_bcPs[0] = bc1; m_bcPs[1] = bc3;
+}
+
+void TexArrayPool::ReleaseBcScratch()
+{
+	for (BcScratch &s : m_bcScratch) {
+		if (s.srv) s.srv->Release();
+		if (s.rtv) s.rtv->Release();
+		if (s.tex) s.tex->Release();
+		s = {};
+	}
+	for (int i = 0; i < 2; ++i) {
+		if (m_bcRtv[i]) { m_bcRtv[i]->Release(); m_bcRtv[i] = nullptr; }
+		if (m_bcTex[i]) { m_bcTex[i]->Release(); m_bcTex[i] = nullptr; }
+	}
+	for (ID3D11Buffer *&b : m_bcLevel) if (b) { b->Release(); b = nullptr; }
+}
+
+bool TexArrayPool::PrepareBc(bool alpha)
+{
+	if (!m_bcTex[alpha]) {
+		const CD3D11_TEXTURE2D_DESC td(alpha ? DXGI_FORMAT_R32G32B32A32_UINT : DXGI_FORMAT_R32G32_UINT, kBcAtlasW, kBcAtlasH, 1u, 1u,
+		                               D3D11_BIND_RENDER_TARGET);
+		if (FAILED(m_dev->CreateTexture2D(&td, nullptr, &m_bcTex[alpha])) || !m_bcTex[alpha] ||
+		    FAILED(m_dev->CreateRenderTargetView(m_bcTex[alpha], nullptr, &m_bcRtv[alpha])) || !m_bcRtv[alpha]) {
+			ReleaseBcScratch();
+			return false;
+		}
+	}
+	for (uint32_t level = 1u; level < kBcMaxLevels; ++level) {
+		if (m_bcLevel[level]) continue;
+		const BcCorner corner = BcLevelCorner(level);
+		const uint32_t job[4] = { level, corner.x, corner.y, 0u };
+		const CD3D11_BUFFER_DESC bd(sizeof(job), D3D11_BIND_CONSTANT_BUFFER, D3D11_USAGE_IMMUTABLE);
+		const D3D11_SUBRESOURCE_DATA data{ job, 0u, 0u };
+		if (FAILED(m_dev->CreateBuffer(&bd, &data, &m_bcLevel[level])) || !m_bcLevel[level]) return false;
+	}
+	return true;
+}
+
+TexArrayPool::BcScratch *TexArrayPool::BcScratchFor(uint32_t w, uint32_t h)
+{
+	BcScratch *best = &m_bcScratch[0];
+	for (BcScratch &s : m_bcScratch) {
+		if (s.tex && s.w == w && s.h == h) { s.used = ++m_bcTurn; return &s; }
+		if (s.used < best->used) best = &s;
+	}
+	if (best->srv) best->srv->Release();
+	if (best->rtv) best->rtv->Release();
+	if (best->tex) best->tex->Release();
+	*best = {};
+	// Written as codes, averaged as light: the driver builds the levels through the sRGB view.
+	const CD3D11_TEXTURE2D_DESC td(DXGI_FORMAT_B8G8R8A8_TYPELESS, w, h, 1u, BcMipCount(w, h), D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE,
+	                               D3D11_USAGE_DEFAULT, 0u, 1u, 0u, D3D11_RESOURCE_MISC_GENERATE_MIPS);
+	const CD3D11_RENDER_TARGET_VIEW_DESC rd(D3D11_RTV_DIMENSION_TEXTURE2D, DXGI_FORMAT_B8G8R8A8_UNORM, 0u);
+	const CD3D11_SHADER_RESOURCE_VIEW_DESC vd(D3D11_SRV_DIMENSION_TEXTURE2D, DXGI_FORMAT_B8G8R8A8_UNORM_SRGB);
+	if (FAILED(m_dev->CreateTexture2D(&td, nullptr, &best->tex)) || !best->tex ||
+	    FAILED(m_dev->CreateRenderTargetView(best->tex, &rd, &best->rtv)) || !best->rtv ||
+	    FAILED(m_dev->CreateShaderResourceView(best->tex, &vd, &best->srv)) || !best->srv) {
+		if (best->rtv) best->rtv->Release();
+		if (best->tex) best->tex->Release();
+		*best = {};
+		return nullptr;
+	}
+	best->w = w; best->h = h; best->used = ++m_bcTurn;
+	return best;
+}
+
+bool TexArrayPool::BuildBcMips(ID3D11Texture2D *dst, uint32_t slice, uint32_t mips, ID3D11Texture2D *src, uint32_t w, uint32_t h, DXGI_FORMAT fmt)
+{
+	const bool alpha = fmt == DXGI_FORMAT_BC3_UNORM;
+	if (!BcReady() || !dst || !src || !PrepareBc(alpha)) return false;
+	BcScratch *scratch = BcScratchFor(w, h);
+	if (!scratch) return false;
+	const CD3D11_SHADER_RESOURCE_VIEW_DESC vd(D3D11_SRV_DIMENSION_TEXTURE2D, fmt, 0u, 1u);
+	ID3D11ShaderResourceView *srcSrv = nullptr;
+	if (FAILED(m_dev->CreateShaderResourceView(src, &vd, &srcSrv)) || !srcSrv) return false;
+	RenderMipChain(m_bcSource, srcSrv, scratch->rtv, scratch->srv, w, h, [&]() {
+		ID3D11Buffer *svCb = nullptr;
+		m_ctx->PSGetConstantBuffers(0u, 1u, &svCb);
+		m_ctx->OMSetRenderTargets(1u, &m_bcRtv[alpha], nullptr);
+		m_ctx->PSSetShader(m_bcPs[alpha], nullptr, 0u);
+		m_ctx->PSSetShaderResources(0u, 1u, &scratch->srv);
+		for (uint32_t level = 1u; level < mips; ++level) {
+			const BcCorner at = BcLevelCorner(level);
+			const D3D11_VIEWPORT vp{ static_cast<float>(at.x), static_cast<float>(at.y), static_cast<float>(w >> (level + 2u)),
+			                         static_cast<float>(h >> (level + 2u)), 0.0f, 1.0f };
+			m_ctx->RSSetViewports(1u, &vp);
+			m_ctx->PSSetConstantBuffers(0u, 1u, &m_bcLevel[level]);
+			m_ctx->Draw(3u, 0u);
+		}
+		ID3D11ShaderResourceView *noSrv = nullptr;
+		ID3D11RenderTargetView *noRtv = nullptr;
+		m_ctx->PSSetShaderResources(0u, 1u, &noSrv);
+		m_ctx->OMSetRenderTargets(1u, &noRtv, nullptr);
+		m_ctx->PSSetConstantBuffers(0u, 1u, &svCb);
+		if (svCb) svCb->Release();
+		m_ctx->CopySubresourceRegion(dst, D3D11CalcSubresource(0u, slice, mips), 0u, 0u, 0u, src, 0u, nullptr);
+		for (uint32_t level = 1u; level < mips; ++level) {
+			const BcCorner at = BcLevelCorner(level);
+			const D3D11_BOX box{ at.x, at.y, 0u, at.x + (w >> (level + 2u)), at.y + (h >> (level + 2u)), 1u };
+			m_ctx->CopySubresourceRegion(dst, D3D11CalcSubresource(level, slice, mips), 0u, 0u, 0u, m_bcTex[alpha], 0u, &box);
+		}
+	});
+	srcSrv->Release();
+	return true;
+}
+
 void TexArrayPool::ReleaseMipScratch()
 {
+	ReleaseBcScratch();
 	if (m_mipSrv) { m_mipSrv->Release(); m_mipSrv = nullptr; }
 	if (m_mipRtv) { m_mipRtv->Release(); m_mipRtv = nullptr; }
 	if (m_mipTex) { m_mipTex->Release(); m_mipTex = nullptr; }
@@ -51,6 +163,7 @@ void TexArrayPool::Shutdown()
 	m_lastKey = 0; m_lastHandle = {};
 	m_dev = nullptr;
 	m_ctx = nullptr;
+	SetBcEncoder(nullptr, nullptr, nullptr);
 	m_mipVs = nullptr; m_mipPs = nullptr; m_mipSmp = nullptr; m_mipBs = nullptr; m_mipDs = nullptr; m_mipRs = nullptr;
 }
 
@@ -58,6 +171,7 @@ void TexArrayPool::BeginFrame()
 {
 	m_framePromotions = 0;
 	m_frameGrows      = 0;
+	m_frameMipGens    = 0;
 	++m_frameNum;
 }
 
@@ -176,6 +290,8 @@ void TexArrayPool::CopyMipsToSlice(const Bucket &b, uint16_t slice, ID3D11Textur
 
 bool TexArrayPool::CopyWithGpuMipGen(const Bucket &b, uint16_t slice, ID3D11Texture2D *srcTex, DXGI_FORMAT srcFmt)
 {
+	if (IsBcMipSource(b.key.fmt, b.key.w, b.key.h))
+		return b.key.fmt == srcFmt && BuildBcMips(b.tex, slice, b.key.mips, srcTex, b.key.w, b.key.h, srcFmt);
 	if (!m_dev || !m_ctx || !b.tex || !srcTex || !m_mipVs || !m_mipPs || !m_mipSmp || !m_mipBs || !m_mipDs || !m_mipRs)
 		return false;
 	if (!m_mipTex || m_mipW != b.key.w || m_mipH != b.key.h || m_mipLvls != b.key.mips) {
@@ -215,13 +331,13 @@ bool TexArrayPool::CopyWithGpuMipGen(const Bucket &b, uint16_t slice, ID3D11Text
 	ID3D11ShaderResourceView *srcSrv = nullptr;
 	if (FAILED(m_dev->CreateShaderResourceView(srcTex, &ssd, &srcSrv)) || !srcSrv)
 		return false;
-	RenderMipChain(srcSrv, m_mipRtv, m_mipSrv, b.key.w, b.key.h, [&]() { CopyMipsToSlice(b, slice, m_mipTex); });
+	RenderMipChain(m_mipPs, srcSrv, m_mipRtv, m_mipSrv, b.key.w, b.key.h, [&]() { CopyMipsToSlice(b, slice, m_mipTex); });
 	srcSrv->Release();
 	return true;
 }
 
 template <typename AfterMips>
-void TexArrayPool::RenderMipChain(ID3D11ShaderResourceView *srcSrv, ID3D11RenderTargetView *rtv, ID3D11ShaderResourceView *mipSrv,
+void TexArrayPool::RenderMipChain(ID3D11PixelShader *ps, ID3D11ShaderResourceView *srcSrv, ID3D11RenderTargetView *rtv, ID3D11ShaderResourceView *mipSrv,
                                   uint32_t w, uint32_t h, AfterMips &&afterMips)
 {
 	// Save & restore immediate-context pipeline state so mid-frame promotion is 100% transparent to D3D11Executor.
@@ -253,7 +369,7 @@ void TexArrayPool::RenderMipChain(ID3D11ShaderResourceView *srcSrv, ID3D11Render
 	m_ctx->IASetInputLayout(nullptr);
 	m_ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 	m_ctx->VSSetShader(m_mipVs, nullptr, 0u);
-	m_ctx->PSSetShader(m_mipPs, nullptr, 0u);
+	m_ctx->PSSetShader(ps, nullptr, 0u);
 	m_ctx->PSSetShaderResources(0u, 1u, &srcSrv);
 	m_ctx->PSSetSamplers(0u, 1u, &m_mipSmp);
 	const float zbf[4] = {};
@@ -289,6 +405,23 @@ ID3D11ShaderResourceView *TexArrayPool::BuildMippedCopy(ID3D11ShaderResourceView
 {
 	if (!m_dev || !m_ctx || m_compact || !srcSrv || !m_mipVs || !m_mipPs || !m_mipSmp || !m_mipBs || !m_mipDs || !m_mipRs)
 		return nullptr;
+	D3D11_SHADER_RESOURCE_VIEW_DESC from{};
+	srcSrv->GetDesc(&from);
+	if (BcReady() && IsBcMipSource(from.Format, w, h)) {
+		const bool alpha = from.Format == DXGI_FORMAT_BC3_UNORM;
+		const CD3D11_TEXTURE2D_DESC bc(alpha ? DXGI_FORMAT_BC3_TYPELESS : DXGI_FORMAT_BC1_TYPELESS, w, h, 1u, BcMipCount(w, h), D3D11_BIND_SHADER_RESOURCE);
+		const CD3D11_SHADER_RESOURCE_VIEW_DESC light(D3D11_SRV_DIMENSION_TEXTURE2D, alpha ? DXGI_FORMAT_BC3_UNORM_SRGB : DXGI_FORMAT_BC1_UNORM_SRGB);
+		ID3D11Resource *src = nullptr;
+		ID3D11Texture2D *packed = nullptr;
+		ID3D11ShaderResourceView *view = nullptr;
+		srcSrv->GetResource(&src);
+		if (src && SUCCEEDED(m_dev->CreateTexture2D(&bc, nullptr, &packed)) && packed &&
+		    BuildBcMips(packed, 0u, bc.MipLevels, static_cast<ID3D11Texture2D *>(src), w, h, from.Format))
+			m_dev->CreateShaderResourceView(packed, &light, &view);
+		if (packed) packed->Release();
+		if (src) src->Release();
+		if (view) return view;
+	}
 	// The sRGB view makes the hardware average light, both between levels and between texels. Averaged gamma codes make
 	// a thin bright line lose about half its light whenever it falls between two pixels. The shader encodes the result back.
 	const CD3D11_TEXTURE2D_DESC td(DXGI_FORMAT_B8G8R8A8_TYPELESS, w, h, 1u, 0u, D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE,
@@ -298,7 +431,7 @@ ID3D11ShaderResourceView *TexArrayPool::BuildMippedCopy(ID3D11ShaderResourceView
 		const CD3D11_RENDER_TARGET_VIEW_DESC rd(D3D11_RTV_DIMENSION_TEXTURE2D, DXGI_FORMAT_B8G8R8A8_UNORM, 0u);
 		const CD3D11_SHADER_RESOURCE_VIEW_DESC vd(D3D11_SRV_DIMENSION_TEXTURE2D, DXGI_FORMAT_B8G8R8A8_UNORM_SRGB);
 		if (SUCCEEDED(m_dev->CreateRenderTargetView(tex, &rd, &rtv)) && rtv && SUCCEEDED(m_dev->CreateShaderResourceView(tex, &vd, &srv)) && srv)
-			RenderMipChain(srcSrv, rtv, srv, w, h, []() {});
+			RenderMipChain(m_mipPs, srcSrv, rtv, srv, w, h, []() {});
 	}
 	if (rtv) rtv->Release();
 	if (tex) tex->Release();
@@ -447,11 +580,20 @@ TexArrayHandle TexArrayPool::ResolveOrUpload(ID3D11Texture2D *srcTex, uint64_t u
 	// Promote un-mipped 3D world textures (e.g. custom Evolve/server TXDs exported with levels=1)
 	// into full-mip BGRA8 buckets via 1-time GPU GenerateMips, capped by kMaxMipGenBytes so heavy
 	// custom-asset servers (Arizona RP, #256) cannot balloon VRAM into gigabytes of uncompressed arrays.
-	const bool wantMipGen = !m_compact && m_mipVs && m_mipPs && useMips == 1u && IsMipGenSize(td.Width, td.Height) &&
-	                        m_mipGenBytes < kMaxMipGenBytes;
+	const bool bcMips = useMips == 1u && BcReady() && IsBcMipSource(td.Format, td.Width, td.Height);
+	const bool wantMipGen = bcMips || (!m_compact && m_mipVs && m_mipPs && useMips == 1u && IsMipGenSize(td.Width, td.Height) &&
+	                        m_mipGenBytes < kMaxMipGenBytes);
+	// Each takes a few passes of its own: a street that comes into view gets them over several pictures.
+	static constexpr uint32_t kMaxMipGensPerFrame = 8u;
+	if (wantMipGen && enforceBudget && m_frameMipGens >= kMaxMipGensPerFrame) {
+		mc::DebugSessionRecordTexPoolEvent(5u);
+		return {};
+	}
 	uint16_t bucketMips = useMips;
 	DXGI_FORMAT bucketFmt = td.Format;
-	if (wantMipGen) {
+	if (bcMips) {
+		bucketMips = BcMipCount(td.Width, td.Height);
+	} else if (wantMipGen) {
 		bucketFmt = DXGI_FORMAT_B8G8R8A8_UNORM;
 		bucketMips = 1u;
 		for (uint32_t s = (std::max)(td.Width, td.Height); s > 1u; s >>= 1u) ++bucketMips;
@@ -523,7 +665,7 @@ TexArrayHandle TexArrayPool::ResolveOrUpload(ID3D11Texture2D *srcTex, uint64_t u
 			Bucket &rb = m_buckets[recycleIdx];
 			Bucket fresh{};
 			fresh.key = bk;
-			fresh.isMipGen = wantMipGen;
+			fresh.isMipGen = wantMipGen && !bcMips;
 			if (!AllocBucket(fresh, wantCap)) {
 				mc::DebugSessionRecordTexPoolEvent(7u);
 				return {};
@@ -544,7 +686,7 @@ TexArrayHandle TexArrayPool::ResolveOrUpload(ID3D11Texture2D *srcTex, uint64_t u
 			}
 			Bucket nb{};
 			nb.key = bk;
-			nb.isMipGen = wantMipGen;
+			nb.isMipGen = wantMipGen && !bcMips;
 			if (!AllocBucket(nb, wantCap)) {
 				mc::DebugSessionRecordTexPoolEvent(7u);
 				return {};
@@ -572,6 +714,7 @@ TexArrayHandle TexArrayPool::ResolveOrUpload(ID3D11Texture2D *srcTex, uint64_t u
 			b.freeSlices.push_back(slice);
 			return {};
 		}
+		++m_frameMipGens;
 	} else {
 		CopyMipsToSlice(b, slice, srcTex);
 	}

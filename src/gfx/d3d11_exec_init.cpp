@@ -299,7 +299,20 @@ bool D3D11Executor::Init(ID3D11Device *dev, ID3D11DeviceContext *ctx, HybridChec
 		        static_cast<unsigned>(vb.texPoolMaxBytes / (1024ull * 1024ull)),
 		        vb.megaVbVerts / 1024u, vb.skinVbVerts / 1024u, vb.frameMaxDraws, vb.ringCount);
 	}
-	if (m_retainedReady) m_retained.SetMipGenPipeline(m_shaders.vsBlit, m_shaders.psBlit, m_blitPointSmp, m_blitBlend, m_blitDs, m_blitRast); m_worldText.Init(m_dev, m_isVirtualGpu || m_isAppleMetal);
+	if (m_retainedReady) m_retained.SetMipGenPipeline(m_shaders.vsBlit, m_shaders.psBlit, m_blitPointSmp, m_blitBlend, m_blitDs, m_blitRast);
+	if (m_retainedReady && m_dev->GetFeatureLevel() >= D3D_FEATURE_LEVEL_11_0) {
+		ID3D11PixelShader *bc[3]{};
+		const char *const entries[3] = { "PsMipSource", "PsBcColour", "PsBcAlpha" };
+		bool all = true;
+		for (int i = 0; i < 3 && all; ++i) {
+			std::vector<uint8_t> code;
+			all = CompileHlsl(kBcEncodeShader, sizeof(kBcEncodeShader) - 1u, entries[i], "ps_5_0", code, true) &&
+			      SUCCEEDED(m_dev->CreatePixelShader(code.data(), code.size(), nullptr, &bc[i])) && bc[i];
+		}
+		if (all) m_retained.SetBcEncoder(bc[0], bc[1], bc[2]);
+		else for (ID3D11PixelShader *ps : bc) if (ps) ps->Release();
+	}
+	m_worldText.Init(m_dev, m_isVirtualGpu || m_isAppleMetal);
 	m_hbao.Init(m_dev);
 	m_world2d.Init(m_dev);
 	InitGpuProfiler();

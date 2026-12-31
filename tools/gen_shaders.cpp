@@ -6,6 +6,7 @@
 #include <d3dcompiler.h>
 #include "../src/gfx/sky_shader.h"
 #include "../src/gfx/light_shader.h"
+#include "../src/gfx/bc_encode_shader.h"
 
 #include <atomic>
 #include <cstdint>
@@ -66,6 +67,7 @@ int main(int argc, char **argv)
 	const std::string ovFile   = ReadFile("src\\ui\\overlay_renderer.cpp");
 
 	const std::string lighting = mc::gfx::kLightShader;
+	const std::string bcEncode = mc::gfx::kBcEncodeShader;
 	const std::string sky = mc::gfx::SkySource();
 	if (sky.empty()) return 1;
 	const std::string ffpVs  = ExtractRaw(ffpFile,  "kFfpVsHlsl",          "HLSL");
@@ -87,6 +89,9 @@ int main(int argc, char **argv)
 	}
 
 	std::vector<Job> jobs = {
+		{ "PsMipSource",                 "ps_5_0", &bcEncode },
+		{ "PsBcColour",                  "ps_5_0", &bcEncode },
+		{ "PsBcAlpha",                   "ps_5_0", &bcEncode },
 		{ "PsModernGlow",                "ps_5_0", &lighting },
 		{ "PsModernLight",               "ps_5_0", &lighting },
 		{ "PsModernLightMs",             "ps_5_0", &lighting },

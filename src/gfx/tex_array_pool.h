@@ -1,6 +1,8 @@
 // Copyright (c) 2026 Softik Inquisitor (https://t.me/softik_inquisitor). SPDX-License-Identifier: CC-BY-NC-SA-4.0 (see LICENSE).
 #pragma once
 
+#include "bc_encode_shader.h"
+
 #include <d3d11.h>
 #include <stdint.h>
 #include <vector>
@@ -14,6 +16,22 @@ namespace mc::gfx {
 inline bool IsMipGenSize(uint32_t w, uint32_t h)
 {
 	return w >= 16u && h >= 16u && w <= 512u && h <= 512u && (w & (w - 1u)) == 0u && (h & (h - 1u)) == 0u;
+}
+
+// Compressed ones get theirs compressed as well, see bc_encode_shader.h: an eighth of the memory. Smaller than this the
+// blocks of four texels end the row of levels too early (a line of a road sign is 128x16), those are unpacked as before.
+inline bool IsBcMipSource(DXGI_FORMAT f, uint32_t w, uint32_t h)
+{
+	return (f == DXGI_FORMAT_BC1_UNORM || f == DXGI_FORMAT_BC3_UNORM) && w >= 64u && h >= 64u && w <= 1024u && h <= 1024u &&
+	       (w & (w - 1u)) == 0u && (h & (h - 1u)) == 0u;
+}
+
+// Down to four texels on the shorter side: a level is made of whole blocks.
+inline uint16_t BcMipCount(uint32_t w, uint32_t h)
+{
+	uint16_t n = 1u;
+	for (uint32_t s = w < h ? w : h; s > 4u; s >>= 1u) ++n;
+	return n;
 }
 
 inline bool IsBucketableDesc(const D3D11_TEXTURE2D_DESC &d)
@@ -113,6 +131,8 @@ public:
 	          uint64_t maxBytesOverride = 0ull, uint32_t maxBucketsOverride = 0u);
 	void SetMipGenPipeline(ID3D11VertexShader *vs, ID3D11PixelShader *ps, ID3D11SamplerState *smp,
 	                       ID3D11BlendState *bs, ID3D11DepthStencilState *ds, ID3D11RasterizerState *rs);
+	// The pool owns them from here on. All three or none; without them compressed textures are unpacked for their mips.
+	void SetBcEncoder(ID3D11PixelShader *source, ID3D11PixelShader *bc1, ID3D11PixelShader *bc3);
 	void Shutdown();
 	void TrimUnused(bool aggressive = false);
 	void SetAllocPaused(bool paused) noexcept { m_allocPaused = paused; }
@@ -123,7 +143,7 @@ public:
 	// Copies valid uploaded texture mips GPU-side into a matching Texture2DArray bucket (or returns invalid if non-arrayable).
 	TexArrayHandle ResolveOrUpload(ID3D11Texture2D *srcTex, uint64_t uniqueKey, uint32_t contentRev, uint32_t validMips = 0);
 	void           Evict(uint64_t uniqueKey);
-	// [RenderThread, immediate context] Full-mip BGRA8 copy of one texture for draws outside the arrays; null in compact mode.
+	// [RenderThread, immediate context] Full-mip copy of one texture for draws outside the arrays; null in compact mode.
 	bool                      CanBuildMippedCopy() const { return m_dev && m_ctx && !m_compact && m_mipVs && m_mipPs && m_mipSmp && m_mipBs && m_mipDs && m_mipRs; }
 	ID3D11ShaderResourceView *BuildMippedCopy(ID3D11ShaderResourceView *srcSrv, uint32_t w, uint32_t h);
 
@@ -190,8 +210,15 @@ private:
 	void        CopyMipsToSlice(const Bucket &b, uint16_t slice, ID3D11Texture2D *srcTex);
 	bool        CopyWithGpuMipGen(const Bucket &b, uint16_t slice, ID3D11Texture2D *srcTex, DXGI_FORMAT srcFmt);
 	template <typename AfterMips>
-	void        RenderMipChain(ID3D11ShaderResourceView *srcSrv, ID3D11RenderTargetView *rtv, ID3D11ShaderResourceView *mipSrv,
+	void        RenderMipChain(ID3D11PixelShader *ps, ID3D11ShaderResourceView *srcSrv, ID3D11RenderTargetView *rtv, ID3D11ShaderResourceView *mipSrv,
 	                           uint32_t w, uint32_t h, AfterMips &&afterMips);
+	bool        BcReady() const { return !m_compact && m_bcSource && m_bcPs[0] && m_bcPs[1] && m_mipVs && m_mipSmp && m_mipBs && m_mipDs && m_mipRs; }
+	// Fills one slice of a compressed array: the picture itself as it is, and its levels made anew from it.
+	bool        BuildBcMips(ID3D11Texture2D *dst, uint32_t slice, uint32_t mips, ID3D11Texture2D *src, uint32_t w, uint32_t h, DXGI_FORMAT fmt);
+	bool        PrepareBc(bool alpha);
+	struct BcScratch;
+	BcScratch  *BcScratchFor(uint32_t w, uint32_t h);
+	void        ReleaseBcScratch();
 	void        ReleaseMipScratch();
 
 	ID3D11Device                          *m_dev = nullptr;
@@ -206,6 +233,20 @@ private:
 	ID3D11RenderTargetView                *m_mipRtv  = nullptr;
 	ID3D11ShaderResourceView              *m_mipSrv  = nullptr;
 	uint16_t                               m_mipW = 0, m_mipH = 0, m_mipLvls = 0;
+	struct BcScratch {
+		ID3D11Texture2D          *tex = nullptr;
+		ID3D11RenderTargetView   *rtv = nullptr;
+		ID3D11ShaderResourceView *srv = nullptr;
+		uint32_t                  w = 0u, h = 0u, used = 0u;
+	};
+	static constexpr uint32_t              kBcScratches = 8u; // sizes kept at hand: they come mixed
+	BcScratch                              m_bcScratch[kBcScratches];
+	uint32_t                               m_bcTurn = 0u;
+	ID3D11PixelShader                     *m_bcSource = nullptr;
+	ID3D11PixelShader                     *m_bcPs[2]{};   // BC1, BC3
+	ID3D11Texture2D                       *m_bcTex[2]{};
+	ID3D11RenderTargetView                *m_bcRtv[2]{};
+	ID3D11Buffer                          *m_bcLevel[kBcMaxLevels]{};
 	std::vector<Bucket>                    m_buckets;
 	std::vector<EntrySlot>                 m_entrySlots;
 	uint32_t                               m_entryUsed       = 0;
@@ -214,6 +255,7 @@ private:
 	uint32_t                               m_frameNum        = 0;
 	uint32_t                               m_framePromotions = 0;
 	uint32_t                               m_frameGrows      = 0;
+	uint32_t                               m_frameMipGens    = 0;
 	bool                                   m_compact         = false;
 	bool                                   m_allocPaused     = false;
 	uint64_t                               m_maxBytesOverride = 0;

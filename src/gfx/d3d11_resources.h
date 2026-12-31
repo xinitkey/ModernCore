@@ -601,7 +601,11 @@ public:
 		const bool full = m_levels > 1u && m_validMipCount == m_levels && (m_usage & D3DUSAGE_RENDERTARGET) == 0u;
 		return static_cast<uint8_t>((full ? 1u : 0u) | ((m_fmt != D3DFMT_DXT1 && m_fmt != D3DFMT_X8R8G8B8) ? 2u : 0u));
 	}
-	uint32_t WorldMipBytes() const { return m_w * m_h * 16u / 3u; }
+	uint32_t WorldMipBytes() const
+	{
+		const DXGI_FORMAT bc = m_fmt == D3DFMT_DXT1 ? DXGI_FORMAT_BC1_UNORM : m_fmt == D3DFMT_DXT5 ? DXGI_FORMAT_BC3_UNORM : DXGI_FORMAT_UNKNOWN;
+		return IsBcMipSource(bc, m_w, m_h) ? m_w * m_h * (bc == DXGI_FORMAT_BC1_UNORM ? 2u : 4u) / 3u : m_w * m_h * 16u / 3u;
+	}
 	void     DropWorldMips(bool immediate = false);
 	static inline std::atomic<uint32_t> s_worldMipBytes{ 0u };
 

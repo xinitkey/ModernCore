@@ -240,6 +240,7 @@ public:
 	          bool isLowEndIgpu = false, bool compactTexPool = false, uint32_t adapterVramMb = 0u,
 	          bool isDiscreteGpu = true);
 	void SetMipGenPipeline(ID3D11VertexShader *vs, ID3D11PixelShader *ps, ID3D11SamplerState *smp, ID3D11BlendState *bs, ID3D11DepthStencilState *ds, ID3D11RasterizerState *rs) { m_texPool.SetMipGenPipeline(vs, ps, smp, bs, ds, rs); }
+	void SetBcEncoder(ID3D11PixelShader *source, ID3D11PixelShader *bc1, ID3D11PixelShader *bc3) { m_texPool.SetBcEncoder(source, bc1, bc3); }
 	void Shutdown();
 	void SetContext(ID3D11DeviceContext *ctx) { m_ctx = ctx; }
 	void BindWorldLights(const WorldLightFrame &lights, uint32_t seq, bool preserveReplay);
@@ -800,6 +801,8 @@ private:
 	bool                        m_rtIsMsaa     = false;
 	bool                        m_windowFocused = true;
 	ID3D11SamplerState *ActiveWorldSampler() const {
+		// With their smaller pictures roads would be a blur without it, and a Mac can afford these four.
+		if (m_mapUploads && !m_vramBudget.compactTexPool && m_smpAniso4) return m_smpAniso4;
 		if ((m_useDefaultSrvRing || m_anisoTier == 0u) && m_smpTrilinear) return m_smpTrilinear;
 		if (m_anisoTier == 1u && m_smpAniso4) return m_smpAniso4;
 		return m_smpLinear;

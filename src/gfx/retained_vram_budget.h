@@ -19,6 +19,7 @@ struct RetainedVramBudget {
 	static constexpr uint32_t kDefaultRingCount        = 6u;
 	static constexpr uint32_t kCompactRingCount        = 4u;
 	static constexpr uint64_t kDefaultTexPoolBytes     = 512ull * 1024ull * 1024ull;
+	static constexpr uint64_t kUnifiedTexPoolBytes     = 384ull * 1024ull * 1024ull;
 	static constexpr uint64_t kCompactTexPoolBytes     = 128ull * 1024ull * 1024ull;
 	static constexpr uint64_t kLowVramTexPoolBytes     = 64ull * 1024ull * 1024ull;
 	static constexpr uint32_t kDefaultTexPoolBuckets   = 256u;
@@ -60,7 +61,7 @@ struct RetainedVramBudget {
 // while leaving >=2 GB discrete GPUs at full headroom.
 inline RetainedVramBudget ComputeRetainedVramBudget(bool useDefaultSrvRing, bool isDiscreteGpu,
                                                     bool isLowEndIgpu, bool forceCompactTexPool,
-                                                    uint32_t adapterVramMb) noexcept
+                                                    uint32_t adapterVramMb, bool unifiedMemory = false) noexcept
 {
 	RetainedVramBudget b{};
 	// WDDM reports 1 GB discrete cards (GT 730 = 984 MB, GTX 650/750 = 977..1007 MB) below 1024 MB,
@@ -106,6 +107,14 @@ inline RetainedVramBudget ComputeRetainedVramBudget(bool useDefaultSrvRing, bool
 		b.texPoolMaxBuckets = RetainedVramBudget::kCompactTexPoolBuckets;
 		b.compactTexPool    = true;
 		b.lowVram           = false;
+		// A Mac shares its whole memory with the picture and only looks like a small card here. In the compact pool no
+		// texture gets its smaller pictures, and a city whose textures come with one level each both shimmers and
+		// costs several times the memory traffic; what does not fit is drawn outside of the common draws.
+		if (unifiedMemory && !isLowEndIgpu && !forceCompactTexPool) {
+			b.texPoolMaxBytes   = RetainedVramBudget::kUnifiedTexPoolBytes;
+			b.texPoolMaxBuckets = RetainedVramBudget::kDefaultTexPoolBuckets;
+			b.compactTexPool    = false;
+		}
 		return b;
 	}
 

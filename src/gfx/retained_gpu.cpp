@@ -30,7 +30,7 @@ bool RetainedGpuRenderer::Init(ID3D11Device *dev, ID3D11DeviceContext *ctx, bool
 	m_updateUploads     = m_useDefaultSrvRing && !m_sharedRing;
 	m_isLowEndIgpu      = isLowEndIgpu;
 	m_vramBudget        = ComputeRetainedVramBudget(m_useDefaultSrvRing, isDiscreteGpu, isLowEndIgpu,
-	                                                compactTexPool, adapterVramMb);
+	                                                compactTexPool, adapterVramMb, m_mapUploads);
 	m_ringCount         = m_vramBudget.ringCount;
 	if (isVirtualGpu || isLowEndIgpu) m_anisoTier = 0u;
 	m_texPool.Init(m_dev, m_ctx, m_vramBudget.compactTexPool,

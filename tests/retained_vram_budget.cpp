@@ -86,6 +86,16 @@ int main()
 		Check(b.frameMaxDraws == 16384u, "Virtual GPU uses 16384 frame draws");
 	}
 
+	// 5. A Mac takes the same upload path as a virtual GPU and reports a small card, but shares its whole memory.
+	{
+		const auto b = ComputeRetainedVramBudget(true, true, false, false, 1966u, true);
+		Check(!b.compactTexPool, "a Mac builds mips for single-level textures");
+		Check(b.texPoolMaxBytes == 384ull * kMb && b.texPoolMaxBuckets == 256u, "a Mac has room for the textures of a city");
+		Check(b.ringCount == 4u && b.megaVbVerts == 1536u * 1024u, "a Mac keeps the other sizes");
+		Check(ComputeRetainedVramBudget(true, true, false, false, 1966u).compactTexPool, "a virtual GPU stays compact");
+		Check(ComputeRetainedVramBudget(true, false, true, false, 256u, true).compactTexPool, "a weak one stays compact");
+	}
+
 	if (g_failures != 0) {
 		std::printf("FAILED: %d check(s)\n", g_failures);
 		return 1;
