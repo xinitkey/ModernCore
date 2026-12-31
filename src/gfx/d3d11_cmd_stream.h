@@ -8,6 +8,7 @@
 #include "hbao_pass.h"
 #include "sky_frame.h"
 #include "light_frame.h"
+#include "scene_sun.h"
 #include "lamps.h"
 #include "stream_freq_map.h"
 #include "retained_gpu.h"
@@ -704,6 +705,7 @@ private:
 		uint32_t         last3dAoCmdOff = UINT32_MAX, msaa2dStartOff = UINT32_MAX;
 		D3DMATRIX        last3dView{}, last3dProj{}; float last3dFogEnd = 0.0f;
 		LightEnvironment lightEnv{};
+		FrameSunSample   gameSun{};
 		uint32_t         liveStretchOffs[16] = {}, liveStretchCount = 0; // 0xFFFFFFFFu = overflow
 		uint32_t         deadStretchOffs[16] = {}, deadStretchCount = 0;
 		ID3D11Resource  *smallOffRes[8] = {}; uint32_t smallOffCount = 0u;
@@ -794,11 +796,14 @@ private:
 	bool DrawLightPass(const FrameCmdBuffer &buf, const MainTargetInfo &info, const D3DMATRIX *live, float scale);
 	bool BindLightingSources(const FrameCmdBuffer &buf); // false = no lamps at all
 	void ReleaseLighting();
+	void SettleSun(MainTargetInfo &info, bool tick);
 	void BeginSunTick(const FrameCmdBuffer &buf, const MainTargetInfo &info);
 	void EndSunTick();
 	bool m_lightActive = false, m_clLightActive = false;
 	bool m_lightFailed = false;
 	LightGuard m_lightGuard; // outlives the device
+	FrameSun   m_frameSun;
+	struct { uint32_t drawn, skipped; float low, high; } m_lightSeen{ 0u, 0u, 99.0f, 0.0f }; // since the last line in the log
 	LightView m_clLightView{};
 	ID3D11Texture2D *m_lightColor = nullptr;
 	ID3D11ShaderResourceView *m_lightSrv = nullptr;

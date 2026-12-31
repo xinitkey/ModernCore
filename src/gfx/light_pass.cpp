@@ -330,6 +330,17 @@ bool D3D11Executor::DrawLightPass(const FrameCmdBuffer &buf, const MainTargetInf
 	return true;
 }
 
+void D3D11Executor::SettleSun(MainTargetInfo &info, bool tick)
+{
+	if (!m_lightActive || !info.has3dAoWorld) return;
+	const float object = info.lightEnv.sunColor[0];
+	if (!(m_lightSeen.high >= object)) m_lightSeen.high = object;
+	if (!(m_lightSeen.low <= object)) m_lightSeen.low = object;
+	float camera[3];
+	EyeOf(info.last3dView, camera);
+	m_frameSun.Settle(info.lightEnv, info.gameSun, camera, tick);
+}
+
 void D3D11Executor::BeginSunTick(const FrameCmdBuffer &buf, const MainTargetInfo &info)
 {
 	if (!m_retainedReady) return;

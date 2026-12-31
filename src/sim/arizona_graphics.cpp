@@ -5,6 +5,7 @@
 #include "module_code.h"
 #include "../core/config.h"
 #include "../core/gta_addrs.h"
+#include "../core/lighting.h"
 #include "../core/log.h"
 #include "../core/patch.h"
 
@@ -57,6 +58,10 @@ void Resolve()
 	LogInfo("ArizonaGraphics: settings=%d exposure=%d", g_set ? 1 : 0, g_exposure ? 1 : 0);
 }
 
+// With its exposure on the client draws every house and car itself: the light would have nothing to throw a shadow but people,
+// the picture would be made bright twice, and a frame costs half as much again. The light has its own exposure.
+bool LightOwnsExposure() { return lighting::Enabled() && !lighting::Failed(); }
+
 void Apply()
 {
 	__try {
@@ -73,7 +78,7 @@ void Apply()
 			}
 		}
 		if (g_exposure) {
-			if (g_hdr.Step(!g_cfg.arizonaHdr, *g_exposure, write)) {
+			if (g_hdr.Step(!g_cfg.arizonaHdr || LightOwnsExposure(), *g_exposure, write)) {
 				LogInfo("ArizonaGraphics: hdr %d -> %d", static_cast<int>(*g_exposure), write);
 				*g_exposure = static_cast<uint8_t>(write);
 			}

@@ -1193,6 +1193,10 @@ void ReadLiveRwEnvLights(mc::gfx::RetainedFrameEnv &env)
 		}
 		env.dnBalance = ReadDayNightBalance();
 		env.wetRoads = g_wetRoads = (std::max)(0.0f, (std::min)(1.0f, *reinterpret_cast<const float *>(gta::kWetRoads)));
+		const bool outdoors = *reinterpret_cast<const int32_t *>(gta::kCurrArea) == 0;
+		env.frameSun = outdoors ? *reinterpret_cast<const float *>(gta::kFrameSun) : 0.0f;
+		if (!(env.frameSun >= 0.0f && env.frameSun < 16.0f)) env.frameSun = 0.0f;
+		memcpy(env.frameAmbient, reinterpret_cast<const void *>(gta::kFrameAmbient), sizeof(env.frameAmbient));
 		mc::sim::RefreshBuildingDnExternalMod();
 	} __except (EXCEPTION_EXECUTE_HANDLER) {
 	}

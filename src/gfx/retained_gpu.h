@@ -183,6 +183,8 @@ struct RetainedFrameEnv {
 	uint32_t  rtWidth;
 	uint32_t  rtHeight;
 	float     wetRoads; // 0..1, the light asks for it
+	float     frameSun; // what the game worked out for the frame, not for this object. 0 = no sun, below = nobody asked the game
+	float     frameAmbient[3];
 };
 
 // [RenderThread] GPU-driven Retained Scene renderer:

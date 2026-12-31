@@ -52,4 +52,52 @@ public:
 	}
 };
 
+// [RenderThread] One sun for the whole picture. The game dims it for every object on its own (under a bridge, next to a wall), and
+// which objects are in the picture changes with each turn of the camera: the light and the shadows jumped with them. So the
+// strength is the one the game worked out for the frame, and a frame in which nothing asked the game keeps the last one.
+struct FrameSunSample {
+	float power = -1.f, dir[3]{}, ambient[3]{};
+
+	template<class Batch>
+	void See(const Batch &env)
+	{
+		if (!(env.frameSun >= 0.f) || !std::isfinite(env.frameSun) || env.frameSun <= power) return;
+		power = env.frameSun;
+		std::memcpy(dir, env.sunDir, sizeof(dir));
+		std::memcpy(ambient, env.frameAmbient, sizeof(ambient));
+	}
+};
+
+class FrameSun {
+	LightEnvironment last{};
+	float eye[3]{};
+	uint32_t left = 0u;
+
+public:
+	static constexpr uint32_t kKeepTicks = 120u;
+
+	// `tick` = a new frame of the game, not the same one drawn again.
+	void Settle(LightEnvironment &env, const FrameSunSample &game, const float camera[3], bool tick)
+	{
+		if (game.power >= 0.f) {
+			const float len2 = game.dir[0]*game.dir[0]+game.dir[1]*game.dir[1]+game.dir[2]*game.dir[2];
+			if (game.power > 0.f && len2 > 1.e-6f && std::isfinite(len2)) {
+				std::memcpy(env.sunDir, game.dir, sizeof(env.sunDir));
+				for (float &c : env.sunColor) c = game.power;
+				if (game.ambient[0]+game.ambient[1]+game.ambient[2] > 0.f) std::memcpy(env.ambientColor, game.ambient, sizeof(env.ambientColor));
+			}
+			if (!tick) return;
+			last = env;
+			std::memcpy(eye, camera, sizeof(eye));
+			left = kKeepTicks;
+			return;
+		}
+		const float dx = camera[0]-eye[0], dy = camera[1]-eye[1], dz = camera[2]-eye[2];
+		if (!(dx*dx+dy*dy+dz*dz < 50.f*50.f)) left = 0u;
+		if (!left) return;
+		if (tick) --left;
+		env = last;
+	}
+};
+
 } // namespace mc::gfx

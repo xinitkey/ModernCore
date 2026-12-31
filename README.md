@@ -125,7 +125,7 @@ On supported clients, change `/mc` in the **Chat command** field next to the men
 
 ### ModernCore lighting
 
-In this fork build, press **F12 → ModernCore lighting** or type `/mc light on`. Use `/mc light` to compare the two modes from the same viewpoint. Use `/mc light off` to restore the original lighting. The sky and HBAO settings stay independent. The mode is saved as `ModernLighting` under `[ModernCore]` in `ModernCore.ini`. The default and reset value is `0`. Set it to `1` to enable lighting.
+In this fork build, press **F12 → ModernCore lighting** or type `/mc light on`. Use `/mc light` to compare the two modes from the same viewpoint. Use `/mc light off` to restore the original lighting. The sky and HBAO settings stay independent. The mode is saved as `ModernLighting` under `[ModernCore]` in `ModernCore.ini`. The default and reset value is `0`. Set it to `1` to enable lighting. While this lighting is on, the client's own HDR waits: with it Arizona draws every house and car itself, they would throw no shadow and the frame rate would drop. `/mc light off` gives it back.
 
 The sun drives directional highlights, contact shadows and shafts through gaps in the scene. At night, street lights and headlights cast local light and bright windows and signs glow softly. The sky preset tints indirect light. Local light coverage depends on the data provided by the game client.
 

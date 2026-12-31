@@ -512,6 +512,7 @@ D3D11Executor::MainTargetInfo D3D11Executor::AnalyzeMainTarget(const FrameCmdBuf
 		sceneNight = (std::max)(sceneNight, env.dnBalance);
 		info.lightEnv.night = sceneNight;
 		info.lightEnv.wet = (std::max)(info.lightEnv.wet, env.wetRoads);
+		info.gameSun.See(env);
 		if (!sceneSun.Select(env, world)) return;
 		memcpy(info.lightEnv.sunDir, env.sunDir, sizeof(env.sunDir));
 		memcpy(info.lightEnv.sunColor, env.sunColor, sizeof(env.sunColor));

@@ -23,6 +23,7 @@ constexpr float    kSunEnd          = 165.0f;  // the shadows are gone at this d
 constexpr uint32_t kSunRunsPerTick  = 160u;    // a map is drawn over several ticks, never in one long one
 constexpr uint32_t kSunNearWait     = 12u;     // ticks between two pictures of the still world if only something in it changed
 constexpr uint32_t kSunFarWait      = 45u;
+constexpr uint32_t kSunDarkTicks    = 90u;     // without the sun and the moon before the maps are given up
 constexpr uint32_t kSunStillEvery   = 3u;      // houses do not walk: they are counted on every third tick
 constexpr uint32_t kSunMovingMax    = 2048u;
 constexpr uint32_t kSunRetries      = 4u;      // leaves whose picture was not here yet get another try
@@ -130,6 +131,7 @@ struct RetainedGpuRenderer::SunState {
 	bool sunReady = false, lampsReady = false; // either makes `ready`
 	bool counting = true; // this tick looks at the still world too
 	uint32_t turn = 0;
+	uint32_t dark = 0; // ticks in a row without the sun and the moon
 	uint32_t ticks = 0, builds[2] = {}, runsDrawn = 0, moversMost = 0; // a line in the log once a minute
 	int64_t  spent = 0, longest = 0;
 };

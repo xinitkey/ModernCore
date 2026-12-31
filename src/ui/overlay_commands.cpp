@@ -337,7 +337,8 @@ void __cdecl hkCmdMc(const char *arg)
 			return;
 		}
 		_snprintf_s(msg, sizeof(msg), _TRUNCATE, "{FF6EC7}<ModernCore> {FFFFFF}Arizona %s: {A8FFB0}%s%s", name,
-		            setting ? "as set in the game" : "OFF",
+		            !setting ? "OFF" : isAzHdr && lighting::Enabled() && !lighting::Failed() ?
+		            "waits, the ModernCore light has its own {FFFFFF}(/mc light off)" : "as set in the game",
 		            sim::GetArizonaGraphicsState().present ? "" : " {FFCC66}(arizona.asi graphics not found)");
 		SendMcChatInfo(msg);
 		return;

@@ -157,6 +157,7 @@ struct Scene {
 		return d;
 	}
 
+	float strength = 1.0f; // of the sun
 	void Tick(const Camera &cam, const std::vector<RetainedDrawSubmit> &draws, bool upload = false, float carStep = 0.0f)
 	{
 		buf.Reset(++seq);
@@ -206,7 +207,7 @@ struct Scene {
 		env.wetRoads = rain;
 		const Vec sun = Unit({ .55f, .1f, -.7f });
 		env.sunDir[0] = sun.x; env.sunDir[1] = sun.y; env.sunDir[2] = sun.z;
-		for (int i = 0; i < 3; ++i) { env.sunColor[i] = 1.0f; env.ambientColor[i] = .5f; env.fogColor[i] = .6f; }
+		for (int i = 0; i < 3; ++i) { env.sunColor[i] = strength; env.ambientColor[i] = .5f; env.fogColor[i] = .6f; }
 		env.fogStart = 500.0f; env.fogEnd = 900.0f;
 		env.rtWidth = kW; env.rtHeight = kH;
 		const uint32_t first = buf.RetainedDrawsMut().size();
@@ -272,6 +273,15 @@ int main()
 	Check(s.At(above, carShade) < 0.86f * lit, "the car throws a shadow");
 	Check(s.At(above, leafShade) < 0.80f * lit, "leaves throw a shadow");
 	Check(s.At(above, holeSun) > 0.93f * lit, "the holes between them do not");
+
+	// A few frames in which nothing says how strong the sun is: the shadows are back with the sun, not a second later.
+	s.strength = 0.0f;
+	for (int i = 0; i < 5; ++i) s.Tick(above, town);
+	s.strength = 1.0f;
+	s.Tick(above, town);
+	s.Read();
+	Check(s.At(above, shade) < 0.80f * lit && s.At(above, sunny) > 0.93f * lit, "shadows are back at once after a short darkness: %.0f of %.0f",
+	      s.At(above, shade), lit);
 
 	// The pictures between two ticks, the first ones drawn anew, the others from a recorded list.
 	town[2].motionId = 1u;

@@ -195,6 +195,7 @@ bool D3D11Executor::ExecuteFrame(const FrameCmdBuffer &buf, bool isReplay,
 		mainRtv->GetResource(&mainColorRes);
 	if (!keepReplay && !mtHit) {
 		mtInfo = AnalyzeMainTarget(buf, mainRtv, mainColorRes, !isReplay);
+		SettleSun(mtInfo, !isReplay);
 		if (!isReplay) { m_cachedMtInfo = mtInfo; m_cachedMtSeq = buf.FrameSeq(); m_cachedMtRtv = mainRtv; m_cachedMtAoActive = (m_lightActive || g_cfg.ambientOcclusion > 0u || (m_skyRequest & 255u)); }
 	}
 	if (!isReplay && !keepReplay) BeginSunTick(buf, mtInfo);
@@ -1226,15 +1227,18 @@ bool D3D11Executor::ExecuteFrame(const FrameCmdBuffer &buf, bool isReplay,
 	if (!isReplay && !keepReplay) EndSunTick();
 	// The allocation message alone cannot tell a dark scene from a skipped pass.
 	if (m_lightActive && !prepSkip && !keepReplay && !m_recordingReplayCl && mtInfo.has3dAoWorld) {
+		++(strcmp(lightPass, "draw") == 0 ? m_lightSeen.drawn : m_lightSeen.skipped);
 		if (m_lightReportIn) --m_lightReportIn;
 		else {
 			m_lightReportIn = 1800u;
 			const auto &env = mtInfo.lightEnv;
 			LogInfo("ModernLighting: pass=%s sky=%u night=%.2f sceneSun=(%.2f,%.2f,%.2f) sunZ=%.2f "
-			        "shadows=%u shown=%u worldLights=%u",
+			        "shadows=%u shown=%u worldLights=%u game=%.2f objects=%.2f..%.2f pictures=%u without=%u",
 			        lightPass, skyId, env.night, env.sunColor[0], env.sunColor[1], env.sunColor[2], env.sunDir[2],
 			        lighting::Shadows() ? 1u : 0u,
-			        lighting::SunShown() ? 1u : 0u, buf.WorldLights().count);
+			        lighting::SunShown() ? 1u : 0u, buf.WorldLights().count, mtInfo.gameSun.power,
+			        m_lightSeen.low, m_lightSeen.high, m_lightSeen.drawn, m_lightSeen.skipped);
+			m_lightSeen = { 0u, 0u, 99.0f, 0.0f };
 		}
 	}
 	if (!keepReplay) EndGpuProfFrame();

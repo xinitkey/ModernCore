@@ -334,10 +334,13 @@ void RetainedGpuRenderer::PrepareSunTick()
 	TickLamps();
 	const bool wet = outside && s.env.wetRoads > 0.01f;
 	s.roads.seen.clear();
+	// The maps outlive a short darkness: drawn anew they would come back one by one, a second later.
+	s.dark = s.casting ? 0u : s.dark + 1u;
 	if (!s.casting) {
-		for (SunMap &m : s.still) { m.front = -1; m.building = false; m.dirty = true; }
+		const bool gone = s.dark > kSunDarkTicks;
+		if (gone) for (SunMap &m : s.still) { m.front = -1; m.building = false; m.dirty = true; }
 		if (!s.lamps.slots.Any()) {
-			s.set.Clear(); s.lostIndices.clear(); s.lostBases.clear();
+			if (gone) { s.set.Clear(); s.lostIndices.clear(); s.lostBases.clear(); }
 			if (!wet) { s.batches.clear(); return; }
 		}
 	}

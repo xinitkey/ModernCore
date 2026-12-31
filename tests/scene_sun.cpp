@@ -75,5 +75,59 @@ int main()
 	Batch shadow = lit;
 	SceneSun::ForShadows(shadow, env);
 	CHECK(SunShadowPower(shadow.sunDir, shadow.sunColor, shadow.dnBalance) == 0.f);
+
+	// One sun for the whole picture, whatever the objects in it say.
+	struct GameBatch : Batch { float frameSun, frameAmbient[3]; };
+	const auto game = [&](float object, float frame) {
+		GameBatch b{};
+		static_cast<Batch &>(b) = lit;
+		for (float &c : b.sunColor) c = object;
+		b.frameSun = frame;
+		b.frameAmbient[0] = b.frameAmbient[1] = b.frameAmbient[2] = .3f;
+		return b;
+	};
+	FrameSun sun;
+	const float camera[3] = {20.f, 3.f, 2.f};
+	const float seen[] = {1.03f, .45f, .33f, 0.f, 1.03f};
+	for (float object : seen) {
+		SceneSun pick;
+		LightEnvironment now{};
+		FrameSunSample sample;
+		const GameBatch b = game(object, 1.03f);
+		Capture(pick, now, b, true);
+		now.night = 0.f;
+		sample.See(b);
+		sun.Settle(now, sample, camera, true);
+		CHECK(now.sunColor[0] == 1.03f && now.sunColor[2] == 1.03f && now.sunDir[2] == -.8f && now.ambientColor[1] == .3f);
+	}
+	// Nothing in the picture asked the game: the sun of a moment ago, but not for ever and not in another place.
+	for (uint32_t i = 0; i < FrameSun::kKeepTicks; ++i) {
+		LightEnvironment now{};
+		sun.Settle(now, FrameSunSample{}, camera, false); // the same frame drawn again costs nothing
+		CHECK(now.sunColor[0] == 1.03f);
+		now = {};
+		sun.Settle(now, FrameSunSample{}, camera, true);
+		CHECK(now.sunColor[0] == 1.03f && now.sunDir[2] == -.8f);
+	}
+	LightEnvironment late{};
+	sun.Settle(late, FrameSunSample{}, camera, true);
+	CHECK(late.sunColor[0] == 0.f);
+	const auto know = [&](float object, float frame) {
+		LightEnvironment now{};
+		SceneSun pick;
+		FrameSunSample sample;
+		const GameBatch b = game(object, frame);
+		Capture(pick, now, b, true);
+		sample.See(b);
+		sun.Settle(now, sample, camera, true);
+		return now.sunColor[0];
+	};
+	CHECK(know(.5f, 1.f) == 1.f);
+	const float away[3] = {900.f, 3.f, 2.f};
+	late = {};
+	sun.Settle(late, FrameSunSample{}, away, true);
+	CHECK(late.sunColor[0] == 0.f);
+	CHECK(know(.5f, 0.f) == .5f);  // rooms and nights: as before, by the objects
+	CHECK(know(.5f, -1.f) == .5f); // a client that hides it: by the objects or what was known
 	std::puts("PASS: matching sun and shadows in all six draw orders, camera cuts, night, invalid lights");
 }
