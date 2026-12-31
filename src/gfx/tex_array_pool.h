@@ -13,9 +13,9 @@ namespace mc::gfx {
 // Render targets, dynamic textures, arrays/MSAA, sizes outside 4..1024 and formats that cannot be
 // copied into a shared array stay on the direct-SRV fallback.
 // Sizes of single-level world textures that get their own mips. The game builds every line of a road sign as 128x16.
-inline bool IsMipGenSize(uint32_t w, uint32_t h)
+inline bool IsMipGenSize(uint32_t w, uint32_t h, uint32_t most = 512u)
 {
-	return w >= 16u && h >= 16u && w <= 512u && h <= 512u && (w & (w - 1u)) == 0u && (h & (h - 1u)) == 0u;
+	return w >= 16u && h >= 16u && w <= most && h <= most && (w & (w - 1u)) == 0u && (h & (h - 1u)) == 0u;
 }
 
 // Compressed ones get theirs compressed as well, see bc_encode_shader.h: an eighth of the memory. Smaller than this the

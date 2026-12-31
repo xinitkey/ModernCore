@@ -152,11 +152,12 @@ int main()
 	Expect(Make(1024u, 1024u, 11u, DXGI_FORMAT_B8G8R8A8_UNORM), false, "BGRA8 1024x1024 exceeds the 512 cap");
 
 	// Single-level textures that get mips: road sign lines are 128x16, smaller ones are icons and gradients.
-	const auto mipGen = [](UINT w, UINT h, bool want) {
-		if (IsMipGenSize(w, h) != want) { ++g_failures; printf("  FAIL: mips for %ux%u (want %d)\n", w, h, want ? 1 : 0); }
+	const auto mipGen = [](UINT w, UINT h, bool want, UINT most = 512u) {
+		if (IsMipGenSize(w, h, most) != want) { ++g_failures; printf("  FAIL: mips for %ux%u (want %d)\n", w, h, want ? 1 : 0); }
 	};
 	mipGen(128u, 16u, true); mipGen(256u, 256u, true); mipGen(512u, 512u, true);
 	mipGen(128u, 8u, false); mipGen(1024u, 256u, false); mipGen(300u, 256u, false);
+	mipGen(1024u, 256u, true, 1024u); mipGen(1024u, 1024u, true, 1024u); mipGen(2048u, 1024u, false, 1024u);
 
 	// Anything the pool cannot copy safely.
 	Expect(Make(256u, 256u, 9u, DXGI_FORMAT_BC1_UNORM, 1u, 1u, D3D11_BIND_RENDER_TARGET), false,

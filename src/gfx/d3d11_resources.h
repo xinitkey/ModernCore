@@ -594,7 +594,9 @@ public:
 	}
 	bool     WantsWorldMips() const
 	{
-		return m_levels == 1u && m_usage == 0u && !m_isDepth && !m_noArrayPool && IsColorWorldMipFormat(m_fmt) && IsMipGenSize(m_w, m_h);
+		// Only the compressed ones may be bigger: 1024x1024 unpacked would be a copy of 5.6 MB.
+		const uint32_t most = (m_fmt == D3DFMT_DXT1 || m_fmt == D3DFMT_DXT5) ? s_worldMipMost.load(std::memory_order_relaxed) : 512u;
+		return m_levels == 1u && m_usage == 0u && !m_isDepth && !m_noArrayPool && IsColorWorldMipFormat(m_fmt) && IsMipGenSize(m_w, m_h, most);
 	}
 	uint8_t  MipFlags() const // CmdSetTexture::kFullMips | kAlphaTexels
 	{
@@ -608,6 +610,7 @@ public:
 	}
 	void     DropWorldMips(bool immediate = false);
 	static inline std::atomic<uint32_t> s_worldMipBytes{ 0u };
+	static inline std::atomic<uint32_t> s_worldMipMost{ 512u }; // 1024 where the card shares the memory of the computer
 
 private:
 	static const void        *s_vtbl;
