@@ -23,6 +23,7 @@
 #include "../core/skin_shader_prewarm.h"
 #include "../core/srw_seh_guard.h"
 #include "world2d_reproj.h"
+#include "scene_gap.h"
 
 #include <atomic>
 #include <d3d9.h>
@@ -107,7 +108,7 @@ public:
 	HRESULT STDMETHODCALLTYPE SetDepthStencilSurface(IDirect3DSurface9 *ds) override;
 	HRESULT STDMETHODCALLTYPE GetDepthStencilSurface(IDirect3DSurface9 **pp) override;
 	HRESULT STDMETHODCALLTYPE BeginScene() override {
-		if (m_dbgBeginSceneQpc == 0) { LARGE_INTEGER li{}; QueryPerformanceCounter(&li); m_dbgBeginSceneQpc = li.QuadPart; }
+		if (m_dbgBeginSceneQpc == 0) { LARGE_INTEGER li{}; QueryPerformanceCounter(&li); m_dbgBeginSceneQpc = li.QuadPart; m_sceneGap.Begin(__rdtsc()); }
 		SetSimCpuPhase(kSimPhaseScene);
 		return D3D_OK;
 	}
@@ -423,6 +424,7 @@ public:
 	void                 GetDebugSimPhaseQpc(int64_t &prevPresEnd, int64_t &begScene, int64_t &endScene, float &waitSlotMs) const {
 		prevPresEnd = m_dbgPrevPresEndQpc; begScene = m_dbgBeginSceneQpc; endScene = m_dbgEndSceneQpc; waitSlotMs = m_dbgLastWaitSlotMs;
 	}
+	const SceneGap::Longest &DebugSceneGap() const { return m_sceneGap.Last(); }
 	int64_t              DebugPresentHookQpc() const { return m_dbgPresentHookQpc.QuadPart; }
 	bool                 HasCustomShadersBound() const { return m_vs != nullptr || m_ps != nullptr; }
 	bool                 HasCustomPixelShaderBound() const { return m_ps != nullptr; }
@@ -847,6 +849,7 @@ private:
 	DXGI_FORMAT               m_blitTmpFmt = DXGI_FORMAT_UNKNOWN;
 	FrameReadbacks            m_dbgReads{}; // [SimThread] Synchronous readbacks, including startup before manual recording.
 	uint64_t                  m_lastSyncedCmdSeq = 0; // [SimThread] Highest main slot sequence already executed for a synchronous readback.
+	SceneGap                  m_sceneGap{};
 	int64_t                   m_dbgBeginSceneQpc  = 0;
 	int64_t                   m_dbgEndSceneQpc    = 0;
 	int64_t                   m_dbgPrevPresEndQpc = 0;

@@ -105,6 +105,7 @@ void ShaderCacheFlush() {}
 void TexArrayPool::Shutdown() {}
 ID3D11ShaderResourceView *TexArrayPool::BuildMippedCopy(ID3D11ShaderResourceView *, uint32_t, uint32_t) { return nullptr; }
 void D11Texture9::DropWorldMips(bool) {}
+void TexArrayPool::SetBcEncoder(ID3D11PixelShader *, ID3D11PixelShader *, ID3D11PixelShader *) {}
 void TexArrayPool::SetMipGenPipeline(ID3D11VertexShader *, ID3D11PixelShader *, ID3D11SamplerState *, ID3D11BlendState *, ID3D11DepthStencilState *, ID3D11RasterizerState *) {}
 
 // Minimal RetainedGpuRenderer harness that initializes the REAL motion delta GPU ring via InitMotionResources()

@@ -673,7 +673,7 @@ HRESULT STDMETHODCALLTYPE ProxyD3D11Device9::EndScene()
 HRESULT ProxyD3D11Device9::EndSceneInternal()
 {
 	++m_endSceneInternalSeq; FlushRetainedIfPending();
-	LARGE_INTEGER li{}; QueryPerformanceCounter(&li); m_dbgEndSceneQpc = li.QuadPart; SetSimCpuPhase(kSimPhaseEndToPres);
+	LARGE_INTEGER li{}; QueryPerformanceCounter(&li); m_dbgEndSceneQpc = li.QuadPart; m_sceneGap.End(reinterpret_cast<uintptr_t>(_ReturnAddress()), __rdtsc()); SetSimCpuPhase(kSimPhaseEndToPres);
 	return D3D_OK;
 }
 
@@ -923,6 +923,7 @@ HRESULT STDMETHODCALLTYPE ProxyD3D11Device9::GetBackBuffer(UINT swapChain, UINT 
 
 HRESULT STDMETHODCALLTYPE ProxyD3D11Device9::Clear(DWORD count, CONST D3DRECT *rects, DWORD flags, D3DCOLOR color, float z, DWORD stencil)
 {
+	m_sceneGap.Note(SceneGap::Call::kClear, reinterpret_cast<uintptr_t>(_ReturnAddress()), __rdtsc());
 	FlushRetainedIfPending();
 	ApiLockGuard lock(&m_apiLock);
 	auto &cmd = Cmd();

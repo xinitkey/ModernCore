@@ -11,6 +11,7 @@
 #include "core/sim_phase_average.h"
 #include "core/sim_tick_diagnostics.h"
 #include "core/stall_progress.h"
+#include "core/caller_scan.h"
 #include "core/debug_session.h"
 #include "core/gta_addrs.h"
 #include "core/issue_reporter.h"
@@ -307,6 +308,14 @@ void PublishSimViewToCamera(const D3DMATRIX &simView, const D3DMATRIX &simProj, 
 				            validScene ? cs.sceneMs : -1.0f, validScene ? cs.endToPreMs : -1.0f,
 				            hookMs, cs.paceMs, cs.waitSlotMs, progress.acceptedAge, progress.acceptedFrame, progress.replay,
 				            g_activeDev->DebugReplayBlocks().Previous(frameId), g_activeDev->DebugReplayBlocks().current);
+			}
+			if (const auto &gap = g_activeDev->DebugSceneGap(); logSpike && validScene && gap.Ms(cs.sceneMs) >= 6.0f) {
+				char before[96], after[96];
+				mc::FormatCodeAddress(before, sizeof(before), gap.before);
+				mc::FormatCodeAddress(after, sizeof(after), gap.after);
+				mc::LogInfo("SIM_SCENE_GAP: frame=%llu scene=%.1fms longest pause=%.1fms, call %u of %u, after %s from %s, before %s from %s",
+				            static_cast<unsigned long long>(frameId), cs.sceneMs, gap.Ms(cs.sceneMs), gap.at, gap.calls,
+				            mc::gfx::SceneGap::Name(gap.from), before, mc::gfx::SceneGap::Name(gap.to), after);
 			}
 			// These timings overlap game/scene. The remainder of a tick also includes pacing, driver and mod work.
 			const auto &rb = cs.readbacks;
