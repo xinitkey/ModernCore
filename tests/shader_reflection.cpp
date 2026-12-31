@@ -11,6 +11,7 @@
 #include "../src/gfx/sky_shader.h"
 #include "../src/gfx/light_shader.h"
 #include "../src/gfx/light_frame.h"
+#include "../src/gfx/sun_shadow.h"
 #include <d3d11shader.h>
 
 #include <atomic>
@@ -229,6 +230,10 @@ void TestAllBuiltinShaders()
 		                       {{"LightFrame", 0u, sizeof(mc::gfx::LightFrame)}, {"WorldLightCB", 5u, 10256u},
 		                        {"sceneColor", 0u, 0u}, {"sceneZ", 1u, 0u}, {"sceneZMs", 2u, 0u},
 		                        {"glow", 3u, 0u}, {"linearClamp", 0u, 0u}});
+	for (const char *entry : {"PsModernLight", "PsModernLightMs"})
+		VerifyShaderReflection(entry, "ps_5_0", mc::gfx::kLightShader,
+		                       {{"SunShadowCB", mc::gfx::kSunCbSlot, sizeof(mc::gfx::SunShadowCb)}, {"sunMapNear", 4u, 0u}, {"sunMapFar", 5u, 0u},
+		                        {"sunMapMoving", 6u, 0u}, {"lampStill", 7u, 0u}, {"lampMoving", 8u, 0u}, {"sunCompare", 1u, 0u}, {"sunPoint", 2u, 0u}});
 	const std::string skySource = mc::gfx::SkySource();
 	Check(!skySource.empty(), "Extract sky HLSL");
 	for (int id = 1; id <= mc::sky::kCount; ++id)

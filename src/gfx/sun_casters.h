@@ -58,6 +58,17 @@ inline float SunShadowPower(const float travel[3], const float colour[3], float 
 	return low * low * (3.0f - 2.0f * low) * day;
 }
 
+// By night the moon takes the place of the sun: it stands in the south, where the game draws it, but higher. The way its light travels:
+inline constexpr float kMoonWay[3] = { -0.25f, 0.62f, -0.74f };
+inline constexpr float kMoonFrom   = 0.5f; // of the night
+
+inline float MoonShadowPower(float night)
+{
+	float x = (night - 0.55f) / 0.35f;
+	x = !(x > 0.0f) ? 0.0f : (x > 1.0f ? 1.0f : x);
+	return x * x * (3.0f - 2.0f * x);
+}
+
 // One drawing of the world as a thing that throws a shadow.
 struct SunDraw {
 	float    row[3][4]{};

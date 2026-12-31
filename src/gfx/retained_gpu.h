@@ -292,7 +292,7 @@ public:
 	// DrawSunMovers and BindSunShadows for every picture on the screen, UpdateSunMaps once the tick is over.
 	void SetSunShadows(bool on);
 	bool SunShadows() const { return m_sun != nullptr; }
-	void BeginSunTick(const float *camera); // nullptr: no world in this tick
+	void BeginSunTick(const float *camera, const WorldLightFrame *lights); // nullptr: no world in this tick
 	void NoteSunBatch(const RetainedFrameEnv &env, const RetainedDrawSubmit *items, uint32_t count);
 	bool DrawSunMovers();
 	void BindSunShadows(bool on);
@@ -536,6 +536,14 @@ private:
 	bool UploadSunFrame();
 	void FinishSunPass();
 	void LogSun();
+	// The shadows of street lamps, see retained_lamps.cpp.
+	bool CreateLamps();
+	bool MakeSunItems(SunMap &m, uint32_t items);
+	void TickLamps();
+	void FillLampMovers();
+	void DrawLampMovers();
+	void DrawSunSkins(SunMap &m, uint32_t most);
+	bool UpdateLamps();
 	bool InitSkinnedAndIm3DResources();
 	void ShutdownSkinnedAndIm3DResources();
 	void UploadDrawItems(uint32_t drawBase, const GpuDrawItem *src, uint32_t count);

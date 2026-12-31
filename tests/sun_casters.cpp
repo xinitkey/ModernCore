@@ -49,6 +49,8 @@ void Axes()
 	Check(SunDot(off, off) < texel * texel, "and stays where it was asked to be");
 
 	const float white[3] = { 1, 1, 1 }, black[3] = {}, low[3] = { 1.0f, 0.0f, -0.05f };
+	Check(MoonShadowPower(0.5f) == 0.0f && MoonShadowPower(1.0f) == 1.0f && MoonShadowPower(NAN) == 0.0f, "shadows of the moon belong to the night");
+	Check(std::fabs(SunDot(kMoonWay, kMoonWay) - 1.0f) < 0.02f && kMoonWay[2] < -0.5f, "the moon stands high");
 	Check(SunShadowPower(sun, white, 0.0f) == 1.0f && SunShadowPower(sun, white, 1.0f) == 0.0f, "shadows of the sun belong to the day");
 	Check(SunShadowPower(sun, black, 0.0f) == 0.0f && SunShadowPower(low, white, 0.0f) == 0.0f && SunShadowPower(none, white, 0.0f) == 0.0f,
 	      "no light, no shadows");

@@ -87,6 +87,8 @@ struct Camera {
 	}
 };
 
+constexpr Vec kLamp{ -23, -16, 7 };
+
 struct Scene {
 	ComPtr<ID3D11Device> dev;
 	ComPtr<ID3D11DeviceContext> ctx;
@@ -98,6 +100,7 @@ struct Scene {
 	FrameCmdBuffer buf;
 	uint32_t seq = 500u;
 	float night = 0.0f;
+	bool lamp = false;
 	std::vector<uint8_t> px;
 
 	bool Create()
@@ -155,6 +158,13 @@ struct Scene {
 	void Tick(const Camera &cam, const std::vector<RetainedDrawSubmit> &draws, bool upload = false, float carStep = 0.0f)
 	{
 		buf.Reset(++seq);
+		if (lamp) {
+			WorldLightFrame &l = buf.RetainedDrawsMut().worldLights;
+			l.count = 1u; l.sampled = true;
+			l.grid.xy[0] = l.grid.xy[1] = -200.0f; l.grid.xy[2] = l.grid.xy[3] = 16.0f / 400.0f;
+			for (auto &cell : l.grid.cells) { cell[0] = 1u; cell[1] = cell[2] = cell[3] = 0u; }
+			l.grid.lights[0] = { { kLamp.x, kLamp.y, kLamp.z, 1.0f / (18.0f * 18.0f) }, { 1.0f, 0.85f, 0.6f, 0.0f }, {} };
+		}
 		buf.Emit(CmdOp::ResetState, uint32_t{ 0u });
 		buf.Emit(CmdOp::SetTargets, CmdSetTargets{ rtv.Get(), dsv.Get(), nullptr, depthSrv.Get(), kW, kH });
 		buf.Emit(CmdOp::SetViewport, CmdSetViewport{ D3DVIEWPORT9{ 0u, 0u, kW, kH, 0.0f, 1.0f } });
@@ -295,14 +305,50 @@ int main()
 	s.Read();
 	Check(s.px == day, "shadows switched on again give the same picture");
 
+	// By night the moon throws them, from the south. The house hides its own from the usual camera.
+	const Camera north({ -2, 50, 30 }, { -2, 14, 0 }, 2.0f);
+	const Vec moonShade{ -2, 14, 0 }, moonLit{ 12, 18, 0 };
 	s.night = 1.0f;
-	for (int i = 0; i < 4; ++i) s.Tick(above, town);
-	s.Read();
-	const std::vector<uint8_t> dark = s.px;
 	mc::lighting::SetShadows(false);
-	for (int i = 0; i < 2; ++i) s.Tick(above, town);
+	for (int i = 0; i < 3; ++i) s.Tick(north, town);
 	s.Read();
-	Check(s.px == dark, "at night there are no shadows of the sun");
+	Check(std::fabs(s.At(north, moonShade) - s.At(north, moonLit)) < 10.0f, "a night without the maps is even");
+	mc::lighting::SetShadows(true);
+	float before = -1.0f, step = 0.0f;
+	for (int i = 0; i < 90; ++i) {
+		s.Tick(north, town);
+		if (i % 6) continue;
+		s.Read();
+		const float now = s.At(north, moonShade);
+		if (before >= 0.0f) step = (std::fmax)(step, std::fabs(now - before));
+		before = now;
+	}
+	s.Read();
+	std::printf("moon: lit %.0f house %.0f, longest step %.0f\n", s.At(north, moonLit), s.At(north, moonShade), step);
+	Check(s.At(north, moonShade) < 0.80f * s.At(north, moonLit), "the moon throws shadows");
+	Check(step < 14.0f, "they come softly: %.0f", step);
+
+	// A street lamp beside the car. The same place on its other side is just as far from the lamp.
+	const Camera street({ -22, -36, 12 }, { -22, -16, 0 }, 1.2f);
+	const Vec behindCar{ -17.4f, -16, 0 }, openRoad{ -28.6f, -16, 0 };
+	for (int i = 0; i < 4; ++i) s.Tick(street, town);
+	s.Read();
+	const float unlit = s.At(street, openRoad);
+	Check(std::fabs(s.At(street, behindCar) - unlit) < 10.0f, "without a lamp both places are the same: %.0f %.0f", s.At(street, behindCar), unlit);
+	s.lamp = true;
+	for (int i = 0; i < 40; ++i) s.Tick(street, town);
+	s.Read();
+	const float road2 = s.At(street, openRoad);
+	std::printf("lamp: road %.0f, before %.0f, behind the car %.0f\n", road2, unlit, s.At(street, behindCar));
+	Check(road2 > unlit + 12.0f, "a lamp lights the road: %.0f, without it %.0f", road2, unlit);
+	Check(s.At(street, behindCar) < road2 - 8.0f, "a car throws a shadow in the light of a lamp");
+	for (int i = 0; i < 6; ++i) s.Again(street, 1.0f);
+	s.Read();
+	Check(s.At(street, behindCar) < road2 - 8.0f && std::fabs(s.At(street, openRoad) - road2) < 6.0f, "and between two ticks");
+	town[2] = s.Car(-60.0f);
+	for (int i = 0; i < 4; ++i) s.Tick(street, town);
+	s.Read();
+	Check(std::fabs(s.At(street, behindCar) - road2) < 10.0f, "a car that drove away takes its shadow with it");
 	Check(off != day, "the shadows are a difference");
 
 	s.exec.Shutdown();

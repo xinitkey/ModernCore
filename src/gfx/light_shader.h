@@ -9,6 +9,8 @@ cbuffer LightFrame : register(b0) {
 	float4 viewRight, viewUp, viewForward, cameraOrigin;
 	float4 projection, depthRange, dimensions;
 	float4 sunVector, sunRadiance, skyTint, ambientLight;
+	float4 haloAt[8];  // the nearest lamps
+	float4 haloRgb[8]; // w = 0 ends the list
 };
 struct Emitter { float4 posInvR2; float4 rgbSpot; float4 dir; };
 cbuffer WorldLightCB : register(b5) {
@@ -148,80 +150,6 @@ float4 gatherBounce(float2 pixel,float3 pos,float3 n,bool ms)
 	return radiance*.125;
 }
 
-float3 localLighting(float3 pos,float3 n,float3 eye,float3 diffuse,float gloss,bool ms)
-{
-	if(grid.z<=0. || grid.w<=0.) return float3(0.,0.,0.);
-	float3 worldPos=toWorld(pos)+cameraOrigin.xyz;
-	float2 cell=(worldPos.xy-grid.xy)*grid.zw;
-	if(any(cell<0.) || any(cell>=16.)) return float3(0.,0.,0.);
-	uint4 masks=cells[uint(cell.y)*16u+uint(cell.x)];
-	float3 sum=float3(0.,0.,0.);
-	float strongest=0.;
-	// The night colours of the game are already dark. A lamp brings the surface back, a plain grey would lie on it like fog.
-	float3 body=diffuse*(.66+2.6*ambientLight.w)+lerp(.066,.014,ambientLight.w);
-	float3 keyDir=float3(0.,0.,0.);
-	float keyDistance=0.;
-	float3 keyTerm=float3(0.,0.,0.);
-	[loop] for(uint word=0u;word<4u;++word) {
-		uint bits=masks[word];
-		[loop] while(bits!=0u) {
-			uint idx=32u*word+uint(firstbitlow(bits));
-			bits&=bits-1u;
-			float4 source=lights[idx].posInvR2;
-			float3 delta=source.xyz-worldPos;
-			float r2=dot(delta,delta);
-			float falloff=saturate(1.-r2*source.w);
-			if(falloff<=0.) continue;
-			float3 worldL=unitVector(delta);
-			float3 L=toView(worldL);
-			float nl=saturate(dot(n,L));
-			if(nl<=0.) continue;
-			float4 color=lights[idx].rgbSpot;
-			float cone=color.w>0. ? smoothstep(.50,.98,-dot(worldL,lights[idx].dir.xyz)) : 1.;
-			float attenuation=falloff*falloff*cone/(1.+.172*r2);
-			float highlight=pow(saturate(dot(n,unitVector(eye+L))),12.+68.*gloss);
-			// Right beside a lamp the reflection of a point would be a round spot: a real lamp has a size.
-			highlight*=r2/(r2+.7);
-			float3 term=max(color.rgb,0.)*attenuation*nl*(body+1.6*gloss*highlight);
-			float power=luminance(term);
-			if(power>strongest) {
-				keyTerm=term; keyDir=L; strongest=power; keyDistance=sqrt(r2);
-			}
-			sum+=term;
-		}
-	}
-	[branch] if(strongest>.013) sum-=keyTerm*.75*(1.-visibility(pos,n,keyDir,min(keyDistance,2.8),ms));
-	return sum;
-}
-
-float3 reflectedLight(float3 pos,float3 n,float3 dir,float3 environment,bool ms)
-{
-	float3 origin=pos+n*(.064+.0021*pos.z);
-	float3 result=environment;
-	// Sample the actual sky when the reflected direction is on screen and unobstructed.
-	float2 skyPx=projectPoint(dir);
-	if(dir.z>.1 && inFrame(skyPx) && linearZ(int2(skyPx),ms)>9999.) {
-		float2 border=min(skyPx*dimensions.zw,1.-skyPx*dimensions.zw);
-		result=lerp(result,readLight(int2(skyPx)),.58*saturate(min(border.x,border.y)*9.));
-	}
-	float prev=-.1;
-	[loop] for(int j=1;j<=10;++j) {
-		float u=float(j)*.1;
-		float3 probe=origin+dir*(.11+u*u*(6.+.22*pos.z));
-		float2 px=projectPoint(probe);
-		if(probe.z<.15 || !inFrame(px)) break;
-		float delta=probe.z-linearZ(int2(px),ms);
-		if(delta>.02 && prev<.02 && delta<.29+u*1.2) {
-			float2 edge=min(px*dimensions.zw,1.-px*dimensions.zw);
-			float confidence=saturate(min(edge.x,edge.y)*10.)*(1.-u*u);
-			result=lerp(result,readLight(int2(px)),confidence);
-			break;
-		}
-		prev=delta;
-	}
-	return result;
-}
-
 )HLSL"
 // The shadows of the sun: maps of the city drawn from where the sun stands, see retained_sun.cpp and SunShadowCb.
 R"HLSL(
@@ -229,11 +157,17 @@ struct SunMapPlace { float4 right,up,away,centre; };
 cbuffer SunShadowCB : register(b1) {
 	SunMapPlace sunMap[3];
 	float4 sunWay;  // xyz = the way the light travels, w = how strong the shadows are
-	float4 sunMisc; // x = where they end, y = something moves
+	float4 sunMisc; // x = where they end, y = something moves, z = lamps have shadows, w = it is the moon
+	float4 lampAt[4];  // w = how much of the shadow is shown
+	uint4 lampIndex;   // in the list of lights
+	float4 lampMoves;  // something moves under it
+	float4 lampMap;    // x = metres to parts of the picture one metre below the lamp, depth = y + z / metres, w = nearest metre
 };
 Texture2D<float> sunMapNear   : register(t4);
 Texture2D<float> sunMapFar    : register(t5);
 Texture2D<float> sunMapMoving : register(t6);
+Texture2DArray<float> lampStill  : register(t7);
+Texture2DArray<float> lampMoving : register(t8);
 SamplerComparisonState sunCompare : register(s1);
 SamplerState sunPoint : register(s2);
 
@@ -292,6 +226,40 @@ float sunShadow(float3 world,float3 normal,float nl,float z,float2 pixel)
 	}
 	return lerp(lit,1.,smoothstep(.72*sunMisc.x,sunMisc.x,z));
 }
+// The same for a lamp: its map looks straight down, see lamps.h.
+float lampTaps(Texture2DArray<float> map,float k,float2 uv,float below,float texel,float turn)
+{
+	float d=lampMap.y+lampMap.z/max(below-.05,lampMap.w);
+	float inv=.5*lampMap.x/below;
+	float gap=0.,found=0.;
+	[unroll] for(int i=0;i<4;++i) {
+		float4 z=map.GatherRed(sunPoint,float3(uv+sunSpiral(i,4.,turn)*.3*inv,k));
+		float4 hit=step(z,d-.0003);
+		gap+=dot(lampMap.z/min(z-lampMap.y,-1.e-4),hit); found+=dot(hit,1.);
+	}
+	if(found<.5) return 1.;
+	gap/=found;
+	float r=max(clamp(.17*(below-gap)/max(gap,.5),.02,.45)*inv,1.2*texel);
+	float sum=0.;
+	[unroll] for(int j=0;j<8;++j) sum+=map.SampleCmpLevelZero(sunCompare,float3(uv+sunSpiral(j,8.,turn)*r,k),d);
+	return sum*.125;
+}
+float lampShadow(uint idx,float3 world,float3 normal,float2 pixel)
+{
+	bool4 mine=lampIndex==idx;
+	[branch] if(!any(mine)) return 1.;
+	uint k=mine.x?0u:mine.y?1u:mine.z?2u:3u;
+	float3 rel=world+normal*.04-lampAt[k].xyz;
+	float below=-rel.z;
+	[branch] if(lampAt[k].w<=0. || below<=lampMap.w) return 1.;
+	float2 uv=rel.xy*lampMap.x/below*float2(.5,-.5);
+	float edge=2.*max(abs(uv.x),abs(uv.y));
+	[branch] if(edge>=.99) return 1.;
+	float turn=6.2832*frac(52.9829189*frac(dot(floor(pixel),float2(.06711056,.00583715))));
+	float lit=lampTaps(lampStill,float(k),uv+.5,below,1./1024.,turn);
+	[branch] if(lit>.004 && lampMoves[k]>0.) lit=min(lit,lampTaps(lampMoving,float(k),uv+.5,below,1./768.,turn));
+	return lerp(1.,lit,lampAt[k].w*(1.-smoothstep(.86,.99,edge)));
+}
 // How much of the air between the eye and a place is in the sun.
 float sunAir(float3 eyePos,float3 ray,float z,float2 pixel)
 {
@@ -305,18 +273,99 @@ float sunAir(float3 eyePos,float3 ray,float z,float2 pixel)
 }
 )HLSL"
 R"HLSL(
+float3 localLighting(float3 pos,float3 n,float3 eye,float3 diffuse,float gloss,float2 pixel,bool ms)
+{
+	if(grid.z<=0. || grid.w<=0.) return float3(0.,0.,0.);
+	float3 wn=toWorld(n);
+	float3 worldPos=toWorld(pos)+cameraOrigin.xyz;
+	float2 cell=(worldPos.xy-grid.xy)*grid.zw;
+	if(any(cell<0.) || any(cell>=16.)) return float3(0.,0.,0.);
+	uint4 masks=cells[uint(cell.y)*16u+uint(cell.x)];
+	float3 sum=float3(0.,0.,0.);
+	float strongest=0.;
+	float night=ambientLight.w;
+	// The night colours of the game are already dark. A lamp brings the surface back, a plain grey would lie on it like fog.
+	float3 body=diffuse*(.66+2.6*night)+lerp(.066,.014,night);
+	float shine=1.6*gloss;
+	float3 keyDir=float3(0.,0.,0.);
+	float keyDistance=0.;
+	float3 keyTerm=float3(0.,0.,0.);
+	[loop] for(uint word=0u;word<4u;++word) {
+		uint bits=masks[word];
+		[loop] while(bits!=0u) {
+			uint idx=32u*word+uint(firstbitlow(bits));
+			bits&=bits-1u;
+			float4 source=lights[idx].posInvR2;
+			float3 delta=source.xyz-worldPos;
+			float r2=dot(delta,delta);
+			float falloff=saturate(1.-r2*source.w);
+			if(falloff<=0.) continue;
+			float3 worldL=unitVector(delta);
+			float nl=saturate(dot(wn,worldL));
+			if(nl<=0.) continue;
+			float3 L=toView(worldL);
+			float4 color=lights[idx].rgbSpot;
+			float cone=color.w>0. ? smoothstep(.50,.98,-dot(worldL,lights[idx].dir.xyz)) : 1.;
+			// Measured against the reach of the lamp: one on a post of seven metres has to light the road below it.
+			float attenuation=falloff*falloff*cone*lerp(1.,2.1,night)/(1.+6.5*r2*source.w);
+			float highlight=pow(saturate(dot(n,unitVector(eye+L))),12.+68.*gloss);
+			// Right beside a lamp the reflection of a point would be a round spot: a real lamp has a size.
+			highlight*=r2/(r2+.7);
+			float3 term=max(color.rgb,0.)*attenuation*nl*(body+shine*highlight);
+			float power=luminance(term);
+			[branch] if(sunMisc.z>0. && power>.002) {
+				float open=lampShadow(idx,worldPos,wn,pixel);
+				term*=open; power*=open;
+			}
+			if(power>strongest) {
+				keyTerm=term; keyDir=L; strongest=power; keyDistance=sqrt(r2);
+			}
+			sum+=term;
+		}
+	}
+	[branch] if(strongest>.013) sum-=keyTerm*.75*(1.-visibility(pos,n,keyDir,min(keyDistance,2.8),ms));
+	return sum;
+}
+// Light in the air around a lamp: 1 / distance^2 along the ray of the eye in closed form, cut off softly.
+float3 lampAir(float3 ray,float reach)
+{
+	float3 sum=float3(0.,0.,0.);
+	[loop] for(int i=0;i<8;++i) {
+		if(haloRgb[i].w<=0.) break;
+		float3 o=cameraOrigin.xyz-haloAt[i].xyz;
+		float b=dot(o,ray),c2=max(dot(o,o)-b*b,0.)+.09;
+		float side=saturate(1.-c2*.0085);
+		[branch] if(side>0.) {
+			float inv=rsqrt(c2);
+			sum+=haloRgb[i].rgb*((atan((reach+b)*inv)-atan(b*inv))*inv*side*side);
+		}
+	}
+	return sum;
+}
 float4 relight(float2 pixel,bool ms)
 {
 	int2 ip=int2(pixel);
 	float z=linearZ(ip,ms);
-	if(z<=.15 || z>=depthRange.z || any(pixel<1.) || any(pixel>=dimensions.xy-1.)) discard;
-	if(ms) {
+	if(z<=.15 || any(pixel<1.) || any(pixel>=dimensions.xy-1.)) discard;
+	float night=ambientLight.w;
+	float haze=.019*night;
+	bool airOnly=z>=depthRange.z;
+	if(ms && !airOnly) {
 		// Preserve mixed-coverage MSAA silhouettes and samples straddling the sky.
 		uint width,height,count;
 		sceneZMs.GetDimensions(width,height,count);
 		float rev=sceneZMs.Load(ip,0);
 		[loop] for(uint sampleId=1;sampleId<count;++sampleId)
-			if(abs(rev-sceneZMs.Load(ip,sampleId))>max(1.e-6,rev*.018)) discard;
+			if(abs(rev-sceneZMs.Load(ip,sampleId))>max(1.e-6,rev*.018)) airOnly=true;
+	}
+	[branch] if(airOnly) {
+		// The sky and the edges of things keep their colour, only the light of the lamps in front of them is added.
+		float3 ray=viewRay(pixel);
+		float len=length(ray);
+		float3 air=haze>0. ? haze*lampAir(toWorld(ray/len),min(z*len,90.)) : float3(0.,0.,0.);
+		if(max(air.r,max(air.g,air.b))<.0004) discard;
+		float3 c=sceneColor.Load(int3(ip,0)).rgb;
+		return float4(sqrt(c*c+air),1.);
 	}
 	float3 p=viewRay(pixel)*z;
 	float3 eye=unitVector(-p);
@@ -325,16 +374,16 @@ float4 relight(float2 pixel,bool ms)
 	float3 src=sceneColor.Load(int3(ip,0)).rgb;
 	float3 diffuse=src*src;
 	float brightness=luminance(diffuse);
-	float facing=saturate(dot(n,eye));
 	float skyWeight=saturate(.51+.48*wn.z);
-	float night=ambientLight.w;
 	float3 fill=lerp(float3(.925,.955,1.),skyTint.rgb,skyTint.w);
 	float3 hemi=lerp(float3(.56,.413,.32),fill,skyWeight);
-	float3 l=toView(sunVector.xyz);
+	bool moonlit=sunMisc.w>0.;
+	float moon=moonlit?sunWay.w:0.;
+	float3 l=toView(moonlit?-sunWay.xyz:sunVector.xyz);
 	// Leaves and grass: matte, and the sun shines through them, so their light wraps around.
 	float leaf=smoothstep(.06,.30,(src.g-max(src.r,src.b))/max(src.g,.05));
 	float nl=saturate(lerp(dot(l,n),.34+.6*dot(l,n),leaf*sunWay.w));
-	float direct=nl*sunVector.w;
+	float direct=nl*(moonlit?moon:sunVector.w);
 	float shade=1.;
 	float real=sunWay.w;
 	[branch] if(direct>.01 && real>0.) shade=lerp(1.,sunShadow(toWorld(p)+cameraOrigin.xyz,wn,nl,z,pixel),real);
@@ -342,6 +391,8 @@ float4 relight(float2 pixel,bool ms)
 	float touch=lerp(80.,26.,real);
 	[branch] if(shade>.02 && direct>.01 && z<touch) shade=min(shade,lerp(visibility(p,n,l,min(4.,.85+z*.17),ms),1.,real*smoothstep(.6*touch,touch,z)));
 	// Let warm grazing sunlight separate from cool skylight at dawn and sunset.
+	real-=moon;
+	direct=moonlit?0.:direct;
 	float grazing=1.-smoothstep(.04,.54,sunVector.z);
 	float3 solarTint=lerp(float3(1.04,.965,.86),float3(1.32,.80,.47),grazing);
 	float3 sunlight=lerp(solarTint,sunRadiance.rgb,.47);
@@ -357,36 +408,33 @@ float4 relight(float2 pixel,bool ms)
 		float3 split=diffuse*(.88*dome*(1.-.5*bounce.a)+sunlight*(1.85*nl*shade));
 		lit=lerp(lit,split,real);
 	}
+	// By night the same with the moon: the sky of the chosen picture colours everything, the moon draws the shadows.
+	[branch] if(moon>0.) {
+		float3 dome=lerp(float3(.47,.46,.48),lerp(float3(.55,.63,.78),fill*.74,skyTint.w),skyWeight);
+		float3 beam=lerp(float3(.74,.86,1.06),fill,skyTint.w*.5);
+		lit=lerp(lit,diffuse*(.92*dome*(1.-.5*bounce.a)+1.02*beam*nl*shade),moon);
+	}
 	lit+=hemi*(.012-.008*night)*skyWeight*(.16+.84*saturate(brightness*5.));
 	lit+=bounce.rgb*(src+.074)*.89;
 
 	// No roughness buffer exists in D3D9. Keep the approximation deliberately weak on matte surfaces.
 	float contrast=max(src.r,max(src.g,src.b))-min(src.r,min(src.g,src.b));
-	float gloss=saturate(.084+.31*brightness+.25*contrast+.183*night)*(1.-.8*leaf);
-	float fresnel=pow(1.-facing,5.);
+	float gloss=saturate(.084+.31*brightness+.25*contrast+.183*night)*(1.-.8*leaf)*(1.-smoothstep(.45,.8,wn.z)); // the ground is matte
 	float3 halfDir=unitVector(l+eye);
 	float highlight=pow(saturate(dot(n,halfDir)),18.+72.*gloss);
 	lit+=sunlight*highlight*(.061+.51*gloss)*direct*shade;
-	lit+=localLighting(p,n,eye,diffuse,gloss,ms);
-	float3 r=reflect(-eye,n);
-	float skyView=saturate(toWorld(r).z*1.31);
-	float reflection=(.019+.238*fresnel)*gloss;
-	[branch] if(reflection>.009 && z<74.) {
-		float3 env=fill*skyView*(.34-.19*night);
-		float3 reflected=reflectedLight(p,n,r,env,ms);
-		lit+=reflection*reflected;
-	}
+	lit+=localLighting(p,n,eye,diffuse,gloss,pixel,ms);
 	lit+=softGlow(pixel)*(.031+.19*night)*(1.-smoothstep(.26,.83,brightness));
 	float mist=daylight*(1.-exp2(-z*.016))*(.27+.73*saturate(dot(l,-eye)));
-	float3 haze=lerp(fill,sunlight,.61)*.39;
+	float3 dust=lerp(fill,sunlight,.61)*.39;
 	float3 beams=sunlight*shafts(pixel,l,eye,z,ms);
 	[branch] if(real>0. && daylight>.02) {
 		// Haze glows only where the sun reaches it. Between houses and under trees that is what draws the beams.
 		float air=sunAir(cameraOrigin.xyz,toWorld(-eye),z,pixel);
-		haze*=lerp(1.,.42+.82*air,real);
+		dust*=lerp(1.,.42+.82*air,real);
 		beams*=lerp(1.,air,real);
 	}
-	lit=lerp(lit,haze,mist*.15);
+	lit=lerp(lit,dust,mist*.15);
 	lit+=beams;
 	// Compress excess energy only in the shoulder. Preserve emissive surfaces and the game's fog.
 	float peak=max(lit.r,max(lit.g,lit.b));
@@ -395,7 +443,10 @@ float4 relight(float2 pixel,bool ms)
 	float fade=1.-smoothstep(.61*depthRange.z,depthRange.z,z);
 	// By night a bright spot is a lamp or a window. By day it is a white wall, and a shadow falls on that too.
 	fade*=1.-.86*smoothstep(lerp(.61,.90,real),.995,brightness);
-	return float4(lerp(src,sqrt(max(lit,0.)),fade),1.);
+	float3 seenColor=lerp(src,sqrt(max(lit,0.)),fade);
+	// The air is in front of everything, and it must meet the air before the sky without a seam.
+	[branch] if(haze>0.) seenColor=sqrt(seenColor*seenColor+haze*lampAir(toWorld(-eye),min(length(p),90.)));
+	return float4(seenColor,1.);
 }
 
 float4 PsModernLight(float4 p:SV_POSITION):SV_TARGET { return relight(p.xy,false); }

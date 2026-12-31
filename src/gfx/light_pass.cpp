@@ -7,6 +7,16 @@
 
 namespace mc::gfx {
 
+namespace {
+// Where the camera of a view stands.
+void EyeOf(const D3DMATRIX &v, float out[3])
+{
+	out[0] = -(v._41 * v._11 + v._42 * v._12 + v._43 * v._13);
+	out[1] = -(v._41 * v._21 + v._42 * v._22 + v._43 * v._23);
+	out[2] = -(v._41 * v._31 + v._42 * v._32 + v._43 * v._33);
+}
+} // namespace
+
 void D3D11Executor::ReleaseLighting()
 {
 	const auto drop = [](auto *&p) { if (p) { p->Release(); p = nullptr; } };
@@ -98,6 +108,9 @@ bool D3D11Executor::UploadLighting(const LightView &frame, const D3DMATRIX *live
 	LightFrame constants{};
 	if (!m_lightCb || !MakeLightFrame(constants, cam, frame.env, frame.w, frame.h, live ? scale : 1.f,
 	                                  frame.sky, frame.fogEnd)) return false;
+	static_assert(sizeof(constants.haloAt) == sizeof(frame.halos.at) && sizeof(constants.haloRgb) == sizeof(frame.halos.rgb));
+	std::memcpy(constants.haloAt, frame.halos.at, sizeof(constants.haloAt));
+	std::memcpy(constants.haloRgb, frame.halos.rgb, sizeof(constants.haloRgb));
 	D3D11_MAPPED_SUBRESOURCE mapped{};
 	if (FAILED(m_ctx->Map(m_lightCb, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) return false;
 	std::memcpy(mapped.pData, &constants, sizeof(constants));
@@ -198,6 +211,11 @@ bool D3D11Executor::DrawLighting(const FrameCmdBuffer &buf, const MainTargetInfo
 			break;
 		}
 	}
+	if (frame.env.night > 0.f) {
+		float eye[3];
+		EyeOf(frame.view, eye);
+		PickHalos(buf.WorldLights(), eye, frame.halos);
+	}
 	if (m_recordingReplayCl) {
 		m_clLightView = frame;
 	} else if (!UploadLighting(frame, live, scale, m_curRepMapCnt)) {
@@ -245,7 +263,7 @@ bool D3D11Executor::DrawLighting(const FrameCmdBuffer &buf, const MainTargetInfo
 	return true;
 }
 
-void D3D11Executor::BeginSunTick(const MainTargetInfo &info)
+void D3D11Executor::BeginSunTick(const FrameCmdBuffer &buf, const MainTargetInfo &info)
 {
 	if (!m_retainedReady) return;
 	const bool want = m_lightActive && !m_lightFailed && lighting::Shadows();
@@ -253,10 +271,9 @@ void D3D11Executor::BeginSunTick(const MainTargetInfo &info)
 		m_retained.SetSunShadows(want);
 		if (want == m_retained.SunShadows()) InvalidateReplayCl();
 	}
-	const D3DMATRIX &v = info.last3dView;
-	const float camera[3] = { -(v._41 * v._11 + v._42 * v._12 + v._43 * v._13), -(v._41 * v._21 + v._42 * v._22 + v._43 * v._23),
-	                          -(v._41 * v._31 + v._42 * v._32 + v._43 * v._33) };
-	m_retained.BeginSunTick(info.has3dAoWorld ? camera : nullptr);
+	float camera[3];
+	EyeOf(info.last3dView, camera);
+	m_retained.BeginSunTick(info.has3dAoWorld ? camera : nullptr, &buf.WorldLights());
 }
 
 void D3D11Executor::EndSunTick()

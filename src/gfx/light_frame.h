@@ -19,8 +19,9 @@ struct alignas(16) LightFrame {
 	float right[4], up[4], forward[4], origin[4];
 	float proj[4], depth[4], size[4];
 	float sun[4], key[4], sky[4], ambient[4];
+	float haloAt[8][4], haloRgb[8][4]; // see HaloSet in lamps.h
 };
-static_assert(sizeof(LightFrame) == 176u);
+static_assert(sizeof(LightFrame) == 432u);
 
 inline float LightClamp(float x, float limit = 1.0f)
 {

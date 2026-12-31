@@ -3,10 +3,8 @@
 //  - the still world goes into two maps, near and far, that are drawn anew only when something changed in them;
 //  - cars, people and everything else that moves go into a third one, drawn for every picture on the screen, so a shadow
 //    moves together with its owner between two ticks of the game.
-#include "retained_gpu.h"
-#include "sun_shadow.h"
+#include "sun_state.h"
 #include "../core/lighting.h"
-#include "../core/local_live_pose_iface.h"
 #include "../core/log.h"
 #include "../input/camera_1000hz.h"
 #include <algorithm>
@@ -15,91 +13,6 @@
 #include <string.h>
 
 namespace mc::gfx {
-
-namespace {
-
-constexpr uint32_t kSunMapSize      = 2048u;
-constexpr uint32_t kSunMovingSize   = 1536u;
-constexpr float    kSunNearHalf     = 46.0f;   // 4.5 cm a texel
-constexpr float    kSunFarHalf      = 190.0f;  // 18.6 cm a texel
-constexpr float    kSunMovingHalf   = 46.0f;   // 6 cm a texel
-constexpr float    kSunMovingAhead  = 24.0f;
-constexpr float    kSunDepth        = 260.0f;  // half of what a map covers along the light
-constexpr float    kSunKeep         = 300.0f;  // casters further from the camera are forgotten
-constexpr float    kSunEnd          = 165.0f;  // the shadows are gone at this distance from the camera
-constexpr uint32_t kSunRunsPerTick  = 400u;    // a map is drawn over several ticks, never in one long one
-constexpr uint32_t kSunMovingMax    = 2048u;
-constexpr uint32_t kSunRetries      = 4u;      // leaves whose picture was not here yet get another try
-
-// Adds the time spent in a scope: the shadows must not cost more of a tick than they are worth.
-struct SunClock {
-	int64_t &sum, &most;
-	LARGE_INTEGER from{};
-	SunClock(int64_t &total, int64_t &longest) : sum(total), most(longest) { QueryPerformanceCounter(&from); }
-	~SunClock()
-	{
-		LARGE_INTEGER to{};
-		QueryPerformanceCounter(&to);
-		sum += to.QuadPart - from.QuadPart;
-		most = (std::max)(most, static_cast<int64_t>(to.QuadPart - from.QuadPart));
-	}
-	SunClock(const SunClock &) = delete;
-	SunClock &operator=(const SunClock &) = delete;
-};
-
-template <class T> void Drop(T *&p) { if (p) { p->Release(); p = nullptr; } }
-
-bool SunPerspective(const D3DMATRIX &p) { return fabsf(p._34) > 0.5f && fabsf(p._44) < 0.5f; }
-
-} // namespace
-
-struct RetainedGpuRenderer::SunMap {
-	struct Run {
-		uint32_t indexStart, indexCount, baseVertex, first, count;
-		uint16_t bucket; // TexArrayHandle::kInvalidBucket = solid
-	};
-	ID3D11Texture2D          *tex[2]{};
-	ID3D11DepthStencilView   *dsv[2]{};
-	ID3D11ShaderResourceView *srv[2]{};
-	SunArea                   area[2]{};
-	ID3D11Buffer             *items = nullptr, *cb = nullptr;
-	ID3D11ShaderResourceView *itemsSrv = nullptr;
-	uint32_t                  itemCap = 0, size = 0;
-	std::vector<Run>          runs;
-	size_t                    next     = 0;
-	int                       front    = -1;   // the finished picture of the two, -1 = none yet
-	bool                      building = false, dirty = true, live = false;
-	uint32_t                  waited   = 0, retries = 0, bare = 0;
-	float                     half     = 0.0f;
-	uint32_t Back() const { return front == 0 ? 1u : 0u; }
-};
-
-struct RetainedGpuRenderer::SunState {
-	struct Pick { uint32_t from; uint16_t bucket, slice; };
-
-	SunMap                  still[2]; // near, far
-	SunMap                  moving;
-	SunCasterSet            set;
-	std::vector<SunDraw>    movers;
-	std::vector<uint32_t>   moverMotion;
-	std::vector<Pick>       picks;
-	std::vector<GpuDrawItem> scratch;
-	std::vector<SunCasterSet::Range> lostIndices;
-	std::vector<uint32_t>   lostBases;
-	struct Batch { const RetainedDrawSubmit *items; uint32_t count; };
-	std::vector<Batch>      batches;
-	RetainedFrameEnv        env{};
-	float                   camera[3]{};
-	bool                    world = false, hasEnv = false, prepared = false, ready = false, movingAny = false, recorded = false;
-	float                   power = 0.0f;
-	SunAxes                 axes{};
-	ID3D11Buffer           *frameCb = nullptr; // what the light needs to read the maps
-	ID3D11DepthStencilState *ds = nullptr;
-	ID3D11RasterizerState  *rs = nullptr;
-	ID3D11SamplerState     *compare = nullptr, *point = nullptr;
-	uint32_t ticks = 0, builds[2] = {}, runsDrawn = 0, moversMost = 0; // a line in the log once a minute
-	int64_t  spent = 0, longest = 0;
-};
 
 void RetainedGpuRenderer::SetSunShadows(bool on)
 {
@@ -117,10 +30,6 @@ void RetainedGpuRenderer::SetSunShadows(bool on)
 bool RetainedGpuRenderer::CreateSun()
 {
 	SunState &s = *m_sun;
-	const auto constants = [&](uint32_t bytes, ID3D11Buffer **out) {
-		const D3D11_BUFFER_DESC d{ (bytes + 15u) & ~15u, D3D11_USAGE_DYNAMIC, D3D11_BIND_CONSTANT_BUFFER, D3D11_CPU_ACCESS_WRITE, 0, 0 };
-		return SUCCEEDED(m_dev->CreateBuffer(&d, nullptr, out));
-	};
 	const auto make = [&](SunMap &m, float half, uint32_t size, uint32_t textures, uint32_t items) {
 		m.half = half; m.size = size;
 		for (uint32_t i = 0; i < textures; ++i) {
@@ -142,18 +51,12 @@ bool RetainedGpuRenderer::CreateSun()
 			    FAILED(m_dev->CreateDepthStencilView(m.tex[i], &dv, &m.dsv[i])) ||
 			    FAILED(m_dev->CreateShaderResourceView(m.tex[i], &sv, &m.srv[i]))) return false;
 		}
-		m.itemCap = (std::min)(items, FrameMaxDraws());
-		const D3D11_BUFFER_DESC bd{ m.itemCap * static_cast<UINT>(sizeof(GpuDrawItem)), D3D11_USAGE_DEFAULT, D3D11_BIND_SHADER_RESOURCE, 0,
-		                            D3D11_RESOURCE_MISC_BUFFER_STRUCTURED, sizeof(GpuDrawItem) };
-		D3D11_SHADER_RESOURCE_VIEW_DESC bv{};
-		bv.Format = DXGI_FORMAT_UNKNOWN;
-		bv.ViewDimension = D3D11_SRV_DIMENSION_BUFFER;
-		bv.Buffer.NumElements = m.itemCap;
-		return SUCCEEDED(m_dev->CreateBuffer(&bd, nullptr, &m.items)) &&
-		       SUCCEEDED(m_dev->CreateShaderResourceView(m.items, &bv, &m.itemsSrv)) && constants(sizeof(FrameCB), &m.cb);
+		return MakeSunItems(m, items);
 	};
 	if (!make(s.still[0], kSunNearHalf, kSunMapSize, 2u, 6000u) || !make(s.still[1], kSunFarHalf, kSunMapSize, 2u, SunCasterSet::kMax) ||
-	    !make(s.moving, kSunMovingHalf, kSunMovingSize, 1u, kSunMovingMax) || !constants(sizeof(SunShadowCb), &s.frameCb)) return false;
+	    !make(s.moving, kSunMovingHalf, kSunMovingSize, 1u, kSunMovingMax) || !CreateLamps()) return false;
+	const D3D11_BUFFER_DESC cd{ sizeof(SunShadowCb), D3D11_USAGE_DYNAMIC, D3D11_BIND_CONSTANT_BUFFER, D3D11_CPU_ACCESS_WRITE, 0, 0 };
+	if (FAILED(m_dev->CreateBuffer(&cd, nullptr, &s.frameCb))) return false;
 	s.moving.live = true;
 
 	D3D11_DEPTH_STENCIL_DESC dd{};
@@ -178,23 +81,29 @@ void RetainedGpuRenderer::ReleaseSun()
 {
 	if (!m_sun) return;
 	SunState &s = *m_sun;
-	for (SunMap *m : { &s.still[0], &s.still[1], &s.moving }) {
-		for (int i = 0; i < 2; ++i) { Drop(m->srv[i]); Drop(m->dsv[i]); Drop(m->tex[i]); }
-		Drop(m->itemsSrv); Drop(m->items); Drop(m->cb);
-	}
+	const auto drop = [](SunMap &m) {
+		for (int i = 0; i < 2; ++i) { Drop(m.srv[i]); Drop(m.dsv[i]); Drop(m.tex[i]); }
+		Drop(m.itemsSrv); Drop(m.items); Drop(m.cb);
+	};
+	for (SunMap *m : { &s.still[0], &s.still[1], &s.moving }) drop(*m);
+	for (uint32_t k = 0; k < kShadowLamps; ++k) { drop(s.lamps.still[k]); drop(s.lamps.moving[k]); }
+	for (int i = 0; i < 2; ++i) { Drop(s.lamps.srv[i]); Drop(s.lamps.tex[i]); }
+	Drop(s.lamps.rs);
 	Drop(s.frameCb); Drop(s.ds); Drop(s.rs); Drop(s.compare); Drop(s.point);
 	lighting::SetSunShown(false);
 	delete m_sun;
 	m_sun = nullptr;
 }
 
-void RetainedGpuRenderer::BeginSunTick(const float *camera)
+void RetainedGpuRenderer::BeginSunTick(const float *camera, const WorldLightFrame *lights)
 {
 	if (!m_sun) return;
 	SunState &s = *m_sun;
 	s.batches.clear();
 	s.hasEnv = s.prepared = s.recorded = false;
 	s.world = camera != nullptr;
+	s.lamps.lights = camera ? lights : nullptr;
+	for (bool &r : s.lamps.recorded) r = false;
 	if (camera) memcpy(s.camera, camera, sizeof(s.camera));
 }
 
@@ -270,17 +179,22 @@ void RetainedGpuRenderer::FillSunMap(SunMap &m, const uint32_t *motion)
 
 bool RetainedGpuRenderer::UploadSunView(ID3D11DeviceContext *ctx, SunMap &m, uint32_t slot, float backAlpha)
 {
-	const SunArea &a = m.area[slot];
 	FrameCB cb{};
-	for (int i = 0; i < 3; ++i) {
-		float *row = &cb.mViewProj.m[i][0];
-		row[0] = a.axes.right[i] / a.half;
-		row[1] = a.axes.up[i] / a.half;
-		row[2] = a.axes.away[i] * 0.5f / a.depth;
+	if (m.lamp) {
+		LampMatrix(cb.mViewProj.m);
+		memcpy(cb.camPosDn, m.lamp->at, 12);
+	} else {
+		const SunArea &a = m.area[slot];
+		for (int i = 0; i < 3; ++i) {
+			float *row = &cb.mViewProj.m[i][0];
+			row[0] = a.axes.right[i] / a.half;
+			row[1] = a.axes.up[i] / a.half;
+			row[2] = a.axes.away[i] * 0.5f / a.depth;
+		}
+		cb.mViewProj._43 = 0.5f;
+		cb.mViewProj._44 = 1.0f;
+		memcpy(cb.camPosDn, a.centre, 12);
 	}
-	cb.mViewProj._43 = 0.5f;
-	cb.mViewProj._44 = 1.0f;
-	memcpy(cb.camPosDn, a.centre, 12);
 	cb.sunDirFlags[3]  = m_motionInvalid[m_ringIdx] ? -1.0f : 0.0f;
 	cb.motionParams[0] = backAlpha;
 	cb.motionParams[1] = cb.motionParams[2] = cb.motionParams[3] = 1.0f;
@@ -302,7 +216,7 @@ void RetainedGpuRenderer::DrawSunRuns(SunMap &m, uint32_t slot, uint32_t most, b
 	if (m.next >= m.runs.size()) return;
 	const D3D11_VIEWPORT vp{ 0, 0, static_cast<float>(m.size), static_cast<float>(m.size), 0, 1 };
 	m_ctx->RSSetViewports(1, &vp);
-	m_ctx->RSSetState(s.rs);
+	m_ctx->RSSetState(m.lamp ? s.lamps.rs : s.rs);
 	m_ctx->OMSetDepthStencilState(s.ds, 0);
 	ID3D11Buffer *vbs[2] = { m_megaVb, m_identIdsVb };
 	const UINT strides[2] = { sizeof(CanonicalRigidVertex), sizeof(uint32_t) }, offsets[2] = { 0, 0 };
@@ -350,15 +264,21 @@ void RetainedGpuRenderer::SortSunBatches(bool movers)
 			const int at = m.building ? static_cast<int>(m.Back()) : m.front;
 			if (at < 0 || m.area[at].Touches(sphere)) { m.dirty = true; m.retries = 0u; }
 		}
+		for (LampSlots::Slot &l : s.lamps.slots.slot) if (l.Touches(sphere)) { l.dirty = true; l.retries = 0u; }
 	};
 	SunDraw  cur{};
 	bool     has = false, curStill = false;
 	uint32_t curMotion = 0u;
+	const auto matters = [&](const float *sphere) {
+		if (s.casting && s.moving.area[0].Touches(sphere)) return true;
+		for (const LampSlots::Slot &l : s.lamps.slots.slot) if (l.Touches(sphere)) return true;
+		return false;
+	};
 	const auto flush = [&] {
 		if (!has) return;
 		has = false;
 		if (curStill) s.set.See(cur, changed);
-		else if (movers && s.movers.size() < kSunMovingMax && s.moving.area[0].Touches(cur.sphere)) {
+		else if (movers && s.movers.size() < kSunMovingMax && matters(cur.sphere)) {
 			s.movers.push_back(cur);
 			s.moverMotion.push_back(curMotion);
 		}
@@ -390,15 +310,29 @@ void RetainedGpuRenderer::PrepareSunTick()
 	SunState &s = *m_sun;
 	const SunClock clock(s.spent, s.longest);
 	s.prepared = true;
-	s.ready = false;
+	s.ready = s.sunReady = s.lampsReady = false;
 	if (!s.hasEnv) return;
-	s.power = SunShadowPower(s.env.sunDir, s.env.sunColor, s.env.dnBalance);
-	// The rooms of the game float high above the map, no sun shines into them.
-	if (s.env.camPos[2] > 900.0f || !MakeSunAxes(s.env.sunDir, s.axes)) s.power = 0.0f;
-	if (s.power <= 0.0f) {
-		s.set.Clear(); s.lostIndices.clear(); s.lostBases.clear(); s.batches.clear();
+	// The rooms of the game float high above the map, neither the sun nor the moon shines into them.
+	const bool outside = !(s.env.camPos[2] > 900.0f), moon = s.env.dnBalance >= kMoonFrom;
+	s.power = moon ? 0.0f : SunShadowPower(s.env.sunDir, s.env.sunColor, 2.0f * s.env.dnBalance);
+	if (moon != s.moon) {
+		s.moon = moon; s.moonFade = 0.0f;
 		for (SunMap &m : s.still) { m.front = -1; m.building = false; m.dirty = true; }
-		return;
+	}
+	s.casting = outside && (moon || s.power > 0.0f) && MakeSunAxes(moon ? kMoonWay : s.env.sunDir, s.axes);
+	if (moon && s.casting) {
+		// The light changes softly once the maps are there.
+		if (s.still[0].front >= 0 && s.still[1].front >= 0) s.moonFade = (std::min)(1.0f, s.moonFade + 1.0f / 60.0f);
+		s.power = s.moonFade * MoonShadowPower(s.env.dnBalance);
+	}
+	if (!s.casting) s.power = s.moonFade = 0.0f;
+	TickLamps();
+	if (!s.casting) {
+		for (SunMap &m : s.still) { m.front = -1; m.building = false; m.dirty = true; }
+		if (!s.lamps.slots.Any()) {
+			s.set.Clear(); s.lostIndices.clear(); s.lostBases.clear(); s.batches.clear();
+			return;
+		}
 	}
 
 	if (!s.lostIndices.empty() || !s.lostBases.empty()) {
@@ -413,32 +347,40 @@ void RetainedGpuRenderer::PrepareSunTick()
 		s.lostIndices.clear(); s.lostBases.clear();
 	}
 
-	SunArea &area = s.moving.area[0];
-	area.axes = s.axes; area.half = s.moving.half; area.depth = kSunDepth;
-	// The map lies ahead of the camera: behind it only what can throw a shadow into the picture matters.
-	const float ahead = (s.env.proj._34 < 0.0f ? -kSunMovingAhead : kSunMovingAhead);
-	const float middle[3] = { s.env.camPos[0] + ahead * s.env.view._13, s.env.camPos[1] + ahead * s.env.view._23, s.env.camPos[2] + ahead * s.env.view._33 };
-	SnapSunCentre(s.axes, middle, 2.0f * area.half / static_cast<float>(s.moving.size), area.centre);
+	if (s.casting) {
+		SunArea &area = s.moving.area[0];
+		area.axes = s.axes; area.half = s.moving.half; area.depth = kSunDepth;
+		// The map lies ahead of the camera: behind it only what can throw a shadow into the picture matters.
+		const float ahead = (s.env.proj._34 < 0.0f ? -kSunMovingAhead : kSunMovingAhead);
+		const float middle[3] = { s.env.camPos[0] + ahead * s.env.view._13, s.env.camPos[1] + ahead * s.env.view._23, s.env.camPos[2] + ahead * s.env.view._33 };
+		SnapSunCentre(s.axes, middle, 2.0f * area.half / static_cast<float>(s.moving.size), area.centre);
+	}
 	s.movers.clear(); s.moverMotion.clear();
 	SortSunBatches(true);
-
-	m_sunPtrs.clear();
-	for (const SunDraw &d : s.movers) m_sunPtrs.push_back(&d);
-	FillSunMap(s.moving, s.moverMotion.data());
 	s.moversMost = (std::max)(s.moversMost, static_cast<uint32_t>(s.movers.size()));
-	s.movingAny = !s.moving.runs.empty() || m_cachedSkinCount > 0u;
-	s.ready = s.still[0].front >= 0 && s.still[1].front >= 0 && UploadSunFrame();
+
+	s.movingAny = false;
+	if (s.casting) {
+		m_sunPtrs.clear();
+		for (const SunDraw &d : s.movers) m_sunPtrs.push_back(&d);
+		FillSunMap(s.moving, s.moverMotion.data());
+		s.movingAny = !s.moving.runs.empty() || m_cachedSkinCount > 0u;
+	}
+	FillLampMovers();
+	s.ready = UploadSunFrame();
 }
 
 // What the light shader needs to know to read the maps.
 bool RetainedGpuRenderer::UploadSunFrame()
 {
 	SunState &s = *m_sun;
+	s.sunReady = s.casting && s.still[0].front >= 0 && s.still[1].front >= 0;
+	s.lampsReady = s.lamps.slots.Shown();
+	if (!s.sunReady && !s.lampsReady) return false;
 	SunShadowCb cb{};
 	const SunMap *maps[3] = { &s.still[0], &s.still[1], &s.moving };
-	for (int k = 0; k < 3; ++k) {
+	for (int k = 0; k < 3 && s.sunReady; ++k) {
 		const int at = k < 2 ? maps[k]->front : 0;
-		if (at < 0) return false;
 		const SunArea &a = maps[k]->area[at];
 		SunShadowCb::Map &o = cb.map[k];
 		for (int i = 0; i < 3; ++i) {
@@ -452,10 +394,19 @@ bool RetainedGpuRenderer::UploadSunFrame()
 		o.away[3]   = 1.0f / static_cast<float>(maps[k]->size);
 		o.centre[3] = 2.0f * a.half / static_cast<float>(maps[k]->size);
 	}
-	memcpy(cb.sun, s.axes.away, 12);
-	cb.sun[3]  = s.power;
+	if (s.sunReady) { memcpy(cb.sun, s.axes.away, 12); cb.sun[3] = s.power; }
 	cb.misc[0] = kSunEnd;
 	cb.misc[1] = s.movingAny ? 1.0f : 0.0f;
+	cb.misc[2] = s.lampsReady ? 1.0f : 0.0f;
+	cb.misc[3] = s.sunReady && s.moon ? 1.0f : 0.0f;
+	for (uint32_t k = 0; k < kShadowLamps; ++k) {
+		const LampSlots::Slot &l = s.lamps.slots.slot[k];
+		cb.lampIndex[k] = l.Used() ? l.index : 0xFFFFFFFFu;
+		memcpy(cb.lampAt[k], l.at, 12);
+		cb.lampAt[k][3] = l.level;
+		cb.lampMoves[k] = s.lamps.moves[k] ? 1.0f : 0.0f;
+	}
+	cb.lampMap[0] = kLampWide; cb.lampMap[1] = kLampDepthA; cb.lampMap[2] = kLampDepthB; cb.lampMap[3] = kLampNear;
 	D3D11_MAPPED_SUBRESOURCE ms{};
 	if (FAILED(m_ctx->Map(s.frameCb, 0, D3D11_MAP_WRITE_DISCARD, 0, &ms))) return false;
 	if (ms.pData) memcpy(ms.pData, &cb, sizeof(cb));
@@ -469,63 +420,72 @@ bool RetainedGpuRenderer::DrawSunMovers()
 	SunState &s = *m_sun;
 	if (!m_curIsReplay && !s.prepared) PrepareSunTick();
 	if (!s.ready) return false;
-	if (!s.movingAny) return true;
 	// A recorded list may not map: its view is written before the list is played.
-	if (m_recordingReplayCl) s.recorded = true;
-	else if (!UploadSunView(m_ctx, s.moving, 0u, m_subTickBackAlpha)) return true;
-	s.moving.next = 0;
-	DrawSunRuns(s.moving, 0u, 0xFFFFFFFFu, true);
-	s.moving.next = 0;
-
-	if (m_frameCacheValid && m_cachedSkinCount && m_skinVb && m_skinIb && m_drawSrv[m_ringIdx] && m_boneSrv[m_ringIdx]) {
-		const D3D11_VIEWPORT vp{ 0, 0, static_cast<float>(kSunMovingSize), static_cast<float>(kSunMovingSize), 0, 1 };
-		m_ctx->RSSetViewports(1, &vp);
-		m_ctx->RSSetState(s.rs);
-		m_ctx->OMSetDepthStencilState(s.ds, 0);
-		ID3D11Buffer *vbs[2] = { m_skinVb, m_identIdsVb };
-		const UINT strides[2] = { sizeof(CanonicalSkinnedVertex), sizeof(uint32_t) }, offsets[2] = { 0, 0 };
-		m_ctx->IASetInputLayout(m_shaders.ilSkinned);
-		m_ctx->IASetVertexBuffers(0, 2, vbs, strides, offsets);
-		m_ctx->IASetIndexBuffer(m_skinIb, DXGI_FORMAT_R32_UINT, 0);
-		m_ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-		ID3D11ShaderResourceView *srvs[2] = { m_drawSrv[m_ringIdx], m_boneSrv[m_ringIdx] };
-		m_ctx->VSSetShader(m_shaders.vsSkinned, nullptr, 0);
-		m_ctx->VSSetConstantBuffers(0, 1, &s.moving.cb);
-		m_ctx->VSSetShaderResources(0, 2, srvs);
-		if (m_motionSrv[m_ringIdx]) m_ctx->VSSetShaderResources(7, 1, &m_motionSrv[m_ringIdx]);
-		m_ctx->PSSetShader(nullptr, nullptr, 0);
-		uint32_t bucket = TexArrayHandle::kInvalidBucket;
-		bool holes = false, firstHoles = true;
-		// A recorded list draws the player in the pose of the moment, each part from a slot of its own, in this same order.
-		const bool live = m_recordingReplayCl && m_clLocalPedDrawCount && m_localPedDrawSrv && m_localPedBoneSrv;
-		ID3D11ShaderResourceView *liveSrvs[2] = { m_localPedDrawSrv, m_localPedBoneSrv };
-		uint32_t slot = 0u;
-		for (size_t b = 0; b < m_cachedSkinCount; ++b) {
-			for (const SkinnedInstRun &r : m_cachedSkinned[b].runs) {
-				if (!r.indexCount || !r.instanceCount) continue;
-				const uint32_t own = (live && r.isLocalPed) ? slot++ : 0xFFFFFFFFu;
-				if (!r.zWrite || (r.boundSphere[3] > 0.0f && !s.moving.area[0].Touches(r.boundSphere))) continue;
-				const bool want = r.hasAlphaTest != 0u && r.bucketId != TexArrayHandle::kInvalidBucket;
-				if (want) {
-					if (!holes || r.bucketId != bucket) BindSunHoles(s.moving.cb, r.bucketId, !holes || firstHoles);
-					bucket = r.bucketId; holes = true; firstHoles = false;
-				} else if (holes) {
-					m_ctx->PSSetShader(nullptr, nullptr, 0);
-					holes = false;
-				}
-				if (own < m_clLocalPedDrawCount) {
-					m_ctx->VSSetShaderResources(0, 2, liveSrvs);
-					m_ctx->DrawIndexedInstanced(r.indexCount, 1u, r.indexStart, static_cast<INT>(r.baseVertex), own);
-					m_ctx->VSSetShaderResources(0, 2, srvs);
-				} else {
-					m_ctx->DrawIndexedInstanced(r.indexCount, r.instanceCount, r.indexStart, static_cast<INT>(r.baseVertex), r.startInstance);
-				}
-				++s.runsDrawn; ++m_frameDrawCalls;
-			}
+	if (s.sunReady && s.movingAny) {
+		if (m_recordingReplayCl) s.recorded = true;
+		if (m_recordingReplayCl || UploadSunView(m_ctx, s.moving, 0u, m_subTickBackAlpha)) {
+			s.moving.next = 0;
+			DrawSunRuns(s.moving, 0u, 0xFFFFFFFFu, true);
+			s.moving.next = 0;
+			DrawSunSkins(s.moving, 0xFFFFFFFFu);
 		}
 	}
+	if (s.lampsReady) DrawLampMovers();
 	FinishSunPass();
 	return true;
+}
+
+// People: a map gets those that stand in it, `most` drawings at the most.
+void RetainedGpuRenderer::DrawSunSkins(SunMap &m, uint32_t most)
+{
+	SunState &s = *m_sun;
+	if (!(m_frameCacheValid && m_cachedSkinCount && m_skinVb && m_skinIb && m_drawSrv[m_ringIdx] && m_boneSrv[m_ringIdx])) return;
+	const D3D11_VIEWPORT vp{ 0, 0, static_cast<float>(m.size), static_cast<float>(m.size), 0, 1 };
+	m_ctx->RSSetViewports(1, &vp);
+	m_ctx->RSSetState(m.lamp ? s.lamps.rs : s.rs);
+	m_ctx->OMSetDepthStencilState(s.ds, 0);
+	ID3D11Buffer *vbs[2] = { m_skinVb, m_identIdsVb };
+	const UINT strides[2] = { sizeof(CanonicalSkinnedVertex), sizeof(uint32_t) }, offsets[2] = { 0, 0 };
+	m_ctx->IASetInputLayout(m_shaders.ilSkinned);
+	m_ctx->IASetVertexBuffers(0, 2, vbs, strides, offsets);
+	m_ctx->IASetIndexBuffer(m_skinIb, DXGI_FORMAT_R32_UINT, 0);
+	m_ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+	ID3D11ShaderResourceView *srvs[2] = { m_drawSrv[m_ringIdx], m_boneSrv[m_ringIdx] };
+	m_ctx->VSSetShader(m_shaders.vsSkinned, nullptr, 0);
+	m_ctx->VSSetConstantBuffers(0, 1, &m.cb);
+	m_ctx->VSSetShaderResources(0, 2, srvs);
+	if (m_motionSrv[m_ringIdx]) m_ctx->VSSetShaderResources(7, 1, &m_motionSrv[m_ringIdx]);
+	m_ctx->PSSetShader(nullptr, nullptr, 0);
+	uint32_t bucket = TexArrayHandle::kInvalidBucket;
+	bool holes = false, firstHoles = true;
+	// A recorded list draws the player in the pose of the moment, each part from a slot of its own, in this same order.
+	const bool live = m_recordingReplayCl && m_clLocalPedDrawCount && m_localPedDrawSrv && m_localPedBoneSrv;
+	ID3D11ShaderResourceView *liveSrvs[2] = { m_localPedDrawSrv, m_localPedBoneSrv };
+	uint32_t slot = 0u;
+	for (size_t b = 0; b < m_cachedSkinCount; ++b) {
+		for (const SkinnedInstRun &r : m_cachedSkinned[b].runs) {
+			if (!r.indexCount || !r.instanceCount) continue;
+			const uint32_t own = (live && r.isLocalPed) ? slot++ : 0xFFFFFFFFu;
+			if (!r.zWrite || (r.boundSphere[3] > 0.0f && !m.Touches(r.boundSphere))) continue;
+			if (!most--) return;
+			const bool want = r.hasAlphaTest != 0u && r.bucketId != TexArrayHandle::kInvalidBucket;
+			if (want) {
+				if (!holes || r.bucketId != bucket) BindSunHoles(m.cb, r.bucketId, !holes || firstHoles);
+				bucket = r.bucketId; holes = true; firstHoles = false;
+			} else if (holes) {
+				m_ctx->PSSetShader(nullptr, nullptr, 0);
+				holes = false;
+			}
+			if (own < m_clLocalPedDrawCount) {
+				m_ctx->VSSetShaderResources(0, 2, liveSrvs);
+				m_ctx->DrawIndexedInstanced(r.indexCount, 1u, r.indexStart, static_cast<INT>(r.baseVertex), own);
+				m_ctx->VSSetShaderResources(0, 2, srvs);
+			} else {
+				m_ctx->DrawIndexedInstanced(r.indexCount, r.instanceCount, r.indexStart, static_cast<INT>(r.baseVertex), r.startInstance);
+			}
+			++s.runsDrawn; ++m_frameDrawCalls;
+		}
+	}
 }
 
 void RetainedGpuRenderer::FinishSunPass()
@@ -542,8 +502,8 @@ bool RetainedGpuRenderer::UpdateSunMaps()
 	if (!m_sun) return false;
 	SunState &s = *m_sun;
 	if (!s.prepared) PrepareSunTick();
-	lighting::SetSunShown(s.ready && s.power > 0.5f);
-	if (!s.hasEnv || s.power <= 0.0f) return false;
+	lighting::SetSunShown(s.sunReady && s.power > 0.5f);
+	if (!s.hasEnv || (!s.casting && !s.lamps.slots.Any())) return false;
 	if (++s.ticks >= 3600u) LogSun();
 	const SunClock clock(s.spent, s.longest);
 	if (!s.batches.empty()) SortSunBatches(false); // what came after the picture was lit
@@ -561,13 +521,14 @@ bool RetainedGpuRenderer::UpdateSunMaps()
 		const float x = p[0] * vp._11 + p[1] * vp._21 + p[2] * vp._31 + vp._41, y = p[0] * vp._12 + p[1] * vp._22 + p[2] * vp._32 + vp._42;
 		return fabsf(x) < 0.95f * w && fabsf(y) < 0.95f * w;
 	};
-	s.set.EndTick(s.env.camPos, kSunKeep, inPicture, [&](const float *sphere) {
+	s.set.EndTick(s.env.camPos, s.casting ? kSunKeep : kLampKeep, inPicture, [&](const float *sphere) {
+		for (LampSlots::Slot &l : s.lamps.slots.slot) if (l.Touches(sphere)) { l.dirty = true; l.retries = 0u; }
 		for (SunMap &m : s.still) if (m.front < 0 || m.area[m.front].Touches(sphere)) { m.dirty = true; m.retries = 0u; }
 	});
 
 	bool drew = false, flipped = false;
 	uint32_t left = kSunRunsPerTick;
-	for (int k = 0; k < 2; ++k) {
+	for (int k = 0; k < 2 && s.casting; ++k) {
 		SunMap &m = s.still[k];
 		size_t from = m.building ? m.next : 0u;
 		++m.waited;
@@ -609,8 +570,9 @@ bool RetainedGpuRenderer::UpdateSunMaps()
 		}
 		if (!left) break;
 	}
+	drew = UpdateLamps() || drew;
 	if (drew) FinishSunPass();
-	if (flipped) s.ready = s.still[0].front >= 0 && s.still[1].front >= 0 && UploadSunFrame();
+	if (flipped) s.ready = UploadSunFrame();
 	return drew;
 }
 
@@ -620,32 +582,39 @@ void RetainedGpuRenderer::LogSun()
 	LARGE_INTEGER hz{};
 	QueryPerformanceFrequency(&hz);
 	const double ms = hz.QuadPart > 0 ? 1000.0 / static_cast<double>(hz.QuadPart) : 0.0;
-	LogInfo("SUN: kept=%u moving=%u drawings=%u maps near=%u far=%u runs=%u/%u without a picture=%u, %.2f ms a tick, longest %.1f",
+	LogInfo("SUN: kept=%u moving=%u drawings=%u maps near=%u far=%u runs=%u/%u without a picture=%u, lamps=%u, %.2f ms a tick, longest %.1f",
 	        static_cast<uint32_t>(s.set.All().size()), s.moversMost, s.runsDrawn, s.builds[0], s.builds[1],
-	        static_cast<uint32_t>(s.still[0].runs.size()), static_cast<uint32_t>(s.still[1].runs.size()), s.still[1].bare,
+	        static_cast<uint32_t>(s.still[0].runs.size()), static_cast<uint32_t>(s.still[1].runs.size()), s.still[1].bare, s.lamps.builds,
 	        static_cast<double>(s.spent) * ms / s.ticks, static_cast<double>(s.longest) * ms);
 	s.ticks = s.runsDrawn = s.builds[0] = s.builds[1] = s.moversMost = 0u;
 	s.spent = s.longest = 0;
+	s.lamps.builds = 0u;
 }
 
 bool RetainedGpuRenderer::UploadRecordedSunView(ID3D11DeviceContext *ctx, float backAlpha)
 {
-	return !m_sun || !m_sun->recorded || UploadSunView(ctx, m_sun->moving, 0u, backAlpha);
+	if (!m_sun) return true;
+	SunState &s = *m_sun;
+	if (s.recorded && !UploadSunView(ctx, s.moving, 0u, backAlpha)) return false;
+	for (uint32_t k = 0; k < kShadowLamps; ++k)
+		if (s.lamps.recorded[k] && !UploadSunView(ctx, s.lamps.moving[k], 0u, backAlpha)) return false;
+	return true;
 }
 
 void RetainedGpuRenderer::BindSunShadows(bool on)
 {
-	ID3D11ShaderResourceView *srvs[3] = {};
+	ID3D11ShaderResourceView *srvs[5] = {};
 	ID3D11Buffer *cb = nullptr;
 	if (on && m_sun && m_sun->ready) {
 		SunState &s = *m_sun;
-		srvs[0] = s.still[0].srv[s.still[0].front]; srvs[1] = s.still[1].srv[s.still[1].front]; srvs[2] = s.moving.srv[0];
+		if (s.sunReady) { srvs[0] = s.still[0].srv[s.still[0].front]; srvs[1] = s.still[1].srv[s.still[1].front]; srvs[2] = s.moving.srv[0]; }
+		if (s.lampsReady) { srvs[3] = s.lamps.srv[0]; srvs[4] = s.lamps.srv[1]; }
 		cb = s.frameCb;
 		ID3D11SamplerState *smp[2] = { s.compare, s.point };
 		m_ctx->PSSetSamplers(kSunSamplerSlot, 2, smp);
 	}
 	m_ctx->PSSetConstantBuffers(kSunCbSlot, 1, &cb);
-	m_ctx->PSSetShaderResources(kSunMapSlot, 3, srvs);
+	m_ctx->PSSetShaderResources(kSunMapSlot, 5, srvs);
 }
 
 } // namespace mc::gfx

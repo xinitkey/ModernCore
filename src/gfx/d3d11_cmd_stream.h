@@ -8,6 +8,7 @@
 #include "hbao_pass.h"
 #include "sky_frame.h"
 #include "light_frame.h"
+#include "lamps.h"
 #include "stream_freq_map.h"
 #include "retained_gpu.h"
 #include "texture_device_loss.h"
@@ -784,13 +785,14 @@ private:
 		LightEnvironment env{};
 		float fogEnd = 0;
 		uint32_t w = 0, h = 0, sky = 0;
+		HaloSet halos{};
 	};
 	bool UploadLighting(const LightView &frame, const D3DMATRIX *live, float scale, uint32_t &maps);
 	bool PrepareLighting(DXGI_FORMAT format, bool msaa);
 	bool DrawLighting(const FrameCmdBuffer &buf, const MainTargetInfo &info, const D3DMATRIX *live, float scale);
 	void BindLightingSources(const FrameCmdBuffer &buf);
 	void ReleaseLighting();
-	void BeginSunTick(const MainTargetInfo &info);
+	void BeginSunTick(const FrameCmdBuffer &buf, const MainTargetInfo &info);
 	void EndSunTick();
 	bool m_lightActive = false, m_clLightActive = false;
 	bool m_lightFailed = false;

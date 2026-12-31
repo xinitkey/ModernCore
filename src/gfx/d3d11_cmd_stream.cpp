@@ -196,7 +196,7 @@ bool D3D11Executor::ExecuteFrame(const FrameCmdBuffer &buf, bool isReplay,
 		mtInfo = AnalyzeMainTarget(buf, mainRtv, mainColorRes, !isReplay);
 		if (!isReplay) { m_cachedMtInfo = mtInfo; m_cachedMtSeq = buf.FrameSeq(); m_cachedMtRtv = mainRtv; m_cachedMtAoActive = (m_lightActive || g_cfg.ambientOcclusion > 0u || (m_skyRequest & 255u)); }
 	}
-	if (!isReplay && !keepReplay) BeginSunTick(mtInfo);
+	if (!isReplay && !keepReplay) BeginSunTick(buf, mtInfo);
 	const bool effReusesOff = mtInfo.reusesOffscreenRt && !(isReplay && mtInfo.smallOffReuseOk);
 	const bool effBindsMain2 = (isReplay && !effReusesOff) ? mtInfo.replayBindsMainAsSrv : mtInfo.bindsMainAsSrv;
 	// Direct-to-Backbuffer on Sim & Replay: when the frame overwrites 100% of mainRT first (color clear or Z-clear + opaque skybox)
