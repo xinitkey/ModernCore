@@ -1,5 +1,6 @@
 // Copyright (c) 2026 Softik Inquisitor (https://t.me/softik_inquisitor). SPDX-License-Identifier: CC-BY-NC-SA-4.0 (see LICENSE).
 #include "d3d11_presenter.h"
+#include "../core/cursor_state.h"
 #include "pipeline_warmup.h"
 #include "dxgi_swapchain_create.h"
 #include "gpu_memory.h"
@@ -789,12 +790,8 @@ void D3D11Presenter::PresentBackbuffer(ID3D11ShaderResourceView *colorSrv, bool 
 		const bool forcePoll = m_cursorCheckDue.exchange(false, std::memory_order_acq_rel);
 		if (forcePoll || !m_osCursorState.initialized || (nowMs - m_lastCursorCheckMs >= m_osCursorState.PollIntervalMs())) {
 			m_lastCursorCheckMs = nowMs;
-			CURSORINFO ci{};
-			ci.cbSize = sizeof(ci);
-			const bool ok = (GetCursorInfo(&ci) != FALSE);
-			const bool showing = ok && ((ci.flags & CURSOR_SHOWING) != 0);
-			const uintptr_t handle = ok ? reinterpret_cast<uintptr_t>(ci.hCursor) : 0u;
-			m_shouldBlitCursor = m_osCursorState.Update(ok, showing, handle);
+			const CursorState cursor = ReadCursorState();
+			m_shouldBlitCursor = m_osCursorState.Update(cursor.ok, cursor.showing, reinterpret_cast<uintptr_t>(cursor.shape));
 		}
 		if (m_shouldBlitCursor) {
 			ID3D11ShaderResourceView *cSrv = nullptr;

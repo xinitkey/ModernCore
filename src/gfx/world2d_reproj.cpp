@@ -1,5 +1,6 @@
 // Copyright (c) 2026 Softik Inquisitor (https://t.me/softik_inquisitor). SPDX-License-Identifier: CC-BY-NC-SA-4.0 (see LICENSE).
 #include "world2d_reproj.h"
+#include "../core/cursor_state.h"
 #include "world2d_cluster_merge.h"
 #include "d3d11_cmd_stream.h"
 #include "d3d_util.h"
@@ -166,9 +167,8 @@ void World2DReproj::ClearFrame()
 void World2DReproj::BeginSimFrame(const CmdWorld2DAnchors *cmd, const World2DAnchor *anchors, uint32_t count)
 {
 	m_moonLayers = {};
-	CURSORINFO ci{ sizeof(ci) };
 	if (!cmd || !m_tagVb || !m_cbDelta || !m_cbIdent || cmd->vpW == 0u || cmd->vpH == 0u ||
-	    (GetCursorInfo(&ci) && (ci.flags & CURSOR_SHOWING) != 0u)) {
+	    ReadCursorState().showing) {
 		ClearFrame();
 		return;
 	}

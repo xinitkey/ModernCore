@@ -1,5 +1,6 @@
 // Copyright (c) 2026 Softik Inquisitor (https://t.me/softik_inquisitor). SPDX-License-Identifier: CC-BY-NC-SA-4.0 (see LICENSE).
 #include "decoupled_loop.h"
+#include "../core/cursor_state.h"
 #include "renderer_opt.h"
 #include "subtick_engine.h"
 #include "../core/config.h"
@@ -676,8 +677,9 @@ void DecoupledLoop::PaceBeforeTimerUpdate()
 		const bool     camRot     = mc::input::Camera1000Hz::Instance().LastSimTickRotated();
 		const bool     camAllowed = mc::input::Camera1000Hz::Instance().LastSubTickAllowed();
 		const bool     camIgnored = mc::input::Camera1000Hz::Instance().LastMouseIgnored();
-		POINT curPt{};
-		if (GetCursorPos(&curPt)) {
+		const CursorState cursor = ReadCursorState();
+		const POINT curPt = cursor.at;
+		if (cursor.ok) {
 			RECT wr{};
 			bool awayFromCenter = false;
 			HWND fg = GetForegroundWindow();
@@ -697,8 +699,7 @@ void DecoupledLoop::PaceBeforeTimerUpdate()
 		}
 		uint8_t menuActive = 0u, padDisabled = 0u;
 		ReadMenuAndPadDisabledFast(menuActive, padDisabled);
-		CURSORINFO ci{}; ci.cbSize = sizeof(ci);
-		const bool osCursor = (GetCursorInfo(&ci) != FALSE && (ci.flags & CURSOR_SHOWING) != 0 && ci.hCursor != nullptr);
+		const bool osCursor = cursor.Visible();
 		const bool cursorOn = osCursor || (nowUi < s_curBoostUntil);
 		mc::input::Camera1000Hz::Instance().SetUiCursorActive(osCursor);
 		const bool sampUi    = mc::SampIsUiActive();
@@ -709,9 +710,7 @@ void DecoupledLoop::PaceBeforeTimerUpdate()
 			if (uiHz > hz) hz = uiHz;
 		}
 	} else {
-		CURSORINFO ci{}; ci.cbSize = sizeof(ci);
-		const bool osCursor = (GetCursorInfo(&ci) != FALSE && (ci.flags & CURSOR_SHOWING) != 0 && ci.hCursor != nullptr);
-		mc::input::Camera1000Hz::Instance().SetUiCursorActive(osCursor || mc::IsGtaInputLocked());
+		mc::input::Camera1000Hz::Instance().SetUiCursorActive(ReadCursorState().Visible() || mc::IsGtaInputLocked());
 	}
 	const uint32_t subRenderHz = GetSubtickRenderHz();
 	const uint32_t periodHz    = (subRenderHz > 0u) ? subRenderHz : hz;

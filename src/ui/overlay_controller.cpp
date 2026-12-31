@@ -1,5 +1,6 @@
 // Copyright (c) 2026 Softik Inquisitor (https://t.me/softik_inquisitor). SPDX-License-Identifier: CC-BY-NC-SA-4.0 (see LICENSE).
 #include "overlay_controller.h"
+#include "../core/cursor_state.h"
 #include "../core/version.h"
 #include "overlay_model.h"
 #include "numeric_edit.h"
@@ -95,9 +96,7 @@ bool IsCursorVisibleNow()
 {
 	if (UiIsMenuOpen()) return true;
 	if (IsExternalUiActive()) return true;
-	CURSORINFO ci{};
-	ci.cbSize = sizeof(ci);
-	return GetCursorInfo(&ci) && ((ci.flags & CURSOR_SHOWING) != 0) && (ci.hCursor != nullptr);
+	return ReadCursorState().Visible();
 }
 
 void SetDiMouseAcquired(bool acquire)

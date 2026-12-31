@@ -1,5 +1,6 @@
 // Copyright (c) 2026 Softik Inquisitor (https://t.me/softik_inquisitor). SPDX-License-Identifier: CC-BY-NC-SA-4.0 (see LICENSE).
 #include "raw_input_thread.h"
+#include "../core/cursor_state.h"
 #include "../core/debug_session.h"
 #include "../core/debug_session_cam_deep.h"
 #include "../core/gta_addrs.h"
@@ -86,9 +87,7 @@ bool RawInputThread::IsOsCursorVisible() const
 	const uint32_t prevMs = m_lastCurCheckMs.load(std::memory_order_relaxed);
 	if (prevMs != 0u && static_cast<uint32_t>(nowMs - prevMs) < 16u)
 		return m_cachedOsCursor.load(std::memory_order_relaxed);
-	CURSORINFO ci{};
-	ci.cbSize = sizeof(ci);
-	const bool vis = GetCursorInfo(&ci) && ((ci.flags & CURSOR_SHOWING) != 0) && (ci.hCursor != nullptr);
+	const bool vis = ReadCursorState().Visible();
 	m_cachedOsCursor.store(vis, std::memory_order_relaxed);
 	m_lastCurCheckMs.store(nowMs ? nowMs : 1u, std::memory_order_relaxed);
 	return vis;
