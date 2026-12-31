@@ -492,8 +492,8 @@ float4 relight(float2 pixel,bool ms)
 	}
 	// By night the same with the moon: the sky of the chosen picture colours everything, the moon draws the shadows.
 	[branch] if(moon>0.) {
-		float3 dome=lerp(float3(.47,.46,.48),lerp(float3(.55,.63,.78),fill*.86,skyTint.w),skyWeight);
-		float3 beam=lerp(float3(.74,.86,1.06),fill,skyTint.w*.5);
+		float3 dome=lerp(float3(.47,.46,.48),lerp(float3(.55,.63,.78),fill*(.77/luminance(fill)),saturate(1.35*skyTint.w)),skyWeight);
+		float3 beam=lerp(float3(.74,.86,1.06),fill*(.86/luminance(fill)),saturate(.9*skyTint.w));
 		lit=lerp(lit,diffuse*(.92*dome*(1.-.5*bounce.a)+1.5*beam*nl*shade),moon);
 	}
 	lit+=hemi*(.012-.008*night)*skyWeight*(.16+.84*saturate(brightness*5.));
