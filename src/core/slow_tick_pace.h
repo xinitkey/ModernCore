@@ -19,6 +19,7 @@ public:
 	static constexpr Limits   kStopsOnly{ 8u, 8u, 24u }; // what one feels as a stop, for a watcher that is always there
 	static constexpr uint32_t kLooksPerPart   = 6u;
 	static constexpr uint32_t kPartsPerMinute = 12u; // loading screens are slow all the time
+	static constexpr uint32_t kQuietMs        = 5000u; // and over once ticks went by quickly for so long: what comes then is play
 
 	enum class Step : uint8_t { Rest, Look, Report };
 
@@ -36,9 +37,12 @@ public:
 			m_begun   = true;
 			return looked ? Step::Report : Step::Rest;
 		}
-		if (nowMs - m_startMs < m_limits.slowMs || m_looks == kLooksPerPart) return Step::Rest;
+		if (nowMs - m_startMs < m_limits.slowMs) return Step::Rest;
+		const bool quiet = nowMs - m_lastSlowMs >= kQuietMs;
+		m_lastSlowMs = nowMs;
+		if (m_looks == kLooksPerPart) return Step::Rest;
 		if (m_looks == 0u) {
-			if (nowMs - m_minuteMs >= 60000u) {
+			if (quiet || nowMs - m_minuteMs >= 60000u) {
 				m_minuteMs    = nowMs;
 				m_minuteParts = 0u;
 			}
@@ -54,7 +58,7 @@ public:
 
 private:
 	Limits   m_limits;
-	uint32_t m_parts = 0u, m_startMs = 0u, m_partMs = 0u, m_looks = 0u, m_minuteMs = 0u, m_minuteParts = 0u;
+	uint32_t m_parts = 0u, m_startMs = 0u, m_partMs = 0u, m_looks = 0u, m_minuteMs = 0u, m_minuteParts = 0u, m_lastSlowMs = 0u;
 	bool     m_begun = false;
 };
 

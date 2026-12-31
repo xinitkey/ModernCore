@@ -77,6 +77,17 @@ int main()
 	loading.Part(40u);
 	Check(loading.looks > before, "a minute later it goes on");
 
+	Clock played;
+	for (uint32_t i = 0u; i < 100u; ++i) played.Part(40u);
+	const uint32_t loaded = played.looks;
+	for (uint32_t i = 0u; i < 400u; ++i) played.Part(5u);
+	played.Part(40u);
+	Check(played.looks == loaded, "three quick seconds are not the end of the loading");
+	for (uint32_t i = 0u; i < 1100u; ++i) played.Part(5u);
+	played.Part(40u);
+	played.Part(5u);
+	Check(played.looks > loaded, "a stop soon after the loading is seen, the loading does not use up the minute");
+
 	Clock stops{ SlowTickPace(SlowTickPace::kStopsOnly) };
 	for (uint32_t i = 0u; i < 100u; ++i) stops.Part(16u);
 	Check(stops.looks == 0u, "the watcher that is always there does not mind a slow tick");
