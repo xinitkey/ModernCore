@@ -790,7 +790,7 @@ private:
 	bool UploadLighting(const LightView &frame, const D3DMATRIX *live, float scale, uint32_t &maps);
 	bool PrepareLighting(DXGI_FORMAT format, bool msaa);
 	bool DrawLighting(const FrameCmdBuffer &buf, const MainTargetInfo &info, const D3DMATRIX *live, float scale);
-	void BindLightingSources(const FrameCmdBuffer &buf);
+	bool BindLightingSources(const FrameCmdBuffer &buf); // false = no lamps at all
 	void ReleaseLighting();
 	void BeginSunTick(const FrameCmdBuffer &buf, const MainTargetInfo &info);
 	void EndSunTick();
@@ -801,10 +801,14 @@ private:
 	ID3D11ShaderResourceView *m_lightSrv = nullptr;
 	ID3D11Buffer *m_lightCb = nullptr, *m_lightSources = nullptr;
 	ID3D11BlendState *m_lightBlend = nullptr;
-	ID3D11PixelShader *m_lightPs[2]{};
-	ID3D11PixelShader *m_glowPs = nullptr;
-	ID3D11RenderTargetView *m_glowRtv = nullptr;
-	ID3D11ShaderResourceView *m_glowSrv = nullptr;
+	ID3D11PixelShader *m_lightPs[4]{}; // +1 = MSAA, +2 = there may be lamps, a moon or rain
+	ID3D11PixelShader *m_glowPs[2]{}; // bright spots, the same spread out
+	ID3D11RenderTargetView *m_glowRtv[2]{};
+	ID3D11ShaderResourceView *m_glowSrv[2]{};
+	ID3D11PixelShader *m_softPs[4]{}; // what is worked out at half the size, in the same order
+	ID3D11RenderTargetView *m_softRtv[4]{};
+	ID3D11ShaderResourceView *m_softSrv[4]{};
+	bool m_lightWarm = false; // every shader above has drawn once
 	SkyPose m_skyPose{};
 	bool m_skyVolumeTried = false;
 	uint32_t m_skyRequest = 0, m_clSkyRequest = 0, m_clSkyWidth = 0, m_clSkyHeight = 0;

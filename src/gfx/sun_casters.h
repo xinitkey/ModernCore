@@ -97,6 +97,13 @@ inline bool JoinSunDraw(SunDraw &into, const SunDraw &next)
 	return true;
 }
 
+// Puts the solid drawings first and the same model side by side. Two models may share a key, a run of drawings then ends early.
+inline uint64_t SunSortKey(uint16_t bucket, const SunDraw &d)
+{
+	const uint32_t rest = (d.baseVertex * 0x9E3779B1u) ^ (d.indexCount * 0x85EBCA6Bu);
+	return (static_cast<uint64_t>(0xFFFFu - bucket) << 48) | (static_cast<uint64_t>(d.indexStart) << 16) | (rest >> 16);
+}
+
 // The square a map covers, seen from the sun.
 struct SunArea {
 	SunAxes axes{};
@@ -117,7 +124,7 @@ struct SunArea {
 class SunCasterSet {
 public:
 	static constexpr uint32_t kMax      = 12000u;
-	static constexpr uint8_t  kGoneAfter = 6u; // ticks without a drawing that ought to be in the picture
+	static constexpr uint8_t  kGoneAfter = 3u; // looks at the city without a drawing that ought to be in the picture
 	struct Caster {
 		SunDraw draw;
 		uint8_t missed = 0;

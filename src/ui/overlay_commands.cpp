@@ -104,8 +104,9 @@ void __cdecl hkCmdMc(const char *arg)
 	if (_strnicmp(arg, "light", 5) == 0 && (!arg[5] || arg[5] == ' ' || arg[5] == '\t')) {
 		const char *sub = arg + 5;
 		while (*sub == ' ' || *sub == '\t') ++sub;
-		if (_strnicmp(sub, "shadows", 7) == 0 && (!sub[7] || sub[7] == ' ' || sub[7] == '\t')) {
-			sub += 7;
+		const size_t word = _strnicmp(sub, "shadows", 7) == 0 ? 7u : _strnicmp(sub, "shadow", 6) == 0 ? 6u : 0u;
+		if (word && (!sub[word] || sub[word] == ' ' || sub[word] == '\t')) {
+			sub += word;
 			while (*sub == ' ' || *sub == '\t') ++sub;
 			const int on = lighting::Parse(sub, lighting::Shadows());
 			if (on < 0) {

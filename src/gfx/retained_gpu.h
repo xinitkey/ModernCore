@@ -298,6 +298,7 @@ public:
 	void NoteSunBatch(const RetainedFrameEnv &env, const RetainedDrawSubmit *items, uint32_t count);
 	bool DrawSunMovers();
 	void BindSunShadows(bool on);
+	bool SunNeedsDark() const; // the moon, a lamp or wet asphalt is in the picture
 	bool UpdateSunMaps();
 	bool UploadRecordedSunView(ID3D11DeviceContext *ctx, float backAlpha);
 	void SetLightView(const LightFrame &frame); // the camera of this picture, before the two above

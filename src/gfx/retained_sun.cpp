@@ -106,6 +106,7 @@ void RetainedGpuRenderer::BeginSunTick(const float *camera, const WorldLightFram
 	s.lamps.lights = camera ? lights : nullptr;
 	for (bool &r : s.lamps.recorded) r = false;
 	s.roads.recorded = s.roads.shown = false;
+	s.counting = ++s.turn % kSunStillEvery == 0u;
 	if (camera) memcpy(s.camera, camera, sizeof(s.camera));
 }
 
@@ -145,15 +146,9 @@ void RetainedGpuRenderer::FillSunMap(SunMap &m, const uint32_t *motion)
 			th = m_texPool.Peek(m_sunPtrs[i]->texKey);
 			if (!th.Valid()) { ++m.bare; continue; } // leaves without their picture would be a wall
 		}
-		s.picks.push_back({ i, th.bucketId, th.sliceIdx });
+		s.picks.push_back({ SunSortKey(th.bucketId, *m_sunPtrs[i]), i, th.bucketId, th.sliceIdx });
 	}
-	std::sort(s.picks.begin(), s.picks.end(), [&](const SunState::Pick &a, const SunState::Pick &b) {
-		if (a.bucket != b.bucket) return a.bucket > b.bucket; // the solid ones first
-		const SunDraw &x = *m_sunPtrs[a.from], &y = *m_sunPtrs[b.from];
-		if (x.indexStart != y.indexStart) return x.indexStart < y.indexStart;
-		if (x.baseVertex != y.baseVertex) return x.baseVertex < y.baseVertex;
-		return x.indexCount < y.indexCount;
-	});
+	std::sort(s.picks.begin(), s.picks.end(), [](const SunState::Pick &a, const SunState::Pick &b) { return a.key < b.key; });
 	s.scratch.resize(s.picks.size());
 	for (uint32_t i = 0; i < s.picks.size(); ++i) {
 		const SunState::Pick &p = s.picks[i];
@@ -271,6 +266,7 @@ void RetainedGpuRenderer::SortSunBatches(bool movers)
 		}
 		for (LampSlots::Slot &l : s.lamps.slots.slot) if (l.Touches(sphere)) { l.dirty = true; l.retries = 0u; }
 	};
+	const bool wet = movers && s.env.wetRoads > 0.01f;
 	SunDraw  cur{};
 	bool     has = false, curStill = false;
 	uint32_t curMotion = 0u;
@@ -291,6 +287,9 @@ void RetainedGpuRenderer::SortSunBatches(bool movers)
 	for (const SunState::Batch &b : s.batches) {
 		for (uint32_t i = 0; i < b.count; ++i) {
 			const RetainedDrawSubmit &in = b.items[i];
+			const bool still = in.stillWorld != 0u && in.motionId == 0u;
+			const bool road = wet && (in.stillWorld & 2u) && s.roads.seen.size() < kRoadItems;
+			if (still && !s.counting && !road) continue;
 			const bool solid = in.pass == RetainedPass::SolidOpaque;
 			// Glass, things that fade out and the soft edge of leaves throw no shadow.
 			if (!solid && (!(in.flags & 1u) || !in.texKey || (in.flags & 524288u) || (in.matColor >> 24) < 128u)) continue;
@@ -300,8 +299,8 @@ void RetainedGpuRenderer::SortSunBatches(bool movers)
 			memcpy(d.sphere, in.boundSphere, 16);
 			d.indexStart = in.indexStart; d.indexCount = in.indexCount; d.baseVertex = in.baseVertex;
 			d.texKey = solid ? 0u : in.texKey;
-			const bool still = in.stillWorld != 0u && in.motionId == 0u;
-			if (movers && (in.stillWorld & 2u) && s.roads.seen.size() < kRoadItems) { SunDraw r = d; r.texKey = 0u; s.roads.seen.push_back(r); }
+			if (road) { SunDraw r = d; r.texKey = 0u; s.roads.seen.push_back(r); }
+			if (still && !s.counting) continue;
 			if (has && curStill == still && curMotion == in.motionId && JoinSunDraw(cur, d)) continue;
 			flush();
 			cur = d; has = true; curStill = still; curMotion = in.motionId;
@@ -364,6 +363,7 @@ void RetainedGpuRenderer::PrepareSunTick()
 		SnapSunCentre(s.axes, middle, 2.0f * area.half / static_cast<float>(s.moving.size), area.centre);
 	}
 	s.movers.clear(); s.moverMotion.clear();
+	if (s.set.All().empty()) s.counting = true; // nothing is known yet, the first map must not come out empty
 	SortSunBatches(true);
 	s.moversMost = (std::max)(s.moversMost, static_cast<uint32_t>(s.movers.size()));
 
@@ -532,12 +532,12 @@ bool RetainedGpuRenderer::UpdateSunMaps()
 		const float x = p[0] * vp._11 + p[1] * vp._21 + p[2] * vp._31 + vp._41, y = p[0] * vp._12 + p[1] * vp._22 + p[2] * vp._32 + vp._42;
 		return fabsf(x) < 0.95f * w && fabsf(y) < 0.95f * w;
 	};
-	s.set.EndTick(s.env.camPos, s.casting ? kSunKeep : kLampKeep, inPicture, [&](const float *sphere) {
+	if (s.counting) s.set.EndTick(s.env.camPos, s.casting ? kSunKeep : kLampKeep, inPicture, [&](const float *sphere) {
 		for (LampSlots::Slot &l : s.lamps.slots.slot) if (l.Touches(sphere)) { l.dirty = true; l.retries = 0u; }
 		for (SunMap &m : s.still) if (m.front < 0 || m.area[m.front].Touches(sphere)) { m.dirty = true; m.retries = 0u; }
 	});
 
-	bool drew = false, flipped = false;
+	bool drew = false, flipped = false, sorted = false;
 	uint32_t left = kSunRunsPerTick;
 	for (int k = 0; k < 2 && s.casting; ++k) {
 		SunMap &m = s.still[k];
@@ -552,15 +552,17 @@ bool RetainedGpuRenderer::UpdateSunMaps()
 				const float guard = (k ? 0.12f : 0.2f) * a.half;
 				now = x * x + y * y > guard * guard || fabsf(z) > 60.0f;
 				const float t[3] = { s.axes.away[0] - a.axes.away[0], s.axes.away[1] - a.axes.away[1], s.axes.away[2] - a.axes.away[2] };
-				if ((m.dirty || SunDot(t, t) > 6e-6f) && m.waited >= (k ? 20u : 5u)) now = true;
+				if ((m.dirty || SunDot(t, t) > 6e-6f) && m.waited >= (k ? kSunFarWait : kSunNearWait)) now = true;
 			}
-			if (!now) continue;
+			// Sorting the city for a map takes a while: never for both in one tick.
+			if (!now || sorted) continue;
+			sorted = true;
 			const uint32_t back = m.Back();
 			SunArea &a = m.area[back];
 			a.axes = s.axes; a.half = m.half; a.depth = kSunDepth;
 			SnapSunCentre(s.axes, s.env.camPos, 2.0f * m.half / static_cast<float>(m.size), a.centre);
 			m_sunPtrs.clear();
-			const float least = k ? 0.5f : 0.1f; // a flower pot is less than a texel of the far map
+			const float least = k ? 1.0f : 0.1f; // a bench is a few texels of the far map
 			for (const SunCasterSet::Caster &c : s.set.All())
 				if (c.draw.sphere[3] >= least && a.Touches(c.draw.sphere)) m_sunPtrs.push_back(&c.draw);
 			FillSunMap(m, nullptr);
@@ -610,6 +612,11 @@ bool RetainedGpuRenderer::UploadRecordedSunView(ID3D11DeviceContext *ctx, float 
 	for (uint32_t k = 0; k < kShadowLamps; ++k)
 		if (s.lamps.recorded[k] && !UploadSunView(ctx, s.lamps.moving[k], 0u, backAlpha)) return false;
 	return !s.roads.recorded || UploadSunView(ctx, s.roads.map, 0u, backAlpha);
+}
+
+bool RetainedGpuRenderer::SunNeedsDark() const
+{
+	return m_sun && m_sun->ready && (m_sun->lampsReady || m_sun->roads.shown || (m_sun->sunReady && m_sun->moon));
 }
 
 void RetainedGpuRenderer::BindSunShadows(bool on)

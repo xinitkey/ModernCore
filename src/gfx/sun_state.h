@@ -12,15 +12,18 @@
 namespace mc::gfx {
 
 constexpr uint32_t kSunMapSize      = 2048u;
-constexpr uint32_t kSunMovingSize   = 1536u;
+constexpr uint32_t kSunMovingSize   = 1024u;   // drawn for every picture on the screen, so it is a small one
 constexpr float    kSunNearHalf     = 46.0f;   // 4.5 cm a texel
 constexpr float    kSunFarHalf      = 190.0f;  // 18.6 cm a texel
-constexpr float    kSunMovingHalf   = 46.0f;   // 6 cm a texel
-constexpr float    kSunMovingAhead  = 24.0f;
+constexpr float    kSunMovingHalf   = 32.0f;   // 6 cm a texel
+constexpr float    kSunMovingAhead  = 19.0f;
 constexpr float    kSunDepth        = 260.0f;  // half of what a map covers along the light
 constexpr float    kSunKeep         = 300.0f;  // casters further from the camera are forgotten
 constexpr float    kSunEnd          = 165.0f;  // the shadows are gone at this distance from the camera
-constexpr uint32_t kSunRunsPerTick  = 400u;    // a map is drawn over several ticks, never in one long one
+constexpr uint32_t kSunRunsPerTick  = 160u;    // a map is drawn over several ticks, never in one long one
+constexpr uint32_t kSunNearWait     = 12u;     // ticks between two pictures of the still world if only something in it changed
+constexpr uint32_t kSunFarWait      = 45u;
+constexpr uint32_t kSunStillEvery   = 3u;      // houses do not walk: they are counted on every third tick
 constexpr uint32_t kSunMovingMax    = 2048u;
 constexpr uint32_t kSunRetries      = 4u;      // leaves whose picture was not here yet get another try
 constexpr uint32_t kLampStillSize   = 1024u;   // 3.6 cm a texel on a road seven metres below
@@ -83,7 +86,7 @@ struct RetainedGpuRenderer::SunMap {
 };
 
 struct RetainedGpuRenderer::SunState {
-	struct Pick { uint32_t from; uint16_t bucket, slice; };
+	struct Pick { uint64_t key; uint32_t from; uint16_t bucket, slice; };
 
 	SunMap                  still[2]; // near, far
 	SunMap                  moving;
@@ -125,6 +128,8 @@ struct RetainedGpuRenderer::SunState {
 		bool                    failed = false, shown = false, recorded = false;
 	} roads;
 	bool sunReady = false, lampsReady = false; // either makes `ready`
+	bool counting = true; // this tick looks at the still world too
+	uint32_t turn = 0;
 	uint32_t ticks = 0, builds[2] = {}, runsDrawn = 0, moversMost = 0; // a line in the log once a minute
 	int64_t  spent = 0, longest = 0;
 };

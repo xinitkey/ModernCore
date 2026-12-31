@@ -68,6 +68,17 @@ void Join()
 	      "nor a gap, another place, another model");
 }
 
+void Order()
+{
+	const uint16_t solid = 0xFFFFu;
+	const SunDraw house = Draw(0, 30, 0, 20.0f), sameElsewhere = Draw(0, 30, 0, -50.0f), lamp = Draw(30, 60, 500, -20.0f), twin = Draw(30, 60, 900, 3.0f);
+	Check(SunSortKey(solid, house) == SunSortKey(solid, sameElsewhere), "the same model anywhere has the same place in the order");
+	Check(SunSortKey(solid, lamp) < SunSortKey(0, house) && SunSortKey(7, lamp) < SunSortKey(6, house), "solid drawings come first, then one page of pictures after the other");
+	Check(SunSortKey(solid, house) < SunSortKey(solid, lamp), "models follow their indices");
+	Check(SunSortKey(solid, lamp) != SunSortKey(solid, twin), "other vertices are another model");
+	Check(SunSortKey(solid, Draw(0xFFFFFFFFu, 3, 7, 0.0f)) < SunSortKey(0xFFFEu, house), "a high index does not spill into the page");
+}
+
 void Set()
 {
 	SunCasterSet set;
@@ -146,7 +157,7 @@ void Area()
 
 int main()
 {
-	Axes(); Join(); Set(); Vertices(); Area();
+	Axes(); Join(); Order(); Set(); Vertices(); Area();
 	std::printf("sun_casters: %u failures\n", g_failures);
 	return g_failures ? 1 : 0;
 }

@@ -225,12 +225,19 @@ void TestAllBuiltinShaders()
 	const std::string wtFile   = ReadWholeFile("src\\gfx\\world_text_gpu.cpp");
 	const std::string ovFile   = ReadWholeFile("src\\ui\\overlay_renderer.cpp");
 
-	for (const char *entry : {"PsModernGlow", "PsModernLight", "PsModernLightMs"})
+	for (const char *entry : {"PsModernGlow", "PsModernSpread", "PsModernSoft", "PsModernSoftMs", "PsModernSoftDark", "PsModernSoftDarkMs",
+	                          "PsModernLight", "PsModernLightMs", "PsModernLightDark", "PsModernLightDarkMs"})
 		VerifyShaderReflection(entry, "ps_5_0", mc::gfx::kLightShader,
 		                       {{"LightFrame", 0u, sizeof(mc::gfx::LightFrame)}, {"WorldLightCB", 5u, 10256u},
 		                        {"sceneColor", 0u, 0u}, {"sceneZ", 1u, 0u}, {"sceneZMs", 2u, 0u},
 		                        {"glow", 3u, 0u}, {"linearClamp", 0u, 0u}});
-	for (const char *entry : {"PsModernLight", "PsModernLightMs"})
+	for (const char *entry : {"PsModernSoft", "PsModernSoftMs", "PsModernSoftDark", "PsModernSoftDarkMs"})
+		VerifyShaderReflection(entry, "ps_5_0", mc::gfx::kLightShader,
+		                       {{"SunShadowCB", mc::gfx::kSunCbSlot, sizeof(mc::gfx::SunShadowCb)}, {"sunMapFar", 5u, 0u}, {"sunCompare", 1u, 0u}});
+	for (const char *entry : {"PsModernLight", "PsModernLightMs", "PsModernLightDark", "PsModernLightDarkMs"})
+		VerifyShaderReflection(entry, "ps_5_0", mc::gfx::kLightShader,
+		                       {{"softBounce", 10u, 0u}, {"softAir", 11u, 0u}, {"softLamps", 12u, 0u}, {"softHaze", 13u, 0u}});
+	for (const char *entry : {"PsModernLight", "PsModernLightMs", "PsModernSoftDark", "PsModernSoftDarkMs", "PsModernLightDark", "PsModernLightDarkMs"})
 		VerifyShaderReflection(entry, "ps_5_0", mc::gfx::kLightShader,
 		                       {{"SunShadowCB", mc::gfx::kSunCbSlot, sizeof(mc::gfx::SunShadowCb)}, {"sunMapNear", 4u, 0u}, {"sunMapFar", 5u, 0u},
 		                        {"sunMapMoving", 6u, 0u}, {"lampStill", 7u, 0u}, {"lampMoving", 8u, 0u}, {"roadDepth", 9u, 0u}, {"sunCompare", 1u, 0u}, {"sunPoint", 2u, 0u}});

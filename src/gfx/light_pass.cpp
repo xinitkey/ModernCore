@@ -8,6 +8,9 @@
 namespace mc::gfx {
 
 namespace {
+constexpr UINT kSoftSlot = 10u; // t10 to t13
+constexpr int  kSoftDay = 2, kSoftAll = 4; // the last two belong to lamps
+
 // Where the camera of a view stands.
 void EyeOf(const D3DMATRIX &v, float out[3])
 {
@@ -20,9 +23,9 @@ void EyeOf(const D3DMATRIX &v, float out[3])
 void D3D11Executor::ReleaseLighting()
 {
 	const auto drop = [](auto *&p) { if (p) { p->Release(); p = nullptr; } };
-	drop(m_glowPs);
-	drop(m_glowRtv);
-	drop(m_glowSrv);
+	for (int i = 0; i < 2; ++i) { drop(m_glowPs[i]); drop(m_glowRtv[i]); drop(m_glowSrv[i]); }
+	for (int i = 0; i < kSoftAll; ++i) { drop(m_softPs[i]); drop(m_softRtv[i]); drop(m_softSrv[i]); }
+	m_lightWarm = false;
 	drop(m_lightSrv);
 	drop(m_lightColor);
 	drop(m_lightSources);
@@ -37,12 +40,16 @@ bool D3D11Executor::PrepareLighting(DXGI_FORMAT format, bool msaa)
 {
 	const auto prepare = [&](ID3D11PixelShader *&ps, const char *entry) {
 		if (ps) return true;
+		m_lightWarm = false;
 		std::vector<uint8_t> dxbc;
 		return CompileHlsl(kLightShader, sizeof(kLightShader)-1u, entry, "ps_5_0", dxbc) &&
 		       SUCCEEDED(m_dev->CreatePixelShader(dxbc.data(), dxbc.size(), nullptr, &ps));
 	};
-	if (!prepare(m_glowPs, "PsModernGlow") ||
-	    !prepare(m_lightPs[msaa ? 1 : 0], msaa ? "PsModernLightMs" : "PsModernLight")) return false;
+	if (!prepare(m_glowPs[0], "PsModernGlow") || !prepare(m_glowPs[1], "PsModernSpread") ||
+	    !prepare(m_softPs[msaa ? 1 : 0], msaa ? "PsModernSoftMs" : "PsModernSoft") ||
+	    !prepare(m_softPs[msaa ? 3 : 2], msaa ? "PsModernSoftDarkMs" : "PsModernSoftDark") ||
+	    !prepare(m_lightPs[msaa ? 1 : 0], msaa ? "PsModernLightMs" : "PsModernLight") ||
+	    !prepare(m_lightPs[msaa ? 3 : 2], msaa ? "PsModernLightDarkMs" : "PsModernLightDark")) return false;
 	if (!m_lightCb) {
 		D3D11_BUFFER_DESC cb{};
 		cb.ByteWidth = sizeof(LightFrame);
@@ -68,9 +75,15 @@ bool D3D11Executor::PrepareLighting(DXGI_FORMAT format, bool msaa)
 	if (m_lightColor) {
 		m_lightColor->GetDesc(&td);
 		if (td.Width == m_curRtW && td.Height == m_curRtH && td.Format == format &&
-		    m_lightSrv && m_glowRtv && m_glowSrv) return true;
-		if (m_glowRtv) { m_glowRtv->Release(); m_glowRtv = nullptr; }
-		if (m_glowSrv) { m_glowSrv->Release(); m_glowSrv = nullptr; }
+		    m_lightSrv && m_softSrv[kSoftAll - 1]) return true;
+		for (int i = 0; i < 2; ++i) {
+			if (m_glowRtv[i]) { m_glowRtv[i]->Release(); m_glowRtv[i] = nullptr; }
+			if (m_glowSrv[i]) { m_glowSrv[i]->Release(); m_glowSrv[i] = nullptr; }
+		}
+		for (int i = 0; i < kSoftAll; ++i) {
+			if (m_softRtv[i]) { m_softRtv[i]->Release(); m_softRtv[i] = nullptr; }
+			if (m_softSrv[i]) { m_softSrv[i]->Release(); m_softSrv[i] = nullptr; }
+		}
 		if (m_lightSrv) { m_lightSrv->Release(); m_lightSrv = nullptr; }
 		m_lightColor->Release();
 		m_lightColor = nullptr;
@@ -84,15 +97,22 @@ bool D3D11Executor::PrepareLighting(DXGI_FORMAT format, bool msaa)
 	td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
 	if (FAILED(m_dev->CreateTexture2D(&td, nullptr, &m_lightColor)) ||
 	    FAILED(m_dev->CreateShaderResourceView(m_lightColor, nullptr, &m_lightSrv))) return false;
-	td.Width = (td.Width + 3u)/4u;
-	td.Height = (td.Height + 3u)/4u;
-	td.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
 	td.BindFlags |= D3D11_BIND_RENDER_TARGET;
-	ID3D11Texture2D *glow = nullptr;
-	if (FAILED(m_dev->CreateTexture2D(&td, nullptr, &glow))) return false;
-	const bool ok = SUCCEEDED(m_dev->CreateRenderTargetView(glow, nullptr, &m_glowRtv)) &&
-	                SUCCEEDED(m_dev->CreateShaderResourceView(glow, nullptr, &m_glowSrv));
-	glow->Release();
+	const auto target = [&](UINT part, DXGI_FORMAT as, ID3D11RenderTargetView *&rtv, ID3D11ShaderResourceView *&srv) {
+		td.Width = (m_curRtW + part - 1u)/part;
+		td.Height = (m_curRtH + part - 1u)/part;
+		td.Format = as;
+		ID3D11Texture2D *tex = nullptr;
+		if (FAILED(m_dev->CreateTexture2D(&td, nullptr, &tex))) return false;
+		const bool made = SUCCEEDED(m_dev->CreateRenderTargetView(tex, nullptr, &rtv)) &&
+		                  SUCCEEDED(m_dev->CreateShaderResourceView(tex, nullptr, &srv));
+		tex->Release();
+		return made;
+	};
+	bool ok = true;
+	for (int i = 0; i < 2 && ok; ++i) ok = target(4u, DXGI_FORMAT_R8G8B8A8_UNORM, m_glowRtv[i], m_glowSrv[i]);
+	for (int i = 0; i < kSoftAll && ok; ++i)
+		ok = target(2u, i < kSoftDay ? DXGI_FORMAT_R16G16B16A16_FLOAT : DXGI_FORMAT_R11G11B10_FLOAT, m_softRtv[i], m_softSrv[i]);
 	if (ok) LogInfo("ModernLighting: active at %ux%u%s", m_curRtW, m_curRtH, msaa ? " MSAA" : "");
 	return ok;
 }
@@ -120,14 +140,15 @@ bool D3D11Executor::UploadLighting(const LightView &frame, const D3DMATRIX *live
 	return true;
 }
 
-void D3D11Executor::BindLightingSources(const FrameCmdBuffer &buf)
+bool D3D11Executor::BindLightingSources(const FrameCmdBuffer &buf)
 {
 	const auto &sources = buf.WorldLights();
 	if (sources.count && m_retainedReady) {
 		m_retained.BindWorldLights(sources, buf.FrameSeq(), m_preserveReplayActive);
-		return;
+		return true;
 	}
-	if (sources.count) {
+	bool any = sources.count != 0u;
+	if (any) {
 		m_ctx->UpdateSubresource(m_lightSources, 0, nullptr, &sources.grid, 0, 0);
 	} else {
 		// Some renderers provide only fixed-function lights. Each cell gets the
@@ -155,7 +176,8 @@ void D3D11Executor::BindLightingSources(const FrameCmdBuffer &buf)
 			}
 			mask |= 1u<<i;
 		}
-		if (mask) {
+		any = mask != 0u;
+		if (any) {
 			grid.xy[0]=grid.xy[1]=-32768.f;
 			grid.xy[2]=grid.xy[3]=1.f/4096.f;
 			for (auto &cell : grid.cells) cell[0]=mask;
@@ -163,6 +185,7 @@ void D3D11Executor::BindLightingSources(const FrameCmdBuffer &buf)
 		m_ctx->UpdateSubresource(m_lightSources, 0, nullptr, &grid, 0, 0);
 	}
 	m_ctx->PSSetConstantBuffers(kWorldLightSlot, 1, &m_lightSources);
+	return any;
 }
 
 bool D3D11Executor::DrawLighting(const FrameCmdBuffer &buf, const MainTargetInfo &info,
@@ -230,31 +253,57 @@ bool D3D11Executor::DrawLighting(const FrameCmdBuffer &buf, const MainTargetInfo
 	else m_ctx->CopySubresourceRegion(m_lightColor, 0, 0, 0, 0, src, 0, nullptr);
 	src->Release();
 	ID3D11Buffer *nullCb = nullptr;
-	BindLightingSources(buf);
-
-	if (m_retainedReady) m_retained.BindSunShadows(m_retained.DrawSunMovers());
+	bool dark = BindLightingSources(buf) || !(frame.env.night <= 0.f);
+	if (m_retainedReady) {
+		m_retained.BindSunShadows(m_retained.DrawSunMovers());
+		dark = dark || m_retained.SunNeedsDark();
+	}
 	const D3D11_VIEWPORT vp{0.f,0.f,static_cast<float>(frame.w),static_cast<float>(frame.h),0.f,1.f};
 	const D3D11_VIEWPORT quarter{0.f,0.f,static_cast<float>((frame.w+3u)/4u),static_cast<float>((frame.h+3u)/4u),0.f,1.f};
+	const D3D11_VIEWPORT half{0.f,0.f,static_cast<float>((frame.w+1u)/2u),static_cast<float>((frame.h+1u)/2u),0.f,1.f};
+	const float black[4]{};
+	// Nothing of the old picture is needed: a cleared target does not have to be read back first.
+	for (ID3D11RenderTargetView *rtv : m_glowRtv) m_ctx->ClearRenderTargetView(rtv, black);
 	m_ctx->RSSetViewports(1, &quarter);
 	m_ctx->RSSetState(m_blitRast);
 	m_ctx->OMSetDepthStencilState(m_blitDs, 0);
-	m_ctx->OMSetBlendState(m_lightBlend, nullptr, 0xFFFFFFFFu);
-	m_ctx->OMSetRenderTargets(1, &m_glowRtv, nullptr);
+	m_ctx->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFFu);
+	m_ctx->OMSetRenderTargets(1, &m_glowRtv[0], nullptr);
 	m_ctx->IASetInputLayout(nullptr);
 	m_ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 	m_ctx->VSSetShader(m_shaders.vsBlit, nullptr, 0);
 	m_ctx->PSSetConstantBuffers(0, 1, &m_lightCb);
 	m_ctx->PSSetSamplers(0, 1, &m_blitSmp);
-	m_ctx->PSSetShader(m_glowPs, nullptr, 0);
+	m_ctx->PSSetShader(m_glowPs[0], nullptr, 0);
 	m_ctx->PSSetShaderResources(0, 1, &m_lightSrv);
 	m_ctx->Draw(3, 0);
-	m_ctx->OMSetRenderTargets(1, &m_curRtv, nullptr);
-	m_ctx->RSSetViewports(1, &vp);
-	m_ctx->PSSetShader(m_lightPs[ms ? 1 : 0], nullptr, 0);
-	ID3D11ShaderResourceView *inputs[3] = {ms ? nullptr : m_curDsSrv, ms ? m_curDsSrv : nullptr, m_glowSrv};
-	m_ctx->PSSetShaderResources(1, 3, inputs);
+	m_ctx->OMSetRenderTargets(1, &m_glowRtv[1], nullptr);
+	m_ctx->PSSetShader(m_glowPs[1], nullptr, 0);
+	m_ctx->PSSetShaderResources(3, 1, &m_glowSrv[0]);
 	m_ctx->Draw(3, 0);
+	ID3D11ShaderResourceView *inputs[3] = {ms ? nullptr : m_curDsSrv, ms ? m_curDsSrv : nullptr, m_glowSrv[1]};
+	const int kind = (ms ? 1 : 0) + (dark ? 2 : 0);
 	ID3D11ShaderResourceView *empty[4]{};
+	// The very first time the other pair of shaders draws too, and is drawn over at once: otherwise the driver would build it
+	// at the first dusk, in the middle of the game.
+	for (int turn = m_lightWarm ? 1 : 0; turn < 2; ++turn) {
+		const int use = turn ? kind : kind ^ 2, targets = use & 2 ? kSoftAll : kSoftDay;
+		for (int i = 0; i < targets; ++i) m_ctx->ClearRenderTargetView(m_softRtv[i], black);
+		m_ctx->OMSetRenderTargets(targets, m_softRtv, nullptr);
+		m_ctx->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFFu);
+		m_ctx->RSSetViewports(1, &half);
+		m_ctx->PSSetShader(m_softPs[use], nullptr, 0);
+		m_ctx->PSSetShaderResources(1, 3, inputs);
+		m_ctx->Draw(3, 0);
+		m_ctx->OMSetRenderTargets(1, &m_curRtv, nullptr);
+		m_ctx->OMSetBlendState(m_lightBlend, nullptr, 0xFFFFFFFFu);
+		m_ctx->RSSetViewports(1, &vp);
+		m_ctx->PSSetShader(m_lightPs[use], nullptr, 0);
+		m_ctx->PSSetShaderResources(kSoftSlot, targets, m_softSrv);
+		m_ctx->Draw(3, 0);
+		m_ctx->PSSetShaderResources(kSoftSlot, kSoftAll, empty);
+	}
+	m_lightWarm = true;
 	m_ctx->PSSetShaderResources(0, 4, empty);
 	m_ctx->PSSetConstantBuffers(kWorldLightSlot, 1, &nullCb);
 	m_ctx->PSSetConstantBuffers(0, 1, &nullCb);

@@ -22,6 +22,10 @@ Texture2D<float4> sceneColor : register(t0);
 Texture2D<float> sceneZ : register(t1);
 Texture2DMS<float> sceneZMs : register(t2);
 Texture2D<float4> glow : register(t3);
+Texture2D<float4> softBounce : register(t10); // half the size, see PsModernSoft
+Texture2D<float4> softAir : register(t11);    // x = the part of the air in the sun, y = beams, z = metres
+Texture2D<float3> softLamps : register(t12);  // what the lamps throw on a surface
+Texture2D<float3> softHaze : register(t13);   // what they light in the air
 SamplerState linearClamp : register(s0);
 
 float luminance(float3 rgb) { return dot(rgb,float3(.2126,.7152,.0722)); }
@@ -40,9 +44,10 @@ float4 PsModernGlow(float4 p:SV_POSITION):SV_TARGET
 	float3 c=brightSource(uv+d)+brightSource(uv-d)+brightSource(uv+float2(d.x,-d.y))+brightSource(uv+float2(-d.x,d.y));
 	return float4(.25*c,1.);
 }
-float3 softGlow(float2 pixel)
+// The same picture spread out, four times smaller too: one sample of it is enough for a pixel.
+float4 PsModernSpread(float4 p:SV_POSITION):SV_TARGET
 {
-	float2 uv=pixel*dimensions.zw;
+	float2 uv=p.xy/ceil(dimensions.xy*.25);
 	float2 d=dimensions.zw*max(4.75,.0068*dimensions.y);
 	float3 sum=glow.SampleLevel(linearClamp,uv,0.).rgb*4.;
 	[unroll] for(int i=0;i<4;++i) {
@@ -50,7 +55,7 @@ float3 softGlow(float2 pixel)
 		sum+=2.*glow.SampleLevel(linearClamp,uv+a*.72,0.).rgb;
 		sum+=glow.SampleLevel(linearClamp,uv+float2(a.x-a.y,a.x+a.y)*.81,0.).rgb;
 	}
-	return sum*.0625;
+	return float4(sum*.0625,1.);
 }
 float3 unitVector(float3 v) { return v*rsqrt(max(dot(v,v),1.e-10)); }
 float3 toWorld(float3 v) { return v.x*viewRight.xyz+v.y*viewUp.xyz+v.z*viewForward.xyz; }
@@ -276,7 +281,8 @@ float sunAir(float3 eyePos,float3 ray,float z,float2 pixel)
 }
 )HLSL"
 R"HLSL(
-float3 localLighting(float3 pos,float3 n,float3 eye,float3 diffuse,float gloss,float2 pixel,bool ms)
+// What the lamps throw on a surface, whatever its colour is. No highlights: the city is matte.
+float3 lampLight(float3 pos,float3 n,float2 pixel,bool ms)
 {
 	if(grid.z<=0. || grid.w<=0.) return float3(0.,0.,0.);
 	float3 wn=toWorld(n);
@@ -286,10 +292,6 @@ float3 localLighting(float3 pos,float3 n,float3 eye,float3 diffuse,float gloss,f
 	uint4 masks=cells[uint(cell.y)*16u+uint(cell.x)];
 	float3 sum=float3(0.,0.,0.);
 	float strongest=0.;
-	float night=ambientLight.w;
-	// The night colours of the game are already dark. A lamp brings the surface back, a plain grey would lie on it like fog.
-	float3 body=diffuse*(.66+2.6*night)+lerp(.066,.014,night);
-	float shine=1.6*gloss;
 	float3 keyDir=float3(0.,0.,0.);
 	float keyDistance=0.;
 	float3 keyTerm=float3(0.,0.,0.);
@@ -303,33 +305,27 @@ float3 localLighting(float3 pos,float3 n,float3 eye,float3 diffuse,float gloss,f
 			float3 delta=source.xyz-worldPos;
 			float r2=dot(delta,delta);
 			float falloff=saturate(1.-r2*source.w);
-			if(falloff<=0.) continue;
 			float3 worldL=unitVector(delta);
 			float nl=saturate(dot(wn,worldL));
-			if(nl<=0.) continue;
-			float3 L=toView(worldL);
+			if(falloff*nl<=0.) continue;
 			float4 color=lights[idx].rgbSpot;
 			float cone=color.w>0. ? smoothstep(.50,.98,-dot(worldL,lights[idx].dir.xyz)) : 1.;
 			// Measured against the reach of the lamp: one on a post of seven metres has to light the road below it.
-			float attenuation=falloff*falloff*cone*lerp(1.,3.,night)/(1.+6.5*r2*source.w);
-			float highlight=pow(saturate(dot(n,unitVector(eye+L))),12.+68.*gloss);
-			// Right beside a lamp the reflection of a point would be a round spot: a real lamp has a size.
-			highlight*=r2/(r2+.7);
-			float3 term=max(color.rgb,0.)*attenuation*nl*(body+shine*highlight);
+			float3 term=max(color.rgb,0.)*(falloff*falloff*cone*lerp(1.,3.,ambientLight.w)*nl/(1.+6.5*r2*source.w));
 			float power=luminance(term);
 			bool mapped=false;
-			[branch] if(sunMisc.z>0. && power>.002) {
+			[branch] if(sunMisc.z>0. && power>.004) {
 				float open=lampShadow(idx,worldPos,wn,pixel);
 				mapped=any(lampIndex==idx);
 				term*=open; power*=open;
 			}
 			if(power>strongest) {
-				keyTerm=term; keyMapped=mapped; keyDir=L; strongest=power; keyDistance=sqrt(r2);
+				keyTerm=term; keyMapped=mapped; keyDir=worldL; strongest=power; keyDistance=sqrt(r2);
 			}
 			sum+=term;
 		}
 	}
-	[branch] if(strongest>.013 && !keyMapped) sum-=keyTerm*.75*(1.-visibility(pos,n,keyDir,min(keyDistance,2.8),ms));
+	[branch] if(strongest>.02 && !keyMapped) sum-=keyTerm*.75*(1.-visibility(pos,n,toView(keyDir),min(keyDistance,2.8),ms));
 	return sum;
 }
 float arc(float x)
@@ -415,14 +411,83 @@ float patch(float2 p)
 	h=frac(sin(h*12.9898+4.1)*4375.5453);
 	return lerp(lerp(h.x,h.y,f.x),lerp(h.z,h.w,f.x),f.y);
 }
-float4 relight(float2 pixel,bool ms)
+// What changes slowly over the picture is worked out for every second pixel of every second row.
+// `dark` = there may be lamps, a moon or rain. A bright dry day has a shader of its own, half as long.
+struct Soft { float4 bounce,air; float3 lamps,haze; };
+Soft softTerms(float2 at,bool ms,bool dark)
+{
+	float2 pixel=clamp(floor(at)*2.+.5,1.5,dimensions.xy-1.5);
+	float z=linearZ(int2(pixel),ms);
+	Soft o;
+	o.bounce=float4(0.,0.,0.,0.);
+	o.air=float4(1.,0.,z,0.);
+	o.lamps=o.haze=float3(0.,0.,0.);
+	float3 ray=viewRay(pixel);
+	[branch] if(dark && ambientLight.w>0. && haloRgb[0].w>0.) o.haze=lampAir(toWorld(unitVector(ray)),min(z*length(ray),90.));
+	[branch] if(z>.15 && z<depthRange.z) {
+		float3 p=ray*z;
+		float3 eye=unitVector(-p);
+		float3 n=normalAt(pixel,p,ms);
+		bool moonlit=dark && sunMisc.w>0.;
+		o.bounce=gatherBounce(pixel,p,n,ms);
+		o.air.y=shafts(pixel,toView(moonlit?-sunWay.xyz:sunVector.xyz),eye,z,ms);
+		[branch] if(!moonlit && sunWay.w>0. && sunVector.w*(1.-.78*ambientLight.w)>.02)
+			o.air.x=sunAir(cameraOrigin.xyz,toWorld(-eye),z,pixel);
+		if(dark) o.lamps=lampLight(p,n,pixel,ms);
+	}
+	return o;
+}
+void PsModernSoft(float4 p:SV_POSITION,out float4 a:SV_TARGET0,out float4 b:SV_TARGET1) { Soft o=softTerms(p.xy,false,false); a=o.bounce; b=o.air; }
+void PsModernSoftMs(float4 p:SV_POSITION,out float4 a:SV_TARGET0,out float4 b:SV_TARGET1) { Soft o=softTerms(p.xy,true,false); a=o.bounce; b=o.air; }
+void PsModernSoftDark(float4 p:SV_POSITION,out float4 a:SV_TARGET0,out float4 b:SV_TARGET1,out float4 c:SV_TARGET2,out float4 d:SV_TARGET3)
+{
+	Soft o=softTerms(p.xy,false,true);
+	a=o.bounce; b=o.air; c=float4(o.lamps,1.); d=float4(o.haze,1.);
+}
+void PsModernSoftDarkMs(float4 p:SV_POSITION,out float4 a:SV_TARGET0,out float4 b:SV_TARGET1,out float4 c:SV_TARGET2,out float4 d:SV_TARGET3)
+{
+	Soft o=softTerms(p.xy,true,true);
+	a=o.bounce; b=o.air; c=float4(o.lamps,1.); d=float4(o.haze,1.);
+}
+// Takes the four halves around a pixel. At the edge of a thing only those that lie on it count.
+Soft softAt(float2 pixel,float z,bool dark)
+{
+	float2 size=ceil(dimensions.xy*.5);
+	float2 at=(pixel-.5)*.5;
+	float2 uv=(at+.5)*rcp(size);
+	float4 gap=abs(softAir.GatherBlue(linearClamp,uv)-z);
+	Soft o;
+	o.lamps=o.haze=float3(0.,0.,0.);
+	[branch] if(all(gap<.05+z*(.04+.0015*min(z,100.)))) {
+		o.bounce=softBounce.SampleLevel(linearClamp,uv,0.);
+		o.air=softAir.SampleLevel(linearClamp,uv,0.);
+		if(dark) { o.lamps=softLamps.SampleLevel(linearClamp,uv,0.); o.haze=softHaze.SampleLevel(linearClamp,uv,0.); }
+	} else {
+		float2 base=floor(at),part=at-base;
+		float total=0.;
+		o.bounce=o.air=float4(0.,0.,0.,0.);
+		[unroll] for(int i=0;i<4;++i) {
+			float2 side=float2(i&1,i>>1);
+			int3 texel=int3(min(base+side,size-1.),0);
+			float4 air=softAir.Load(texel);
+			float2 close=lerp(1.-part,part,side);
+			float w=(close.x*close.y+.02)/(.03*z+abs(air.z-z));
+			o.bounce+=w*softBounce.Load(texel); o.air+=w*air; total+=w;
+			if(dark) { o.lamps+=w*softLamps.Load(texel); o.haze+=w*softHaze.Load(texel); }
+		}
+		total=1./total;
+		o.bounce*=total; o.air*=total; o.lamps*=total; o.haze*=total;
+	}
+	return o;
+}
+float4 relight(float2 pixel,bool ms,bool dark)
 {
 	// The outermost row has no neighbours to take a normal from, so it repeats the one beside it.
 	pixel=clamp(pixel,1.5,dimensions.xy-1.5);
 	int2 ip=int2(pixel);
 	float z=linearZ(ip,ms);
-	float night=ambientLight.w;
-	bool lamps=night>0. && haloRgb[0].w>0.;
+	float night=dark?ambientLight.w:0.;
+	bool lamps=dark && night>0. && haloRgb[0].w>0.;
 	if(z<=.15 || (z>=depthRange.z && !lamps)) discard;
 	float haze=.019*night;
 	bool airOnly=z>=depthRange.z;
@@ -436,12 +501,10 @@ float4 relight(float2 pixel,bool ms)
 	}
 	[branch] if(airOnly) {
 		// The sky and the edges of things keep their colour, only the light of the lamps in front of them is added.
-		float3 ray=viewRay(pixel);
-		float len=length(ray);
 		float3 c=sceneColor.Load(int3(ip,0)).rgb;
 		// No discard in here: behind a loop some drivers write black instead.
 		[branch] if(lamps) {
-			float3 air=haze*lampAir(toWorld(ray/len),min(z*len,90.));
+			float3 air=haze*softAt(pixel,z,true).haze;
 			c=max(air.r,max(air.g,air.b))<.0004?c:sqrt(c*c+air);
 		}
 		return float4(c,1.);
@@ -454,13 +517,13 @@ float4 relight(float2 pixel,bool ms)
 	float3 diffuse=src*src;
 	// Rain darkens the asphalt and only the asphalt.
 	float wet=0.;
-	[branch] if(rain.x>0. && wn.z>.9 && z<75.) wet=rain.x*asphalt(pixel,z)*(1.-smoothstep(45.,75.,z));
+	[branch] if(dark && rain.x>0. && wn.z>.9 && z<75.) wet=rain.x*asphalt(pixel,z)*(1.-smoothstep(45.,75.,z));
 	diffuse*=1.-.34*wet;
 	float brightness=luminance(diffuse);
 	float skyWeight=saturate(.51+.48*wn.z);
 	float3 fill=lerp(float3(.925,.955,1.),skyTint.rgb,skyTint.w);
 	float3 hemi=lerp(float3(.56,.413,.32),fill,skyWeight);
-	bool moonlit=sunMisc.w>0.;
+	bool moonlit=dark && sunMisc.w>0.;
 	float moon=moonlit?sunWay.w:0.;
 	float3 l=toView(moonlit?-sunWay.xyz:sunVector.xyz);
 	// Leaves and grass: matte, and the sun shines through them, so their light wraps around.
@@ -478,26 +541,36 @@ float4 relight(float2 pixel,bool ms)
 	float grazing=1.-smoothstep(.04,.54,sunVector.z);
 	float3 solarTint=lerp(float3(1.04,.965,.86),float3(1.32,.80,.47),grazing);
 	float3 sunlight=lerp(solarTint,sunRadiance.rgb,.47);
-	float4 bounce=gatherBounce(pixel,p,n,ms);
+	Soft soft=softAt(pixel,z,dark);
+	float4 bounce=soft.bounce;
 	float3 lit=diffuse*(.737+.172*hemi+.118*ambientLight.rgb);
 	float daylight=sunVector.w*(1.-.78*night);
+	// The light of flat ground in the full sun, for the curve below.
+	float open=max(.55,sunVector.z)*luminance(sunlight);
+	float most=.737+.172*luminance(fill)+.118*luminance(ambientLight.rgb)+(moonlit?0.:.699*open*sunVector.w);
 	lit*=lerp(float3(1.,1.,1.),float3(.837,.90,.991),daylight*(1.-nl*shade));
 	lit*=(1.-.45*bounce.a)*(1.-.48*daylight*sqrt(nl)*(1.-shade));
 	lit+=diffuse*sunlight*direct*shade*.699;
 	// With the maps the light of the sky and the light of the sun are two things: a shadow keeps the first and loses the second.
 	[branch] if(real>0.) {
 		float3 dome=lerp(float3(.49,.455,.43),lerp(float3(.50,.60,.76),fill*.68,skyTint.w*.55),skyWeight);
+		dome*=1.+.4*brightness*brightness; // snow lights its own shadows
 		float3 split=diffuse*(.88*dome*(1.-.5*bounce.a)+sunlight*(1.85*nl*shade));
 		lit=lerp(lit,split,real);
+		most=lerp(most,.88*luminance(dome)+1.85*open,real);
 	}
 	// By night the same with the moon: the sky of the chosen picture colours everything, the moon draws the shadows.
 	[branch] if(moon>0.) {
 		float3 dome=lerp(float3(.47,.46,.48),lerp(float3(.55,.63,.78),fill*(.77/luminance(fill)),saturate(1.35*skyTint.w)),skyWeight);
 		float3 beam=lerp(float3(.74,.86,1.06),fill*(.86/luminance(fill)),saturate(.9*skyTint.w));
 		lit=lerp(lit,diffuse*(.92*dome*(1.-.5*bounce.a)+1.5*beam*nl*shade),moon);
+		most=lerp(most,.92*luminance(dome)+1.11*luminance(beam),moon);
 	}
 	lit+=hemi*(.012-.008*night)*skyWeight*(.16+.84*saturate(brightness*5.));
 	lit+=bounce.rgb*(src+.074)*.89;
+	// The picture was lit once already: snow is almost white in it, and twice the light would leave nothing but white.
+	// The brighter a surface, the less it gains. Sun and shadow lose the same, so the shadow stays as deep as it was.
+	lit/=1.+brightness*max(most*1.22-1.,0.);
 
 	// No roughness buffer exists in D3D9. Keep the approximation deliberately weak on matte surfaces.
 	float contrast=max(src.r,max(src.g,src.b))-min(src.r,min(src.g,src.b));
@@ -505,7 +578,8 @@ float4 relight(float2 pixel,bool ms)
 	float3 halfDir=unitVector(l+eye);
 	float highlight=pow(saturate(dot(n,halfDir)),18.+72.*gloss);
 	lit+=sunlight*highlight*(.061+.51*gloss)*direct*shade;
-	lit+=localLighting(p,n,eye,diffuse,gloss,pixel,ms);
+	// The night colours of the game are already dark. A lamp brings the surface back, a plain grey would lie on it like fog.
+	lit+=soft.lamps*(diffuse*(.66+2.6*night)+lerp(.066,.014,night));
 	[branch] if(wet>.01) {
 		float3 world=toWorld(p)+cameraOrigin.xyz;
 		float pool=smoothstep(.47,.62,.68*patch(world.xy*.33)+.32*patch(world.xy*1.37));
@@ -515,13 +589,13 @@ float4 relight(float2 pixel,bool ms)
 		lit=lerp(lit,lerp(fill*lerp(.55,.045,night),seen.rgb,seen.a),mirror);
 		lit+=wet*lerp(.5,1.,pool)*lampStreaks(world,flat,toWorld(eye));
 	}
-	lit+=softGlow(pixel)*(.031+.19*night)*(1.-smoothstep(.26,.83,brightness));
+	lit+=glow.SampleLevel(linearClamp,pixel*dimensions.zw,0.).rgb*(.031+.19*night)*(1.-smoothstep(.26,.83,brightness));
 	float mist=daylight*(1.-exp2(-z*.016))*(.27+.73*saturate(dot(l,-eye)));
 	float3 dust=lerp(fill,sunlight,.61)*.39;
-	float3 beams=sunlight*shafts(pixel,l,eye,z,ms);
+	float3 beams=sunlight*soft.air.y;
 	[branch] if(real>0. && daylight>.02) {
 		// Haze glows only where the sun reaches it. Between houses and under trees that is what draws the beams.
-		float air=sunAir(cameraOrigin.xyz,toWorld(-eye),z,pixel);
+		float air=soft.air.x;
 		dust*=lerp(1.,.42+.82*air,real);
 		beams*=lerp(1.,air,real);
 	}
@@ -529,20 +603,24 @@ float4 relight(float2 pixel,bool ms)
 	lit+=beams;
 	// Compress excess energy only in the shoulder. Preserve emissive surfaces and the game's fog.
 	float peak=max(lit.r,max(lit.g,lit.b));
-	float shoulder=max(0.,peak-.74);
-	lit*=(peak-shoulder+.26*shoulder/(.26+shoulder))/max(.00001,peak);
+	float shoulder=max(0.,peak-.78);
+	lit*=(peak-shoulder+.22*shoulder/(.22+shoulder))/max(.00001,peak);
 	float fade=1.-smoothstep(.61*depthRange.z,depthRange.z,z);
 	// By night a bright spot is a lamp or a window. By day it is a white wall, and a shadow falls on that too.
-	fade*=1.-.86*smoothstep(lerp(.61,.90,real),.995,brightness);
+	// White ground is snow at any hour: left as it was, it would be one white sheet without a shape or a shadow.
+	float wall=1.-smoothstep(.45,.8,wn.z);
+	fade*=1.-lerp(.86,.5,real)*wall*smoothstep(lerp(.61,.90,real),.995,brightness);
 	// A lit window on a wall is far below white, and moonlight must not put it out. Snow on the ground is no lamp.
-	fade*=1.-.9*night*smoothstep(.34,.62,brightness)*(1.-smoothstep(.45,.8,wn.z));
+	fade*=1.-.9*night*smoothstep(.34,.62,brightness)*wall;
 	float3 seenColor=lerp(src,sqrt(max(lit,0.)),fade);
 	// The air is in front of everything, and it must meet the air before the sky without a seam.
-	[branch] if(lamps) seenColor=sqrt(seenColor*seenColor+haze*lampAir(toWorld(-eye),min(length(p),90.)));
+	[branch] if(lamps) seenColor=sqrt(seenColor*seenColor+haze*soft.haze);
 	return float4(seenColor,1.);
 }
 
-float4 PsModernLight(float4 p:SV_POSITION):SV_TARGET { return relight(p.xy,false); }
-float4 PsModernLightMs(float4 p:SV_POSITION):SV_TARGET { return relight(p.xy,true); }
+float4 PsModernLight(float4 p:SV_POSITION):SV_TARGET { return relight(p.xy,false,false); }
+float4 PsModernLightMs(float4 p:SV_POSITION):SV_TARGET { return relight(p.xy,true,false); }
+float4 PsModernLightDark(float4 p:SV_POSITION):SV_TARGET { return relight(p.xy,false,true); }
+float4 PsModernLightDarkMs(float4 p:SV_POSITION):SV_TARGET { return relight(p.xy,true,true); }
 )HLSL";
 } // namespace mc::gfx
