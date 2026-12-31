@@ -151,6 +151,7 @@ void RetainedGpuRenderer::SetLightView(const LightFrame &) {}
 void RetainedGpuRenderer::NoteSunBatch(const RetainedFrameEnv &, const RetainedDrawSubmit *, uint32_t) {}
 bool RetainedGpuRenderer::DrawSunMovers() { return false; }
 void RetainedGpuRenderer::BindSunShadows(bool) {}
+bool RetainedGpuRenderer::SunNeedsDark() const { return false; }
 bool RetainedGpuRenderer::UpdateSunMaps() { return false; }
 bool RetainedGpuRenderer::UploadRecordedSunView(ID3D11DeviceContext *, float) { return true; }
 void RetainedGpuRenderer::ExecuteBatch(const RetainedFrameEnv &, const RetainedDrawSubmit *, uint32_t,
