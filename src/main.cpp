@@ -64,6 +64,7 @@
 #include "sim/subtick_engine.h"
 #include "sim/exit_place.h"
 #include "sim/free_textures.h"
+#include "sim/sound_free_wait.h"
 #include "sim/world_priority_budget.h"
 #include "ui/overlay_controller.h"
 #include "ui/overlay_renderer.h"
@@ -169,6 +170,7 @@ void PublishSimViewToCamera(const D3DMATRIX &simView, const D3DMATRIX &simProj, 
 	mc::sim::TickArizonaSjljFast();
 	mc::sim::TickArizonaGraphics();
 	mc::sim::TickArizonaTextCopy();
+	mc::sim::TickSoundFreeWait();
 	mc::sim::InstallModelRemovalWatch();
 	if (mc::g_cfg.slowTickStacks || mc::IsRunningUnderWine()) mc::StartSlowTickWatch(mc::g_cfg.slowTickStacks);
 	mc::sim::InstallSyncLoad();
@@ -485,6 +487,7 @@ void PublishSimViewToCamera(const D3DMATRIX &simView, const D3DMATRIX &simProj, 
 			mc::LogInfo("GFX_PLAIN: size/levels%s", list);
 		}
 		if (char reads[256]; mc::sim::DescribeStreamCopy(reads, sizeof(reads))) mc::LogInfo("STREAM_COPY: %s", reads);
+		if (char sound[128]; mc::sim::DescribeSoundFreeWait(sound, sizeof(sound))) mc::LogInfo("SOUND_FREE: %s", sound);
 		if (char free[128]; mc::sim::DescribeFreeTextures(free, sizeof(free))) mc::LogInfo("FREE_TEXTURES: %s", free);
 		if (const auto pool = mc::gfx::TakeRawPoolCounts(); pool.reused + pool.fresh >= 50u)
 			mc::LogInfo("TEX_BUFFERS: used again=%u new=%u waiting=%uMB", pool.reused, pool.fresh, pool.heldMB);
