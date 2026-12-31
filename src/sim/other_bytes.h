@@ -1,3 +1,5 @@
+// ModernCore by Softik Inquisitor (https://github.com/xKumorio/ModernCore), modified in the xinitkey/ModernCore fork.
+// SPDX-License-Identifier: CC-BY-NC-SA-4.0 (see LICENSE).
 #pragma once
 // What stands in the game's code where a hook expects something else. A hook that stays off says so by a zero in the
 // log; without the bytes nobody can tell whether another table was put there or another program's jump.

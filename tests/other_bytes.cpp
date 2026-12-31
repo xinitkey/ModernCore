@@ -1,3 +1,5 @@
+// ModernCore by Softik Inquisitor (https://github.com/xKumorio/ModernCore), modified in the xinitkey/ModernCore fork.
+// SPDX-License-Identifier: CC-BY-NC-SA-4.0 (see LICENSE).
 #include "sim/other_bytes.h"
 #include <cstdio>
 #include <cstring>

@@ -1080,7 +1080,7 @@ void InstallRendererOpt(bool retainedReady)
 	bool okScanBig = false;
 	if (okBigVis && SafeMatch(kScanBigBuildingList, kSigScanBig, sizeof(kSigScanBig)) &&
 	    SafeMatch(0x554B28u, kSigLodCmpX, 3) && SafeMatch(0x554B31u, kSigLodCmpY, 3) &&
-	    SafeMatch(0x554B3Bu, kSigLodMul, 3)  && SafeMatch(0x554B41u, kSigLodOffX, 3) &&
+	    SafeMatch(0x554B3Cu, kSigLodMul, 3)  && SafeMatch(0x554B41u, kSigLodOffX, 3) &&
 	    SafeMatch(0x554B48u, kSigLodOffY, 3) &&
 	    SafeMatch(0x554B54u, kSigLodOp, 3) && IsReadableRange(reinterpret_cast<const void *>(0x554C16u), 1)) {
 		const uint8_t opL = *reinterpret_cast<const uint8_t *>(0x554C16u);
@@ -1094,7 +1094,7 @@ void InstallRendererOpt(bool retainedReady)
 		NoteOtherBytes("ScanBig", kScanBigBuildingList, kSigScanBig, sizeof(kSigScanBig));
 		NoteOtherBytes("ScanBig", 0x554B28u, kSigLodCmpX, 3);
 		NoteOtherBytes("ScanBig", 0x554B31u, kSigLodCmpY, 3);
-		NoteOtherBytes("ScanBig", 0x554B3Bu, kSigLodMul, 3);
+		NoteOtherBytes("ScanBig", 0x554B3Cu, kSigLodMul, 3);
 		NoteOtherBytes("ScanBig", 0x554B41u, kSigLodOffX, 3);
 		NoteOtherBytes("ScanBig", 0x554B48u, kSigLodOffY, 3);
 		NoteOtherBytes("ScanBig", 0x554B54u, kSigLodOp, 3);
