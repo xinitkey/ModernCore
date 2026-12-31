@@ -45,7 +45,7 @@ Built for **GTA:SA 1.0 US & SA-MP** (<!-- AUTO:version -->`ModernCore v1.5`<!-- 
 
 GTA: San Andreas is a 2004 single-threaded DirectX 9 game. On a modern PC in crowded areas or big PvP fights, your GPU sits at 10-15% usage while one CPU core chokes on 2,000 draw calls per frame, old DX9 driver emulation, and PS2-era CPU occlusion. Even if you somehow push 300+ FPS, physics, swimming, and car braking break because game logic is hardcoded to 1 frame = 1 tick.
 
-**ModernCore** is a standalone x86 `.asi` plugin (<!-- AUTO:lines -->109,746 lines<!-- /AUTO:lines --> of C++20 and HLSL) for **GTA:SA 1.0 US and SA-MP** that moves the entire game onto Direct3D 11.1, splits simulation from rendering, and moves world batching and occlusion onto the GPU.
+**ModernCore** is a standalone x86 `.asi` plugin (<!-- AUTO:lines -->112,328 lines<!-- /AUTO:lines --> of C++20 and HLSL) for **GTA:SA 1.0 US and SA-MP** that moves the entire game onto Direct3D 11.1, splits simulation from rendering, and moves world batching and occlusion onto the GPU.
 
 No texture downscaling, no deleted map objects, and **no frame generation**. Every frame at 1500-3000+ FPS is a real 3D frame rendered with live 1000 Hz mouse input and GPU-interpolated vehicles, wheels, peds, and particles.
 
@@ -225,14 +225,14 @@ Built with `/W4 /WX /GR- /EHs-c-`.
 <!-- AUTO:tree -->
 ```text
 src/
-  core/  config, logging, boot sentinel, auto-degrade (L0-L5), SA-MP hooks, profiler  (96 files, 18,426 lines)
-  gfx/  D3D9Bridge, D3D11.1 executor, shader transpiler, Mega-Draw, Hi-Z, HBAO, HUD cache  (165 files, 54,989 lines)
-  input/  1000 Hz RawInput thread, camera orbit & aim transition math  (9 files, 2,875 lines)
-  retained/  RenderWare leaf capture (buildings, cars, skinned peds, Im3D, World2D anchors)  (42 files, 14,098 lines)
-  sim/  decoupled loop, subtick engine, SSE2 math, O(1) model hash, CPU optimizations  (76 files, 14,365 lines)
-  ui/  in-game F12 menu & D3D11 telemetry HUD  (10 files, 4,238 lines)
-  Total: 399 files, 109,746 lines
-  Tests: 305
+  core/  config, logging, boot sentinel, auto-degrade (L0-L5), SA-MP hooks, profiler  (96 files, 18,500 lines)
+  gfx/  D3D9Bridge, D3D11.1 executor, shader transpiler, Mega-Draw, Hi-Z, HBAO, HUD cache  (175 files, 57,267 lines)
+  input/  1000 Hz RawInput thread, camera orbit & aim transition math  (9 files, 2,940 lines)
+  retained/  RenderWare leaf capture (buildings, cars, skinned peds, Im3D, World2D anchors)  (42 files, 14,190 lines)
+  sim/  decoupled loop, subtick engine, SSE2 math, O(1) model hash, CPU optimizations  (76 files, 14,398 lines)
+  ui/  in-game F12 menu & D3D11 telemetry HUD  (10 files, 4,275 lines)
+  Total: 409 files, 112,328 lines
+  Tests: 312
 ```
 <!-- /AUTO:tree -->
 

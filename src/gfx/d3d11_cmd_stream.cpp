@@ -105,6 +105,7 @@ bool D3D11Executor::ExecuteFrame(const FrameCmdBuffer &buf, bool isReplay,
 		InvalidateReplayCl();
 		if (!lightingOn) ReleaseLighting();
 		m_lightActive = lightingOn;
+		m_lightReportIn = 15u;
 	}
 	m_skyRequest = sky::Request();
 	const uint32_t skyId = m_skyRequest & 255u;
@@ -328,6 +329,7 @@ bool D3D11Executor::ExecuteFrame(const FrameCmdBuffer &buf, bool isReplay,
 		m_world2d.UploadDeltaCb(m_ctx, *liveViewOverride, projScale, m_subTickBackAlpha, &m_curRepMapCnt, m_curFrameSeq);
 
 	uint32_t simHudIdx = 0u, activeHudIdx = 0u, smallOffMapCnt = 0u, smallOffEvCur = 0u, cmdLoopIter = 0u;
+	const char *lightPass = "skipped";
 	bool hudSkipping = false, simHudInside = false, mainCopiedToSrc = false, smallOffDirty[8]{}, smallOffSnapOk[8]{};
 	SmallOffMapEnt smallOffMap[8]{};
 	auto disableSmallOff = [&]() {
@@ -1163,7 +1165,10 @@ bool D3D11Executor::ExecuteFrame(const FrameCmdBuffer &buf, bool isReplay,
 		    m_curDsv && m_curDsSrv && !m_vp.X && !m_vp.Y && m_vp.Width == m_curRtW && m_vp.Height == m_curRtH &&
 		    m_vp.MinZ == 0.f && m_vp.MaxZ == 1.f) {
 			flushSimDynPrimBatch();
-			if (DrawLighting(buf, mtInfo, liveViewOverride, projScale)) mainCopiedToSrc = false;
+			if (DrawLighting(buf, mtInfo, liveViewOverride, projScale)) {
+				mainCopiedToSrc = false;
+				lightPass = "draw";
+			} else lightPass = "rejected";
 		}
 		if (!m_prepSkipDraw && g_cfg.ambientOcclusion > 0u && mtInfo.has3dAoWorld && cmdOff == mtInfo.last3dAoCmdOff && m_curRtv == effectiveMainRtv && m_curDsSrv) {
 			flushSimDynPrimBatch(); mainCopiedToSrc = false;
@@ -1219,6 +1224,19 @@ bool D3D11Executor::ExecuteFrame(const FrameCmdBuffer &buf, bool isReplay,
 	if (m_prepSkipDraw) { if (m_retainedReady) { m_retained.FlushPrepSkipUploads(); m_retained.SetPrepSkipDraw(false); } InvalidateBindCache(); m_prepSkipDraw = false; }
 	if (m_hudCapturing) EndHudCaptureAndComposite(m_hudCaptureIdx, activeMainRtv, mtInfo.hudSpans[m_hudCaptureIdx].isTailOfFrame);
 	if (!isReplay && !keepReplay) EndSunTick();
+	// The allocation message alone cannot tell a dark scene from a skipped pass.
+	if (m_lightActive && !prepSkip && !keepReplay && !m_recordingReplayCl && mtInfo.has3dAoWorld) {
+		if (m_lightReportIn) --m_lightReportIn;
+		else {
+			m_lightReportIn = 1800u;
+			const auto &env = mtInfo.lightEnv;
+			LogInfo("ModernLighting: pass=%s sky=%u night=%.2f sceneSun=(%.2f,%.2f,%.2f) sunZ=%.2f "
+			        "shadows=%u shown=%u worldLights=%u",
+			        lightPass, skyId, env.night, env.sunColor[0], env.sunColor[1], env.sunColor[2], env.sunDir[2],
+			        lighting::Shadows() ? 1u : 0u,
+			        lighting::SunShown() ? 1u : 0u, buf.WorldLights().count);
+		}
+	}
 	if (!keepReplay) EndGpuProfFrame();
 	if (!isReplay) {
 		if (fanExpCnt) Diag().fanExpand.fetch_add(fanExpCnt, std::memory_order_relaxed);

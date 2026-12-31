@@ -1190,6 +1190,7 @@ private:
 	bool                          m_upCacheValid = false, m_upVbNeedDiscard = true, m_upIbNeedDiscard = true;
 	bool                          m_preserveReplayActive = false;
 	bool                          m_needBindReset        = false;
+	uint32_t                      m_lightReportIn = 0;
 	MainTargetInfo                m_cachedMtInfo{};
 	uint64_t                      m_cachedMtSeq         = UINT64_MAX;
 	ID3D11RenderTargetView       *m_cachedMtRtv         = nullptr;

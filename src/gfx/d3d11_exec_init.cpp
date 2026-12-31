@@ -2,6 +2,7 @@
 #include "d3d11_cmd_stream.h"
 #include "device_loss_policy.h"
 #include "sky_volume.h"
+#include "scene_sun.h"
 #include <memory>
 #include <new>
 #include "stretch_liveness_policy.h"
@@ -504,12 +505,9 @@ D3D11Executor::MainTargetInfo D3D11Executor::AnalyzeMainTarget(const FrameCmdBuf
 		return scanVp.X == 0u && scanVp.Y == 0u && scanVp.Width == scanRtW && scanVp.Height == scanRtH &&
 		       fabsf(scanVp.MinZ) < 1e-4f && fabsf(scanVp.MaxZ - 1.0f) < 1e-4f;
 	};
-	// A skinned batch can be the last opaque draw. Its generic environment
-	// does not carry the world's day/night balance, so prefer the rigid pass.
-	bool haveWorldEnv = false;
+	SceneSun sceneSun;
 	auto captureLightEnv = [&](const RetainedFrameEnv &env, bool world) {
-		if (!world && haveWorldEnv) return;
-		haveWorldEnv = world;
+		if (!sceneSun.Select(env, world)) return;
 		memcpy(info.lightEnv.sunDir, env.sunDir, sizeof(env.sunDir));
 		memcpy(info.lightEnv.sunColor, env.sunColor, sizeof(env.sunColor));
 		memcpy(info.lightEnv.ambientColor, env.ambientColor, sizeof(env.ambientColor));

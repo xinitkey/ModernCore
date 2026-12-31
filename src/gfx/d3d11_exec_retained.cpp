@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Softik Inquisitor (https://t.me/softik_inquisitor). SPDX-License-Identifier: CC-BY-NC-SA-4.0 (see LICENSE).
 #include "d3d11_cmd_stream.h"
 #include "tex_upload_policy.h"
+#include "scene_sun.h"
 #include "rhw_reproj_policy.h"
 #include "../core/local_live_pose_iface.h"
 #include "../input/camera_1000hz.h"
@@ -107,7 +108,14 @@ bool D3D11Executor::ExecuteRetainedOp(CmdOp op, const void *pay, const FrameCmdB
 			if (!isReplay) Diag().retainedDraws.fetch_add(c.itemCount, std::memory_order_relaxed);
 			if (dumping) DebugDumpLine("  RetainedBatch items=%u liveCam=%d fog=(%.2f,%.2f,%.2f %.1f..%.1f)",
 				c.itemCount, liveViewOverride ? 1 : 0, c.env.fogColor[0], c.env.fogColor[1], c.env.fogColor[2], c.env.fogStart, c.env.fogEnd);
-			if (!isReplay && !m_preserveReplayActive) m_retained.NoteSunBatch(c.env, buf.RetainedDrawsAt(c.itemArenaOff), c.itemCount);
+			// ExecuteFrame has already analysed this simulation frame. The first
+			// batch may be unlit even when the rest of the scene is in sunlight.
+			if (!isReplay && !m_preserveReplayActive && m_retained.SunShadows()) {
+				RetainedFrameEnv shadow = c.env;
+				if (m_cachedMtSeq == buf.FrameSeq() && m_cachedMtInfo.has3dAoWorld)
+					SceneSun::ForShadows(shadow, m_cachedMtInfo.lightEnv);
+				m_retained.NoteSunBatch(shadow, buf.RetainedDrawsAt(c.itemArenaOff), c.itemCount);
+			}
 			RetainedFrameEnv env = c.env;
 			m_retained.SetNextBatchRawEnv(c.env, liveViewOverride != nullptr);
 			if (liveViewOverride) PatchEnvView(env, liveViewOverride, m_replayProjScale);
