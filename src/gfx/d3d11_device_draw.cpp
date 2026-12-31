@@ -611,6 +611,7 @@ void ProxyD3D11Device9::FillRetainedFrameEnv(RetainedFrameEnv &outEnv)
 	RecordLast3DViewIfPerspective();
 	mc::input::ExtractViewCamPos(m_view, outEnv.camPos);
 	outEnv.dnBalance = 0.0f;
+	outEnv.wetRoads  = 0.0f;
 
 	outEnv.sunDir[0] = 0.0f; outEnv.sunDir[1] = 0.0f; outEnv.sunDir[2] = -1.0f;
 	outEnv.sunColor[0] = outEnv.sunColor[1] = outEnv.sunColor[2] = 0.0f;

@@ -29,6 +29,11 @@ constexpr uint32_t kLampStillItems  = 2048u;
 constexpr uint32_t kLampMovingItems = 256u;
 constexpr uint32_t kLampSkinsMost   = 64u;
 constexpr uint32_t kLampWait        = 12u;     // ticks between two pictures of the same lamp
+constexpr uint32_t kRoadItems       = 1024u;
+constexpr float    kRoadNear        = 0.4f;    // the asphalt is drawn once more as the camera sees it, between these distances
+constexpr float    kRoadFar         = 130.0f;
+constexpr float    kRoadDepthA      = kRoadFar / (kRoadFar - kRoadNear);
+constexpr float    kRoadDepthB      = -kRoadNear * kRoadFar / (kRoadFar - kRoadNear);
 constexpr float    kLampKeep        = 90.0f;   // at night only what stands near a lamp has to be remembered
 
 // Adds the time spent in a scope: the shadows must not cost more of a tick than they are worth.
@@ -71,6 +76,8 @@ struct RetainedGpuRenderer::SunMap {
 	uint32_t                  waited   = 0, retries = 0, bare = 0;
 	float                     half     = 0.0f;
 	const LampSlots::Slot    *lamp     = nullptr; // a lamp looks down here, not the sun
+	const FrameCB            *eye      = nullptr; // the camera looks at the asphalt here
+	uint32_t                  high     = 0;       // the height of the picture if it is no square
 	uint32_t Back() const { return front == 0 ? 1u : 0u; }
 	bool Touches(const float sphere[4]) const { return lamp ? lamp->Touches(sphere) : area[0].Touches(sphere); }
 };
@@ -110,6 +117,13 @@ struct RetainedGpuRenderer::SunState {
 		bool                      moves[kShadowLamps]{}, recorded[kShadowLamps]{};
 		uint32_t                  builds = 0;
 	} lamps;
+	struct Roads {
+		SunMap                  map; // half as wide and high as the picture on the screen
+		FrameCB                 view{};
+		std::vector<SunDraw>    seen;
+		ID3D11RasterizerState  *rs = nullptr;
+		bool                    failed = false, shown = false, recorded = false;
+	} roads;
 	bool sunReady = false, lampsReady = false; // either makes `ready`
 	uint32_t ticks = 0, builds[2] = {}, runsDrawn = 0, moversMost = 0; // a line in the log once a minute
 	int64_t  spent = 0, longest = 0;

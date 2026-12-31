@@ -232,6 +232,7 @@ constexpr uintptr_t kRxPipelineCreate          = 0x008057B0u;
 constexpr uintptr_t kRxPipelineCreateResume    = 0x008057B5u;
 constexpr uintptr_t kExtraVertColPluginOff     = 0x008D12BCu;
 constexpr uintptr_t kDnBalanceParam            = 0x008D12C0u;
+constexpr uintptr_t kWetRoads                  = 0x00C81308u; // CWeather::WetRoads, 0..1
 constexpr uintptr_t kCarEnvMapPluginOff        = 0x008D12C4u; // CCustomCarEnvMapPipeline::ms_envMapPluginOffset
 constexpr uintptr_t kCarSpecMapPluginOff       = 0x008D12CCu; // CCustomCarEnvMapPipeline::ms_specularMapPluginOffset
 constexpr uintptr_t kCarEnvMapLightMult        = 0x008D12D0u; // CCustomCarEnvMapPipeline::m_EnvMapLightingMult

@@ -13,6 +13,7 @@ struct LightCamera {
 
 struct LightEnvironment {
 	float sunDir[3], sunColor[3], ambientColor[3], night;
+	float wet; // asphalt in the rain, 0..1
 };
 
 struct alignas(16) LightFrame {

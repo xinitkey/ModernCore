@@ -233,7 +233,7 @@ void TestAllBuiltinShaders()
 	for (const char *entry : {"PsModernLight", "PsModernLightMs"})
 		VerifyShaderReflection(entry, "ps_5_0", mc::gfx::kLightShader,
 		                       {{"SunShadowCB", mc::gfx::kSunCbSlot, sizeof(mc::gfx::SunShadowCb)}, {"sunMapNear", 4u, 0u}, {"sunMapFar", 5u, 0u},
-		                        {"sunMapMoving", 6u, 0u}, {"lampStill", 7u, 0u}, {"lampMoving", 8u, 0u}, {"sunCompare", 1u, 0u}, {"sunPoint", 2u, 0u}});
+		                        {"sunMapMoving", 6u, 0u}, {"lampStill", 7u, 0u}, {"lampMoving", 8u, 0u}, {"roadDepth", 9u, 0u}, {"sunCompare", 1u, 0u}, {"sunPoint", 2u, 0u}});
 	const std::string skySource = mc::gfx::SkySource();
 	Check(!skySource.empty(), "Extract sky HLSL");
 	for (int id = 1; id <= mc::sky::kCount; ++id)

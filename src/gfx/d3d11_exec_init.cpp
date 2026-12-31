@@ -506,12 +506,16 @@ D3D11Executor::MainTargetInfo D3D11Executor::AnalyzeMainTarget(const FrameCmdBuf
 		       fabsf(scanVp.MinZ) < 1e-4f && fabsf(scanVp.MaxZ - 1.0f) < 1e-4f;
 	};
 	SceneSun sceneSun;
+	float sceneNight = 0.0f;
 	auto captureLightEnv = [&](const RetainedFrameEnv &env, bool world) {
+		// The hour and the rain are the same everywhere, only not every batch knows them.
+		sceneNight = (std::max)(sceneNight, env.dnBalance);
+		info.lightEnv.night = sceneNight;
+		info.lightEnv.wet = (std::max)(info.lightEnv.wet, env.wetRoads);
 		if (!sceneSun.Select(env, world)) return;
 		memcpy(info.lightEnv.sunDir, env.sunDir, sizeof(env.sunDir));
 		memcpy(info.lightEnv.sunColor, env.sunColor, sizeof(env.sunColor));
 		memcpy(info.lightEnv.ambientColor, env.ambientColor, sizeof(env.ambientColor));
-		info.lightEnv.night = env.dnBalance;
 	};
 	auto markPass3dAo = [&](uint32_t cOff) {
 		if (!scanOnMain) return;

@@ -114,6 +114,7 @@ bool D3D11Executor::UploadLighting(const LightView &frame, const D3DMATRIX *live
 	D3D11_MAPPED_SUBRESOURCE mapped{};
 	if (FAILED(m_ctx->Map(m_lightCb, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) return false;
 	std::memcpy(mapped.pData, &constants, sizeof(constants));
+	if (m_retainedReady) m_retained.SetLightView(constants);
 	m_ctx->Unmap(m_lightCb, 0);
 	++maps;
 	return true;

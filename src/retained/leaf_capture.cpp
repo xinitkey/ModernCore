@@ -27,6 +27,7 @@
 #include "../core/sentinel.h"
 #include "../sim/cpu_opt_gta.h"
 #include "../gfx/d3d11_device9.h"
+#include "road_names.h"
 
 #include <algorithm>
 #include <math.h>
@@ -362,6 +363,10 @@ mc::gfx::D11Texture9 *ExtractProxyTexture(const rw::RwTexture *rwTex, bool &outH
 	return pTex;
 }
 
+// [SimThread] How wet the roads were when the last batch was made. Only then it matters what is asphalt.
+float         g_wetRoads = 0.0f;
+AsphaltCache  g_asphalt;
+
 float ReadDayNightBalance()
 {
 	const float dn = *reinterpret_cast<const float *>(gta::kDnBalanceParam);
@@ -614,6 +619,7 @@ bool TryCaptureBuildingAtomic(rw::RpAtomic *atomic, uint32_t geomFlags, bool isD
 			item.srcTex = pTex->m_noArrayPool ? nullptr : pTex->D3DTex(); item.srcSrv = pTex->Srv();
 			item.texKey = pTex->UniqueId(); item.texRev = pTex->ContentRevision();
 			item.texValidMips = static_cast<uint8_t>(pTex->ValidMipCount());
+			if (g_wetRoads > 0.01f && item.stillWorld && g_asphalt.Is(item.texKey, rwTex->name)) item.stillWorld = 3u;
 		} else {
 			item.srcTex = nullptr; item.srcSrv = nullptr; item.texKey = 0u; item.texRev = 0u; item.texValidMips = 0u;
 		}
@@ -1186,6 +1192,7 @@ void ReadLiveRwEnvLights(mc::gfx::RetainedFrameEnv &env)
 			}
 		}
 		env.dnBalance = ReadDayNightBalance();
+		env.wetRoads = g_wetRoads = (std::max)(0.0f, (std::min)(1.0f, *reinterpret_cast<const float *>(gta::kWetRoads)));
 		mc::sim::RefreshBuildingDnExternalMod();
 	} __except (EXCEPTION_EXECUTE_HANDLER) {
 	}

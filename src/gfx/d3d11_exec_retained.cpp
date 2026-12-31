@@ -112,8 +112,10 @@ bool D3D11Executor::ExecuteRetainedOp(CmdOp op, const void *pay, const FrameCmdB
 			// batch may be unlit even when the rest of the scene is in sunlight.
 			if (!isReplay && !m_preserveReplayActive && m_retained.SunShadows()) {
 				RetainedFrameEnv shadow = c.env;
-				if (m_cachedMtSeq == buf.FrameSeq() && m_cachedMtInfo.has3dAoWorld)
+				if (m_cachedMtSeq == buf.FrameSeq() && m_cachedMtInfo.has3dAoWorld) {
 					SceneSun::ForShadows(shadow, m_cachedMtInfo.lightEnv);
+					shadow.wetRoads = m_cachedMtInfo.lightEnv.wet;
+				}
 				m_retained.NoteSunBatch(shadow, buf.RetainedDrawsAt(c.itemArenaOff), c.itemCount);
 			}
 			RetainedFrameEnv env = c.env;

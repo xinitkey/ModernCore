@@ -7,7 +7,7 @@ namespace mc::gfx {
 
 // Where the light finds the shadows of the sun, see SunShadow in light_shader.h.
 inline constexpr uint32_t kSunCbSlot      = 1u; // b1
-inline constexpr uint32_t kSunMapSlot     = 4u; // t4 near, t5 far, t6 what moves, t7 lamps, t8 what moves under them
+inline constexpr uint32_t kSunMapSlot     = 4u; // t4 near, t5 far, t6 what moves, t7 lamps, t8 what moves under them, t9 the asphalt in the picture
 inline constexpr uint32_t kSunSamplerSlot = 1u; // s1 comparison, s2 point
 
 struct SunShadowCb {
@@ -24,7 +24,8 @@ struct SunShadowCb {
 	uint32_t lampIndex[4];  // in the list of the world's lights
 	float    lampMoves[4];
 	float    lampMap[4];    // kLampWide, kLampDepthA, kLampDepthB, kLampNear
+	float    rain[4];       // x = how wet the asphalt is, its depth = y + z / metres
 };
-static_assert(sizeof(SunShadowCb) == 336, "SunShadowCb must match the shader");
+static_assert(sizeof(SunShadowCb) == 352, "SunShadowCb must match the shader");
 
 } // namespace mc::gfx

@@ -147,6 +147,7 @@ void RetainedGpuRenderer::BeginFrame(uint32_t frameSeq, bool isReplay, float sub
 void RetainedGpuRenderer::InvalidateCache() {}
 void RetainedGpuRenderer::SetSunShadows(bool) {}
 void RetainedGpuRenderer::BeginSunTick(const float *, const WorldLightFrame *) {}
+void RetainedGpuRenderer::SetLightView(const LightFrame &) {}
 void RetainedGpuRenderer::NoteSunBatch(const RetainedFrameEnv &, const RetainedDrawSubmit *, uint32_t) {}
 bool RetainedGpuRenderer::DrawSunMovers() { return false; }
 void RetainedGpuRenderer::BindSunShadows(bool) {}

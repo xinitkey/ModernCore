@@ -89,6 +89,7 @@ void RetainedGpuRenderer::ReleaseSun()
 	for (uint32_t k = 0; k < kShadowLamps; ++k) { drop(s.lamps.still[k]); drop(s.lamps.moving[k]); }
 	for (int i = 0; i < 2; ++i) { Drop(s.lamps.srv[i]); Drop(s.lamps.tex[i]); }
 	Drop(s.lamps.rs);
+	drop(s.roads.map); Drop(s.roads.rs);
 	Drop(s.frameCb); Drop(s.ds); Drop(s.rs); Drop(s.compare); Drop(s.point);
 	lighting::SetSunShown(false);
 	delete m_sun;
@@ -104,6 +105,7 @@ void RetainedGpuRenderer::BeginSunTick(const float *camera, const WorldLightFram
 	s.world = camera != nullptr;
 	s.lamps.lights = camera ? lights : nullptr;
 	for (bool &r : s.lamps.recorded) r = false;
+	s.roads.recorded = s.roads.shown = false;
 	if (camera) memcpy(s.camera, camera, sizeof(s.camera));
 }
 
@@ -180,7 +182,10 @@ void RetainedGpuRenderer::FillSunMap(SunMap &m, const uint32_t *motion)
 bool RetainedGpuRenderer::UploadSunView(ID3D11DeviceContext *ctx, SunMap &m, uint32_t slot, float backAlpha)
 {
 	FrameCB cb{};
-	if (m.lamp) {
+	if (m.eye) {
+		cb.mViewProj = m.eye->mViewProj;
+		memcpy(cb.camPosDn, m.eye->camPosDn, 12);
+	} else if (m.lamp) {
 		LampMatrix(cb.mViewProj.m);
 		memcpy(cb.camPosDn, m.lamp->at, 12);
 	} else {
@@ -214,9 +219,9 @@ void RetainedGpuRenderer::DrawSunRuns(SunMap &m, uint32_t slot, uint32_t most, b
 	m_ctx->OMSetRenderTargets(0, nullptr, m.dsv[slot]);
 	if (clear) m_ctx->ClearDepthStencilView(m.dsv[slot], D3D11_CLEAR_DEPTH, 1.0f, 0);
 	if (m.next >= m.runs.size()) return;
-	const D3D11_VIEWPORT vp{ 0, 0, static_cast<float>(m.size), static_cast<float>(m.size), 0, 1 };
+	const D3D11_VIEWPORT vp{ 0, 0, static_cast<float>(m.size), static_cast<float>(m.high ? m.high : m.size), 0, 1 };
 	m_ctx->RSSetViewports(1, &vp);
-	m_ctx->RSSetState(m.lamp ? s.lamps.rs : s.rs);
+	m_ctx->RSSetState(m.eye ? s.roads.rs : m.lamp ? s.lamps.rs : s.rs);
 	m_ctx->OMSetDepthStencilState(s.ds, 0);
 	ID3D11Buffer *vbs[2] = { m_megaVb, m_identIdsVb };
 	const UINT strides[2] = { sizeof(CanonicalRigidVertex), sizeof(uint32_t) }, offsets[2] = { 0, 0 };
@@ -296,6 +301,7 @@ void RetainedGpuRenderer::SortSunBatches(bool movers)
 			d.indexStart = in.indexStart; d.indexCount = in.indexCount; d.baseVertex = in.baseVertex;
 			d.texKey = solid ? 0u : in.texKey;
 			const bool still = in.stillWorld != 0u && in.motionId == 0u;
+			if (movers && (in.stillWorld & 2u) && s.roads.seen.size() < kRoadItems) { SunDraw r = d; r.texKey = 0u; s.roads.seen.push_back(r); }
 			if (has && curStill == still && curMotion == in.motionId && JoinSunDraw(cur, d)) continue;
 			flush();
 			cur = d; has = true; curStill = still; curMotion = in.motionId;
@@ -327,11 +333,13 @@ void RetainedGpuRenderer::PrepareSunTick()
 	}
 	if (!s.casting) s.power = s.moonFade = 0.0f;
 	TickLamps();
+	const bool wet = outside && s.env.wetRoads > 0.01f;
+	s.roads.seen.clear();
 	if (!s.casting) {
 		for (SunMap &m : s.still) { m.front = -1; m.building = false; m.dirty = true; }
 		if (!s.lamps.slots.Any()) {
-			s.set.Clear(); s.lostIndices.clear(); s.lostBases.clear(); s.batches.clear();
-			return;
+			s.set.Clear(); s.lostIndices.clear(); s.lostBases.clear();
+			if (!wet) { s.batches.clear(); return; }
 		}
 	}
 
@@ -367,6 +375,7 @@ void RetainedGpuRenderer::PrepareSunTick()
 		s.movingAny = !s.moving.runs.empty() || m_cachedSkinCount > 0u;
 	}
 	FillLampMovers();
+	if (wet) FillRoads();
 	s.ready = UploadSunFrame();
 }
 
@@ -376,7 +385,7 @@ bool RetainedGpuRenderer::UploadSunFrame()
 	SunState &s = *m_sun;
 	s.sunReady = s.casting && s.still[0].front >= 0 && s.still[1].front >= 0;
 	s.lampsReady = s.lamps.slots.Shown();
-	if (!s.sunReady && !s.lampsReady) return false;
+	if (!s.sunReady && !s.lampsReady && !s.roads.shown) return false;
 	SunShadowCb cb{};
 	const SunMap *maps[3] = { &s.still[0], &s.still[1], &s.moving };
 	for (int k = 0; k < 3 && s.sunReady; ++k) {
@@ -407,6 +416,7 @@ bool RetainedGpuRenderer::UploadSunFrame()
 		cb.lampMoves[k] = s.lamps.moves[k] ? 1.0f : 0.0f;
 	}
 	cb.lampMap[0] = kLampWide; cb.lampMap[1] = kLampDepthA; cb.lampMap[2] = kLampDepthB; cb.lampMap[3] = kLampNear;
+	cb.rain[0] = s.roads.shown ? s.env.wetRoads : 0.0f; cb.rain[1] = kRoadDepthA; cb.rain[2] = kRoadDepthB;
 	D3D11_MAPPED_SUBRESOURCE ms{};
 	if (FAILED(m_ctx->Map(s.frameCb, 0, D3D11_MAP_WRITE_DISCARD, 0, &ms))) return false;
 	if (ms.pData) memcpy(ms.pData, &cb, sizeof(cb));
@@ -431,6 +441,7 @@ bool RetainedGpuRenderer::DrawSunMovers()
 		}
 	}
 	if (s.lampsReady) DrawLampMovers();
+	if (s.roads.shown) DrawRoads();
 	FinishSunPass();
 	return true;
 }
@@ -598,23 +609,24 @@ bool RetainedGpuRenderer::UploadRecordedSunView(ID3D11DeviceContext *ctx, float 
 	if (s.recorded && !UploadSunView(ctx, s.moving, 0u, backAlpha)) return false;
 	for (uint32_t k = 0; k < kShadowLamps; ++k)
 		if (s.lamps.recorded[k] && !UploadSunView(ctx, s.lamps.moving[k], 0u, backAlpha)) return false;
-	return true;
+	return !s.roads.recorded || UploadSunView(ctx, s.roads.map, 0u, backAlpha);
 }
 
 void RetainedGpuRenderer::BindSunShadows(bool on)
 {
-	ID3D11ShaderResourceView *srvs[5] = {};
+	ID3D11ShaderResourceView *srvs[6] = {};
 	ID3D11Buffer *cb = nullptr;
 	if (on && m_sun && m_sun->ready) {
 		SunState &s = *m_sun;
 		if (s.sunReady) { srvs[0] = s.still[0].srv[s.still[0].front]; srvs[1] = s.still[1].srv[s.still[1].front]; srvs[2] = s.moving.srv[0]; }
+		if (s.roads.shown) srvs[5] = s.roads.map.srv[0];
 		if (s.lampsReady) { srvs[3] = s.lamps.srv[0]; srvs[4] = s.lamps.srv[1]; }
 		cb = s.frameCb;
 		ID3D11SamplerState *smp[2] = { s.compare, s.point };
 		m_ctx->PSSetSamplers(kSunSamplerSlot, 2, smp);
 	}
 	m_ctx->PSSetConstantBuffers(kSunCbSlot, 1, &cb);
-	m_ctx->PSSetShaderResources(kSunMapSlot, 5, srvs);
+	m_ctx->PSSetShaderResources(kSunMapSlot, 6, srvs);
 }
 
 } // namespace mc::gfx

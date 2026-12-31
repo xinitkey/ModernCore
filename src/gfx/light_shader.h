@@ -102,8 +102,8 @@ float visibility(float3 pos,float3 n,float3 light,float reach,bool ms)
 	float occ=0.;
 	// Screen-locked interleaving avoids a stack of hard copies of the same silhouette.
 	float phase=frac(52.982*frac(dot(floor(projectPoint(pos)),float2(.06711,.00584))));
-	[unroll] for(int i=0;i<10;++i) {
-		float u=(float(i)+.21+.72*phase)*.1;
+	[unroll] for(int i=0;i<7;++i) {
+		float u=(float(i)+.21+.72*phase)/7.;
 		float3 probe=origin+light*(reach*u*u+bias);
 		float2 px=projectPoint(probe);
 		if(probe.z>.14 && inFrame(px)) {
@@ -112,7 +112,7 @@ float visibility(float3 pos,float3 n,float3 light,float reach,bool ms)
 			occ+=hit*(1.-.65*u*u);
 		}
 	}
-	return exp2(-occ*.934);
+	return exp2(-occ*1.334);
 }
 
 // Use the captured scene colour as incident radiance, rejecting light behind the receiver.
@@ -136,8 +136,8 @@ float4 gatherBounce(float2 pixel,float3 pos,float3 n,bool ms)
 	float radius=clamp(1.27*dimensions.y/(abs(projection.y)*pos.z),3.,.074*dimensions.y);
 	float4 radiance=float4(0.,0.,0.,0.);
 	float2 offset=float2(.86,.51);
-	[unroll] for(int j=0;j<8;++j) {
-		float2 px=floor(pixel+offset*(.24+.1*j)*radius)+.5;
+	[unroll] for(int j=0;j<6;++j) {
+		float2 px=floor(pixel+offset*(.24+.14*j)*radius)+.5;
 		if(inFrame(px)) {
 			float3 d=neighbour(px,ms)-pos;
 			float r2=dot(d,d);
@@ -147,7 +147,7 @@ float4 gatherBounce(float2 pixel,float3 pos,float3 n,bool ms)
 		}
 		offset=float2(-.7374*offset.x-.6755*offset.y,.6755*offset.x-.7374*offset.y);
 	}
-	return radiance*.125;
+	return radiance*.1667;
 }
 
 )HLSL"
@@ -162,12 +162,14 @@ cbuffer SunShadowCB : register(b1) {
 	uint4 lampIndex;   // in the list of lights
 	float4 lampMoves;  // something moves under it
 	float4 lampMap;    // x = metres to parts of the picture one metre below the lamp, depth = y + z / metres, w = nearest metre
+	float4 rain;       // x = how wet the asphalt is, its depth = y + z / metres
 };
 Texture2D<float> sunMapNear   : register(t4);
 Texture2D<float> sunMapFar    : register(t5);
 Texture2D<float> sunMapMoving : register(t6);
 Texture2DArray<float> lampStill  : register(t7);
 Texture2DArray<float> lampMoving : register(t8);
+Texture2D<float> roadDepth : register(t9);
 SamplerComparisonState sunCompare : register(s1);
 SamplerState sunPoint : register(s2);
 
@@ -196,13 +198,14 @@ float sunMapLight(Texture2D<float> map,int k,float3 q,float turn,float widest)
 		gap+=dot(d,hit); found+=dot(hit,1.);
 	}
 	if(found<.5) return 1.;
+	if(found>23.5) return 0.; // everything around is in the shadow, no edge to soften
 	gap=gap/found*metres;
 	// Half a degree of sun, a bit more than the real one: the maps are not fine enough for less.
 	float r=clamp(gap*.011,1.15*texel,widest);
 	float sum=0.;
-	[unroll] for(int j=0;j<12;++j)
-		sum+=map.SampleCmpLevelZero(sunCompare,q.xy+sunSpiral(j,12.,turn)*r*inv,q.z);
-	return sum/12.;
+	[unroll] for(int j=0;j<8;++j)
+		sum+=map.SampleCmpLevelZero(sunCompare,q.xy+sunSpiral(j,8.,turn)*r*inv,q.z);
+	return sum*.125;
 }
 // 1 = in the sun, 0 = in the shadow.
 float sunShadow(float3 world,float3 normal,float nl,float z,float2 pixel)
@@ -290,6 +293,7 @@ float3 localLighting(float3 pos,float3 n,float3 eye,float3 diffuse,float gloss,f
 	float3 keyDir=float3(0.,0.,0.);
 	float keyDistance=0.;
 	float3 keyTerm=float3(0.,0.,0.);
+	bool keyMapped=false;
 	[loop] for(uint word=0u;word<4u;++word) {
 		uint bits=masks[word];
 		[loop] while(bits!=0u) {
@@ -313,18 +317,27 @@ float3 localLighting(float3 pos,float3 n,float3 eye,float3 diffuse,float gloss,f
 			highlight*=r2/(r2+.7);
 			float3 term=max(color.rgb,0.)*attenuation*nl*(body+shine*highlight);
 			float power=luminance(term);
+			bool mapped=false;
 			[branch] if(sunMisc.z>0. && power>.002) {
 				float open=lampShadow(idx,worldPos,wn,pixel);
+				mapped=any(lampIndex==idx);
 				term*=open; power*=open;
 			}
 			if(power>strongest) {
-				keyTerm=term; keyDir=L; strongest=power; keyDistance=sqrt(r2);
+				keyTerm=term; keyMapped=mapped; keyDir=L; strongest=power; keyDistance=sqrt(r2);
 			}
 			sum+=term;
 		}
 	}
-	[branch] if(strongest>.013) sum-=keyTerm*.75*(1.-visibility(pos,n,keyDir,min(keyDistance,2.8),ms));
+	[branch] if(strongest>.013 && !keyMapped) sum-=keyTerm*.75*(1.-visibility(pos,n,keyDir,min(keyDistance,2.8),ms));
 	return sum;
+}
+float arc(float x)
+{
+	float a=abs(x),t=min(a,1.)/max(a,1.),s=t*t;
+	float r=t*(.99997726+s*(-.33262347+s*(.19354346+s*(-.11643287+s*(.05265332-s*.01172120)))));
+	r=a>1.?1.57079633-r:r;
+	return x<0.?-r:r;
 }
 // Light in the air around a lamp: 1 / distance^2 along the ray of the eye in closed form, cut off softly.
 float3 lampAir(float3 ray,float reach)
@@ -337,17 +350,78 @@ float3 lampAir(float3 ray,float reach)
 		float side=saturate(1.-c2*.0085);
 		[branch] if(side>0.) {
 			float inv=rsqrt(c2);
-			sum+=haloRgb[i].rgb*((atan((reach+b)*inv)-atan(b*inv))*inv*side*side);
+			sum+=haloRgb[i].rgb*((arc((reach+b)*inv)-arc(b*inv))*inv*side*side);
 		}
 	}
 	return sum;
+}
+// The long streaks that lamps leave on wet asphalt. They come from far away, so this does not ask for the reach of a lamp.
+float3 lampStreaks(float3 world,float3 wn,float3 away)
+{
+	float3 sum=float3(0.,0.,0.);
+	[loop] for(int i=0;i<8;++i) {
+		if(haloRgb[i].w<=0.) break;
+		float3 delta=haloAt[i].xyz-world;
+		float r2=dot(delta,delta);
+		float3 L=delta*rsqrt(r2);
+		float3 h=unitVector(L+away);
+		float f=.04+.96*pow(1.-saturate(dot(h,away)),5.);
+		sum+=haloRgb[i].rgb*(pow(saturate(dot(wn,h)),150.)*6.3*f*saturate(3.*dot(wn,L))*60./(20.+r2));
+	}
+	return sum;
+}
+// Wet asphalt is a dull mirror. Follows the reflected ray through the picture.
+float4 wetMirror(float3 pos,float3 n,float3 dir,bool ms)
+{
+	float3 origin=pos+n*(.03+.002*pos.z);
+	float from=.05;
+	[loop] for(int j=1;j<=14;++j) {
+		float u=float(j)/14.;
+		float to=.12+u*u*(10.+1.1*pos.z);
+		float3 probe=origin+dir*to;
+		float2 px=projectPoint(probe);
+		if(probe.z<.15 || !inFrame(px)) break;
+		float delta=probe.z-linearZ(int2(px),ms);
+		if(delta>0. && delta<.3+1.3*(to-from)) {
+			float lo=from,hi=to;
+			[unroll] for(int k=0;k<4;++k) {
+				float mid=.5*(lo+hi);
+				probe=origin+dir*mid;
+				if(probe.z>linearZ(int2(projectPoint(probe)),ms)) hi=mid; else lo=mid;
+			}
+			px=projectPoint(origin+dir*hi);
+			float2 uv=px*dimensions.zw;
+			float2 edge=min(uv,1.-uv);
+			float3 c=readLight(int2(px))+1.6*glow.SampleLevel(linearClamp,uv,0.).rgb;
+			return float4(c,saturate(min(edge.x,edge.y)*8.)*(1.-u*u*u));
+		}
+		from=to;
+	}
+	return float4(0.,0.,0.,0.);
+}
+// 1 where the picture shows asphalt: there the asphalt, drawn alone, has the same depth. See retained_roads.cpp.
+float asphalt(float2 pixel,float z)
+{
+	float4 d=roadDepth.GatherRed(sunPoint,pixel*dimensions.zw);
+	float4 gap=abs(rain.z/min(d-rain.y,-1.e-5)-z);
+	return step(min(min(gap.x,gap.y),min(gap.z,gap.w)),.05+.02*z);
+}
+float patch(float2 p)
+{
+	float2 i=floor(p),f=p-i;
+	f=f*f*(3.-2.*f);
+	float4 a=frac(float4(i,i+1.)*.1031),h;
+	h=float4(a.x+a.y*57.31,a.z+a.y*57.31,a.x+a.w*57.31,a.z+a.w*57.31);
+	h=frac(sin(h*12.9898+4.1)*4375.5453);
+	return lerp(lerp(h.x,h.y,f.x),lerp(h.z,h.w,f.x),f.y);
 }
 float4 relight(float2 pixel,bool ms)
 {
 	int2 ip=int2(pixel);
 	float z=linearZ(ip,ms);
-	if(z<=.15 || any(pixel<1.) || any(pixel>=dimensions.xy-1.)) discard;
 	float night=ambientLight.w;
+	bool lamps=night>0. && haloRgb[0].w>0.;
+	if(z<=.15 || (z>=depthRange.z && !lamps) || any(pixel<1.) || any(pixel>=dimensions.xy-1.)) discard;
 	float haze=.019*night;
 	bool airOnly=z>=depthRange.z;
 	if(ms && !airOnly) {
@@ -362,10 +436,13 @@ float4 relight(float2 pixel,bool ms)
 		// The sky and the edges of things keep their colour, only the light of the lamps in front of them is added.
 		float3 ray=viewRay(pixel);
 		float len=length(ray);
-		float3 air=haze>0. ? haze*lampAir(toWorld(ray/len),min(z*len,90.)) : float3(0.,0.,0.);
-		if(max(air.r,max(air.g,air.b))<.0004) discard;
 		float3 c=sceneColor.Load(int3(ip,0)).rgb;
-		return float4(sqrt(c*c+air),1.);
+		// No discard in here: behind a loop some drivers write black instead.
+		[branch] if(lamps) {
+			float3 air=haze*lampAir(toWorld(ray/len),min(z*len,90.));
+			c=max(air.r,max(air.g,air.b))<.0004?c:sqrt(c*c+air);
+		}
+		return float4(c,1.);
 	}
 	float3 p=viewRay(pixel)*z;
 	float3 eye=unitVector(-p);
@@ -373,6 +450,10 @@ float4 relight(float2 pixel,bool ms)
 	float3 wn=toWorld(n);
 	float3 src=sceneColor.Load(int3(ip,0)).rgb;
 	float3 diffuse=src*src;
+	// Rain darkens the asphalt and only the asphalt.
+	float wet=0.;
+	[branch] if(rain.x>0. && wn.z>.9 && z<75.) wet=rain.x*asphalt(pixel,z)*(1.-smoothstep(45.,75.,z));
+	diffuse*=1.-.34*wet;
 	float brightness=luminance(diffuse);
 	float skyWeight=saturate(.51+.48*wn.z);
 	float3 fill=lerp(float3(.925,.955,1.),skyTint.rgb,skyTint.w);
@@ -410,9 +491,9 @@ float4 relight(float2 pixel,bool ms)
 	}
 	// By night the same with the moon: the sky of the chosen picture colours everything, the moon draws the shadows.
 	[branch] if(moon>0.) {
-		float3 dome=lerp(float3(.47,.46,.48),lerp(float3(.55,.63,.78),fill*.74,skyTint.w),skyWeight);
+		float3 dome=lerp(float3(.47,.46,.48),lerp(float3(.55,.63,.78),fill*.86,skyTint.w),skyWeight);
 		float3 beam=lerp(float3(.74,.86,1.06),fill,skyTint.w*.5);
-		lit=lerp(lit,diffuse*(.92*dome*(1.-.5*bounce.a)+1.02*beam*nl*shade),moon);
+		lit=lerp(lit,diffuse*(.92*dome*(1.-.5*bounce.a)+1.5*beam*nl*shade),moon);
 	}
 	lit+=hemi*(.012-.008*night)*skyWeight*(.16+.84*saturate(brightness*5.));
 	lit+=bounce.rgb*(src+.074)*.89;
@@ -424,6 +505,15 @@ float4 relight(float2 pixel,bool ms)
 	float highlight=pow(saturate(dot(n,halfDir)),18.+72.*gloss);
 	lit+=sunlight*highlight*(.061+.51*gloss)*direct*shade;
 	lit+=localLighting(p,n,eye,diffuse,gloss,pixel,ms);
+	[branch] if(wet>.01) {
+		float3 world=toWorld(p)+cameraOrigin.xyz;
+		float pool=smoothstep(.47,.62,.68*patch(world.xy*.33)+.32*patch(world.xy*1.37));
+		float3 flat=unitVector(lerp(wn,float3(0.,0.,1.),pool)),m=toView(flat);
+		float mirror=wet*lerp(.4,1.,pool)*(.03+.97*pow(1.-saturate(dot(m,eye)),5.));
+		float4 seen=wetMirror(p,m,reflect(-eye,m),ms);
+		lit=lerp(lit,lerp(fill*lerp(.55,.045,night),seen.rgb,seen.a),mirror);
+		lit+=wet*lerp(.5,1.,pool)*lampStreaks(world,flat,toWorld(eye));
+	}
 	lit+=softGlow(pixel)*(.031+.19*night)*(1.-smoothstep(.26,.83,brightness));
 	float mist=daylight*(1.-exp2(-z*.016))*(.27+.73*saturate(dot(l,-eye)));
 	float3 dust=lerp(fill,sunlight,.61)*.39;
@@ -445,7 +535,7 @@ float4 relight(float2 pixel,bool ms)
 	fade*=1.-.86*smoothstep(lerp(.61,.90,real),.995,brightness);
 	float3 seenColor=lerp(src,sqrt(max(lit,0.)),fade);
 	// The air is in front of everything, and it must meet the air before the sky without a seam.
-	[branch] if(haze>0.) seenColor=sqrt(seenColor*seenColor+haze*lampAir(toWorld(-eye),min(length(p),90.)));
+	[branch] if(lamps) seenColor=sqrt(seenColor*seenColor+haze*lampAir(toWorld(-eye),min(length(p),90.)));
 	return float4(seenColor,1.);
 }
 

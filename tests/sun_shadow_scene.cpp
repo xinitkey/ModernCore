@@ -22,6 +22,7 @@
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
+#include <cstdlib>
 #include <vector>
 
 using namespace mc::gfx;
@@ -101,6 +102,7 @@ struct Scene {
 	uint32_t seq = 500u;
 	float night = 0.0f;
 	bool lamp = false;
+	float rain = 0.0f;
 	std::vector<uint8_t> px;
 
 	bool Create()
@@ -201,6 +203,7 @@ struct Scene {
 		env.view = cam.View(); env.proj = cam.Proj();
 		env.camPos[0] = cam.eye.x; env.camPos[1] = cam.eye.y; env.camPos[2] = cam.eye.z;
 		env.dnBalance = night;
+		env.wetRoads = rain;
 		const Vec sun = Unit({ .55f, .1f, -.7f });
 		env.sunDir[0] = sun.x; env.sunDir[1] = sun.y; env.sunDir[2] = sun.z;
 		for (int i = 0; i < 3; ++i) { env.sunColor[i] = 1.0f; env.ambientColor[i] = .5f; env.fogColor[i] = .6f; }
@@ -349,6 +352,25 @@ int main()
 	for (int i = 0; i < 4; ++i) s.Tick(street, town);
 	s.Read();
 	Check(std::fabs(s.At(street, behindCar) - road2) < 10.0f, "a car that drove away takes its shadow with it");
+	// Rain: only what the game calls asphalt shines.
+	s.Read();
+	const std::vector<uint8_t> dry = s.px;
+	const auto changed = [&] { size_t n = 0; for (size_t i = 0; i < dry.size(); ++i) n += std::abs(static_cast<int>(dry[i]) - static_cast<int>(s.px[i])) > 3; return n; };
+	s.rain = 1.0f;
+	for (int i = 0; i < 3; ++i) s.Tick(street, town);
+	s.Read();
+	Check(changed() == 0u, "rain leaves everything else matte: %u", static_cast<uint32_t>(changed()));
+	town[0].stillWorld = 3u;
+	for (int i = 0; i < 3; ++i) s.Tick(street, town);
+	s.Read();
+	std::printf("rain: %u values changed of %u\n", static_cast<uint32_t>(changed()), static_cast<uint32_t>(dry.size()));
+	Check(changed() > dry.size() / 8u, "wet asphalt is another road: %u", static_cast<uint32_t>(changed()));
+	const std::vector<uint8_t> shining = s.px;
+	for (int i = 0; i < 6; ++i) s.Again(street, 1.0f);
+	s.Read();
+	size_t moved = 0;
+	for (size_t i = 0; i < shining.size(); ++i) moved += std::abs(static_cast<int>(shining[i]) - static_cast<int>(s.px[i])) > 6;
+	Check(moved < shining.size() / 100u, "and stays so between two ticks: %u", static_cast<uint32_t>(moved));
 	Check(off != day, "the shadows are a difference");
 
 	s.exec.Shutdown();

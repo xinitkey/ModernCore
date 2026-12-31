@@ -4,6 +4,7 @@
 #include "retained_shaders.h"
 #include "retained_vram_budget.h"
 #include "world_lights.h"
+#include "light_frame.h"
 #include "../core/debug_skin.h"
 #include "sun_casters.h"
 #include "tex_array_pool.h"
@@ -112,7 +113,7 @@ struct RetainedDrawSubmit {
 	RetainedPass              pass;
 	uint8_t                   cullMode;  // 0=CCW, 1=NONE, 2=CW
 	uint8_t                   texValidMips;
-	uint8_t                   stillWorld; // 1 = a part of the world that stands still (no car, no person, nothing in a hand)
+	uint8_t                   stillWorld; // bit 0: a part of the world that stands still (no car, no person, nothing in a hand), bit 1: asphalt in the rain
 	uint32_t                  motionId;  // 0 = static/none, >=1 index into GpuMotionDelta table
 	ID3D11ShaderResourceView *envSrv;    // Optional EnvMap1 SRV (nullptr for non-envmap draws)
 	uint32_t                  envScaleUv;   // half2(sx, sy)
@@ -181,6 +182,7 @@ struct RetainedFrameEnv {
 	float     fogEnd;
 	uint32_t  rtWidth;
 	uint32_t  rtHeight;
+	float     wetRoads; // 0..1, the light asks for it
 };
 
 // [RenderThread] GPU-driven Retained Scene renderer:
@@ -298,6 +300,7 @@ public:
 	void BindSunShadows(bool on);
 	bool UpdateSunMaps();
 	bool UploadRecordedSunView(ID3D11DeviceContext *ctx, float backAlpha);
+	void SetLightView(const LightFrame &frame); // the camera of this picture, before the two above
 
 	uint32_t LastDrawCalls() const { return m_lastDrawCalls; }
 	uint32_t LastSubmitted() const { return m_lastSubmitted; }
@@ -544,6 +547,9 @@ private:
 	void DrawLampMovers();
 	void DrawSunSkins(SunMap &m, uint32_t most);
 	bool UpdateLamps();
+	bool CreateRoads(uint32_t w, uint32_t h);
+	void FillRoads();
+	void DrawRoads();
 	bool InitSkinnedAndIm3DResources();
 	void ShutdownSkinnedAndIm3DResources();
 	void UploadDrawItems(uint32_t drawBase, const GpuDrawItem *src, uint32_t count);
