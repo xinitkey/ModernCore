@@ -103,6 +103,15 @@ inline uint32_t ComputeTexPoolBucketCap(DXGI_FORMAT fmt, uint32_t w, uint32_t h,
 	return cap;
 }
 
+// A pool with a limit starts each kind of texture with a quarter of an array, then takes half of one, then whole ones.
+// An array is created and zeroed at once, all of its slices: most kinds of a city never fill the first one.
+inline uint32_t GrowTexPoolBucketCap(uint32_t cap, uint32_t siblings) noexcept
+{
+	if (siblings >= 2u || cap <= 16u) return cap;
+	const uint32_t part = siblings ? cap / 2u : cap / 4u;
+	return part < 16u ? 16u : part;
+}
+
 struct TexArrayHandle {
 	static constexpr uint16_t kInvalidBucket = 0xFFFFu;
 	uint16_t bucketId = kInvalidBucket;

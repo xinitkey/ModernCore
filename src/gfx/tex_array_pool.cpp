@@ -607,7 +607,9 @@ TexArrayHandle TexArrayPool::ResolveOrUpload(ID3D11Texture2D *srcTex, uint64_t u
 	                    static_cast<uint16_t>(td.Height), bucketMips, 0 };
 
 	uint16_t bucketId = TexArrayHandle::kInvalidBucket;
+	uint32_t siblings = 0u;
 	for (size_t i = 0; i < m_buckets.size(); ++i) {
+		siblings += m_buckets[i].tex && m_buckets[i].key == bk;
 		if (m_buckets[i].key == bk && (!m_buckets[i].freeSlices.empty() || m_buckets[i].used < m_buckets[i].capacity)) {
 			bucketId = static_cast<uint16_t>(i);
 			break;
@@ -618,7 +620,8 @@ TexArrayHandle TexArrayPool::ResolveOrUpload(ID3D11Texture2D *srcTex, uint64_t u
 		const uint64_t defBytes   = m_compact ? kMaxPoolBytesCompact : kMaxPoolBytesDefault;
 		const uint32_t maxBuckets = (m_maxBucketsOverride > 0u) ? (std::min)(defBuckets, m_maxBucketsOverride) : defBuckets;
 		const uint64_t maxBytes   = (m_maxBytesOverride > 0ull) ? (std::min)(defBytes, m_maxBytesOverride) : defBytes;
-		const uint32_t wantCap    = ComputeTexPoolBucketCap(bk.fmt, bk.w, bk.h, bk.mips, m_compact, maxBytes);
+		uint32_t wantCap          = ComputeTexPoolBucketCap(bk.fmt, bk.w, bk.h, bk.mips, m_compact, maxBytes);
+		if (!m_compact && maxBytes < kMaxPoolBytesDefault) wantCap = GrowTexPoolBucketCap(wantCap, siblings);
 		if (wantCap == 0u) {
 			if (negative) {
 				negative->rev = contentRev;

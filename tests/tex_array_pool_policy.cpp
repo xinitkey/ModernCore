@@ -157,6 +157,11 @@ int main()
 	};
 	mipGen(128u, 16u, true); mipGen(256u, 256u, true); mipGen(512u, 512u, true);
 	mipGen(128u, 8u, false); mipGen(1024u, 256u, false); mipGen(300u, 256u, false);
+	const auto grow = [](uint32_t cap, uint32_t siblings, uint32_t want) {
+		if (GrowTexPoolBucketCap(cap, siblings) != want) { ++g_failures; printf("  FAIL: an array of %u after %u others (want %u)\n", cap, siblings, want); }
+	};
+	grow(512u, 0u, 128u); grow(512u, 1u, 256u); grow(512u, 2u, 512u); grow(512u, 9u, 512u);
+	grow(32u, 0u, 16u); grow(32u, 1u, 16u); grow(32u, 2u, 32u); grow(16u, 0u, 16u); grow(4u, 0u, 4u); grow(0u, 0u, 0u);
 	mipGen(1024u, 256u, true, 1024u); mipGen(1024u, 1024u, true, 1024u); mipGen(2048u, 1024u, false, 1024u);
 
 	// Anything the pool cannot copy safely.
