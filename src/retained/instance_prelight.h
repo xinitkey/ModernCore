@@ -136,6 +136,13 @@ public:
 		}
 	}
 
+	// Reset keeps managed vertex buffers, and what GTA frees before it (0x7F7F70) holds no instance: every model lives on with the
+	// colors it was seen to get. Forgetting them sent the whole map through the client for good, an existing instance is not observed again.
+	void AfterReset(bool sameDevice)
+	{
+		if (!sameDevice) Clear();
+	}
+
 	void Clear()
 	{
 		for (auto &set : m_sets)

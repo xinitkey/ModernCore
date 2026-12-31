@@ -130,8 +130,14 @@ int main()
 	geom.preLitLum = &custom;
 	Check(cache.Route(tree, true, false) == PrelightRoute::Client, "changed source inherited trust");
 	geom.preLitLum = &night;
-	cache.Clear();
-	Check(cache.Route(tree, true, false) == PrelightRoute::Client, "reset preserved stale buffer trust");
+	// Anti-aliasing switched in the settings of the game: a Reset, the model and its vertex buffer stay.
+	cache.AfterReset(true);
+	Check(cache.Route(tree, true, false) == PrelightRoute::Ordinary, "a reset sent a verified model through the client for good");
+	geom.repEntry = &entry;
+	Check(cache.Route(tree, true, false) == PrelightRoute::Client, "a buffer replaced during a reset inherited trust");
+	geom.repEntry = &second;
+	cache.AfterReset(false);
+	Check(cache.Route(tree, true, false) == PrelightRoute::Client, "a new device preserved stale buffer trust");
 	{
 		InstancePrelightProbe outer(geom);
 		{

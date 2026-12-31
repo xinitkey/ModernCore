@@ -1343,19 +1343,21 @@ void FlushLeafCaptureRigidAndSkinned()
 
 void FlushLeafCaptureBatch() { FlushLeafCaptureRigidAndSkinned(); FlushIm3DBatch(); }
 
-void OnRetainedDeviceReset()
+static void ResetCapture(bool sameDevice)
 {
 	g_lightThread.store(0, std::memory_order_relaxed);
 	g_overflow.Reset();
 	g_pendingStart = 0u; g_pendingCount = 0u; g_sortSeq = 0; g_pendingAlphaDraws.clear();
 	g_pendingHasLit = false; g_pendingLights.valid = false;
 	g_pendingDn = {};
-	g_instancePrelight.Clear();
+	g_instancePrelight.AfterReset(sameDevice);
 	if (g_geomCache) g_geomCache->Clear();
 	if (g_skinBatch) g_skinBatch->ClearCache();
 	MotionTracker::Instance().ResetAll(); PedAttachLock::Instance().ResetAll();
 	World2DAnchorCollector::Instance().ResetFrame(); ResetIm3DCapture();
 }
+
+void OnRetainedDeviceReset() { ResetCapture(true); }
 
 static void BindLeafCaptureDevice(gfx::ProxyD3D11Device9 *dev)
 {
@@ -1373,7 +1375,7 @@ void DetachLeafCaptureDevice()
 	if (!g_dev) return;
 	g_dev->SetRetainedCallbacks(nullptr, nullptr);
 	g_dev = nullptr;
-	OnRetainedDeviceReset();
+	ResetCapture(false);
 }
 
 bool InstallLeafCapture(mc::gfx::ProxyD3D11Device9 *dev)
