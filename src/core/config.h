@@ -34,7 +34,7 @@ struct Config {
 	bool     occlusionOff         = true;  // Disable 2004 PS2 CPU software occlusion (-5-19% CPU in dense city)
 	bool     mathSse2             = true;  // SSE2 GTA:SA collision, CMatrix & Slerp/HAnim math (-15-20% Sim CPU)
 	bool     arizonaShadows       = true;  // Arizona RP ONLY: 1 = as set in the client, 0 = hold its dynamic shadows off (/mc shadows)
-	bool     arizonaHdr           = true;  // Arizona RP ONLY: 1 = as set in the client, 0 = hold its HDR exposure off (/mc hdr)
+	bool     arizonaHdr           = false; // Arizona RP ONLY: 1 = as set in the client, 0 = hold its HDR exposure off (/mc hdr)
 	bool     replayKeepTargets    = true;  // In-between frames leave finished off-screen targets alone, 0 = draw all of them again (/mc keep)
 	bool     slowTickStacks       = false; // Write to the log what the game thread did in ticks of 15 ms and more
 	bool     fpsBalance           = false; // With MaxFps=0: fewer in-between frames while the game's own tick is late

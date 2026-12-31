@@ -158,7 +158,7 @@ void WriteIniUtf8(bool onlyIfMissing)
 			"; winpthreads spinlocks with lock-free TEB TLS + caches per-frame GetModuleHandleA/GetFileAttributesA\r\n"
 			"ArizonaCpuOpt=%u\r\n"
 			"\r\n"
-			"; [GPU] Arizona RP ONLY: 1 = as set in the client, 0 = hold off. With both at 0 outdoor buildings use the fast retained path (/mc shadows, /mc hdr)\r\n"
+			"; [GPU] Arizona RP ONLY: 1 = as set in the client, 0 = hold off (default for ArizonaHdr). With both at 0 outdoor buildings use the fast retained path (/mc shadows, /mc hdr)\r\n"
 			"ArizonaShadows=%u\r\n"
 			"ArizonaHdr=%u\r\n"
 			"\r\n"
@@ -219,6 +219,7 @@ void WriteIniUtf8(bool onlyIfMissing)
 			"\r\n"
 			"; Language: 0 = Russian (default), 1 = English, 2 = Chinese\r\n"
 			"Language=%u\r\n"
+			"ForkConfigVersion=1\r\n"
 			"ConfigVersion=22\r\n",
 			g_cfg.enabled ? 1u : 0u,
 			g_cfg.allowTearing ? 1u : 0u,
@@ -347,7 +348,7 @@ void WriteIniUtf8(bool onlyIfMissing)
 			"; MinGW SJLJ (vorbisFile/crashlog/AZVoice) + кеширует ежекадровые GetModuleHandleA и GetFileAttributesA\r\n"
 			"ArizonaCpuOpt=%u\r\n"
 			"\r\n"
-			"; [GPU] ТОЛЬКО для Arizona RP: 1 = как в клиенте, 0 = выключить. Если оба 0, здания на улице идут быстрым путём (/mc shadows, /mc hdr)\r\n"
+			"; [GPU] ТОЛЬКО для Arizona RP: 1 = как в клиенте, 0 = выключить (для ArizonaHdr по умолчанию). Если оба 0, здания на улице идут быстрым путём (/mc shadows, /mc hdr)\r\n"
 			"ArizonaShadows=%u\r\n"
 			"ArizonaHdr=%u\r\n"
 			"\r\n"
@@ -408,6 +409,7 @@ void WriteIniUtf8(bool onlyIfMissing)
 			"\r\n"
 			"; Язык интерфейса: 0 = Русский (по умолчанию), 1 = English, 2 = 中文\r\n"
 			"Language=%u\r\n"
+			"ForkConfigVersion=1\r\n"
 			"ConfigVersion=22\r\n",
 			g_cfg.enabled ? 1u : 0u,
 			g_cfg.allowTearing ? 1u : 0u,
@@ -691,7 +693,7 @@ void LoadConfig()
 	g_cfg.mathSse2          = getBool(L"MathSse2", "MathSse2", 1);
 	g_cfg.arizonaCpuOpt     = getBool(L"ArizonaCpuOpt", "ArizonaCpuOpt", 1);
 	g_cfg.arizonaShadows    = getBool(L"ArizonaShadows", "ArizonaShadows", 1);
-	g_cfg.arizonaHdr        = getBool(L"ArizonaHdr", "ArizonaHdr", 1);
+	g_cfg.arizonaHdr        = getBool(L"ArizonaHdr", "ArizonaHdr", 0);
 	g_cfg.replayKeepTargets = getBool(L"ReplayKeepTargets", "ReplayKeepTargets", 1);
 	g_cfg.slowTickStacks    = getBool(L"SlowTickStacks", "SlowTickStacks", 0);
 	g_cfg.fpsBalance        = getBool(L"FpsBalance", "FpsBalance", 0);
@@ -798,6 +800,13 @@ void LoadConfig()
 	}
 	if (cfgVer < 22u) {
 		// Remove ForcedLevel from user INI (engine tier is managed automatically by Boot Sentinel).
+		migrated = true;
+	}
+
+	// The fork counts its own changes: the next number of ConfigVersion belongs to the author.
+	if (readIniInt(L"ForkConfigVersion", "ForkConfigVersion", 0) < 1) {
+		// Older builds wrote ArizonaHdr=1 without being asked. With it the client draws every house itself, which costs many frames.
+		g_cfg.arizonaHdr = false;
 		migrated = true;
 	}
 

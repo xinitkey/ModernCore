@@ -96,6 +96,20 @@ int main()
 	Check(g_cfg.worldMips == Config{}.worldMips, "reset retained temporary mip setting");
 	LoadConfig();
 	Check(g_cfg.hiZCulling == Config{}.hiZCulling, "reset restored A/B overrides");
+	// Arizona's HDR is off after an install, also over a file that an older build wrote; a later choice stays.
+	if (!LoadSettings("")) return 2;
+	Check(!g_cfg.arizonaHdr, "Arizona's HDR is on without a setting");
+	if (!LoadSettings("ArizonaHdr=1\r\nArizonaShadows=1\r\nMaxFps=120\r\n")) return 2;
+	Check(!g_cfg.arizonaHdr && g_cfg.arizonaShadows && GetMaxFps() == 120, "the HDR of an older build stays on, or more than it changed");
+	LoadConfig();
+	Check(!g_cfg.arizonaHdr, "the HDR default was not saved");
+	ui::hkCmdMc("hdr on");
+	LoadConfig();
+	Check(g_cfg.arizonaHdr, "hdr on was lost at the next start");
+	LoadConfig();
+	Check(g_cfg.arizonaHdr, "hdr on was switched off twice");
+	ResetConfigDefaults();
+	Check(!g_cfg.arizonaHdr, "reset switched the HDR on");
 	printf("Report settings failures=%d\n", failures);
 	return failures != 0;
 }
