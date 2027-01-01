@@ -154,9 +154,9 @@ static void CheckStreamingBudget()
 	pool.Trim();
 
 	pool.UpdateBudget(true, 2048u);
-	auto small = put(64u, 5u);
+	auto little = put(64u, 5u);
 	for (size_t i = 0; i < RecentBufferUploads::kSlots; ++i) put(64u, 6u);
-	Check(pool.Take(small, &out) && out.back() == 5u, "small meshes have room too");
+	Check(pool.Take(little, &out) && out.back() == 5u, "small meshes have room too");
 	auto oldest = put(64u, 7u);
 	for (size_t i = 0; i < RecentBufferUploads::kSlots; ++i) put(64u, 8u);
 	auto highSlot = put(64u, 9u);

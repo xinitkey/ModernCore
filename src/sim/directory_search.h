@@ -27,10 +27,10 @@ const DirectoryEntry *FindDirectoryEntry(const DirectoryEntry *entries, int32_t 
 	}
 	// The end of a short name has to fit too, what follows it does not count.
 	const int     ignored = letters < 15u ? static_cast<int>((0xFFFFu << (letters + 1u)) & 0xFFFFu) : 0;
-	const __m128i small   = _mm_set1_epi8(0x20);
-	const __m128i want    = _mm_or_si128(_mm_load_si128(reinterpret_cast<const __m128i *>(key)), small);
+	const __m128i lower   = _mm_set1_epi8(0x20);
+	const __m128i want    = _mm_or_si128(_mm_load_si128(reinterpret_cast<const __m128i *>(key)), lower);
 	for (int32_t i = 0; i < count; ++i) {
-		const __m128i has = _mm_or_si128(_mm_loadu_si128(reinterpret_cast<const __m128i *>(entries[i].name)), small);
+		const __m128i has = _mm_or_si128(_mm_loadu_si128(reinterpret_cast<const __m128i *>(entries[i].name)), lower);
 		if ((_mm_movemask_epi8(_mm_cmpeq_epi8(has, want)) | ignored) != 0xFFFF) continue;
 		if (same(entries[i].name, name)) return entries + i;
 	}
