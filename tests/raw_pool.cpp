@@ -3,6 +3,7 @@
 #include "../src/gfx/raw_pool.h"
 #include <cstdio>
 #include <memory>
+#include <vector>
 
 using mc::gfx::RawPool;
 
@@ -40,5 +41,58 @@ int main()
 	check(best.ptr == at(2u) && best.size == 200u && pool->Bytes() == 700u, "the smallest one that is large enough");
 	check(!pool->TakeSmallestFitting(401u).ptr && pool->Count() == 2u, "nothing is large enough");
 	check(pool->TakeOldest() == at(1u) && pool->TakeOldest() == at(3u), "the order stays when one is taken out of the middle");
+	// Different sizes can share a bucket. Unlink the middle, the oldest, then the newest.
+	pool->Add(at(0u), 65536u);
+	pool->Add(at(1u), 66523u);
+	pool->Add(at(2u), 68120u);
+	check(pool->TakeExact(66523u) == at(1u) && !pool->TakeExact(66523u), "collision in the middle");
+	check(pool->TakeOldest() == at(0u) && pool->TakeExact(68120u) == at(2u), "collision at either end");
+
+	// Compare arbitrary removals and recycled slots to a plain oldest-first list.
+	// Nearby sizes and non-power-of-two lengths must remain distinct.
+	std::vector<RawPool::Slot> order;
+	size_t bytes = 0u;
+	uint32_t rng = 13u;
+	const auto draw = [&]() {
+		rng = rng * 1664525u + 1013904223u;
+		return rng >> 8;
+	};
+	const auto take = [&](size_t pos) -> uint8_t * {
+		if (pos == order.size()) return nullptr;
+		const auto slot = order[pos];
+		bytes -= slot.size;
+		order.erase(order.begin() + static_cast<ptrdiff_t>(pos));
+		return slot.ptr;
+	};
+	size_t serial = 0;
+	for (size_t step = 0; step < 30000u && !failures; ++step) {
+		const size_t size = mc::gfx::kRawPoolMinBytes + draw() % 1700u;
+		const bool fits = bytes + size <= kLimit && order.size() < RawPool::kSlots;
+		check(pool->HasRoom(size, kLimit) == fits, "the byte limit survives slot reuse");
+		const unsigned op = draw() % 10u;
+		if (fits && (order.size() < 1500u || op < 5u)) {
+			uint8_t *const ptr = at(++serial);
+			pool->Add(ptr, size);
+			order.push_back({ptr, size});
+			bytes += size;
+		} else if (op < 6u) {
+			check(pool->TakeOldest() == take(0u), "FIFO after mixed returns");
+		} else if (op < 9u) {
+			size_t pos = order.size();
+			for (size_t i = order.size(); i-- > 0u;)
+				if (order[i].size == size) { pos = i; break; }
+			check(pool->TakeExact(size) == take(pos), "latest matching size after mixed returns");
+		} else {
+			size_t pos = order.size();
+			for (size_t i = 0; i < order.size(); ++i)
+				if (order[i].size >= size && (pos == order.size() || order[i].size < order[pos].size)) pos = i;
+			const auto slot = pool->TakeSmallestFitting(size);
+			check(slot.size == (pos == order.size() ? 0u : order[pos].size), "best fit capacity");
+			check(slot.ptr == take(pos), "oldest among equal best fits");
+		}
+		check(pool->Count() == order.size() && pool->Bytes() == bytes, "accounting after mixed returns");
+	}
+	for (const auto &slot : order) check(pool->TakeOldest() == slot.ptr, "drain after slot reuse");
+	check(!pool->Count() && !pool->Bytes(), "empty after mixed returns");
 	return failures != 0;
 }
