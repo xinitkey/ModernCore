@@ -483,18 +483,9 @@ void RetainedGpuRenderer::SortCutoutBackToFront(std::vector<TransDrawRef> &refs,
 {
 	const size_t n = refs.size();
 	if (n <= 1u) return;
-	struct SortKey { float distSq; uint32_t idx; };
-	static thread_local std::vector<SortKey> keys;
+	static thread_local std::vector<TransparentKey> keys;
 	static thread_local std::vector<TransDrawRef> tmp;
-	keys.resize(n);
-	for (size_t i = 0; i < n; ++i) {
-		const float dx = refs[i].boundSphere[0] - camPos[0], dy = refs[i].boundSphere[1] - camPos[1], dz = refs[i].boundSphere[2] - camPos[2];
-		keys[i] = { dx * dx + dy * dy + dz * dz, static_cast<uint32_t>(i) };
-	}
-	std::sort(keys.begin(), keys.end(), [&](const SortKey &a, const SortKey &b) {
-		if (a.distSq != b.distSq) return a.distSq > b.distSq;
-		return refs[a.idx].sortOrder < refs[b.idx].sortOrder;
-	});
+	SortTransparentKeys(keys, refs, camPos);
 	tmp.resize(n);
 	for (size_t i = 0; i < n; ++i) tmp[i] = refs[keys[i].idx];
 	refs.swap(tmp);
@@ -626,20 +617,7 @@ bool RetainedGpuRenderer::BuildTransStaticChunks(CompiledRigidBatch &b, const Re
 	const RetainedFrustum frustum(widePlanes);
 
 	const auto &refs = b.transRefs;
-	struct SortKey { float distSq; uint32_t idx; };
-	static thread_local std::vector<SortKey> tKeys;
-	tKeys.resize(n2);
-	for (uint32_t i = 0u; i < n2; ++i) {
-		const float dx = refs[i].boundSphere[0] - env.camPos[0], dy = refs[i].boundSphere[1] - env.camPos[1], dz = refs[i].boundSphere[2] - env.camPos[2];
-		tKeys[i] = { dx * dx + dy * dy + dz * dz, i };
-	}
-	// Exact back-to-front distance sort matching RunTransparentPass (preserves 100% alpha blending order).
-	std::sort(tKeys.begin(), tKeys.end(), [&](const SortKey &a, const SortKey &b2) {
-		if (a.distSq != b2.distSq) return a.distSq > b2.distSq;
-		return refs[a.idx].sortOrder < refs[b2.idx].sortOrder;
-	});
-	b.transOrder.resize(n2);
-	for (uint32_t i = 0u; i < n2; ++i) b.transOrder[i] = tKeys[i].idx;
+	SortTransparentKeys(b.transOrder, refs, env.camPos);
 	b.lastSortCam[0] = env.camPos[0];
 	b.lastSortCam[1] = env.camPos[1];
 	b.lastSortCam[2] = env.camPos[2];
@@ -652,7 +630,7 @@ bool RetainedGpuRenderer::BuildTransStaticChunks(CompiledRigidBatch &b, const Re
 	curChunk.sbIdx = 0xFFFFu;
 
 	for (uint32_t k = 0u; k < n2; ++k) {
-		const uint32_t i = b.transOrder[k];
+		const uint32_t i = b.transOrder[k].idx;
 		const TransDrawRef &tr = refs[i];
 		GpuDrawItem &d = m_passDraws[2][i];
 		if (tr.indexCount == 0u || !frustum.Contains(tr.boundSphere)) {

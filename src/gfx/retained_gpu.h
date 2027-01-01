@@ -3,6 +3,7 @@
 
 #include "retained_shaders.h"
 #include "retained_vram_budget.h"
+#include "transparent_order.h"
 #include "world_lights.h"
 #include "light_frame.h"
 #include "../core/debug_skin.h"
@@ -462,7 +463,7 @@ private:
 		uint32_t                  argsBase[2]     = {};
 		std::vector<MeshGroup>    groups[2];
 		std::vector<TransDrawRef> transRefs;
-		std::vector<uint32_t>     transOrder;
+		std::vector<TransparentKey> transOrder;
 		float                     lastSortCam[3]  = {};
 		bool                      hasSortCam      = false;
 		// GPU Super-Bucket Mega-Draw state (collapses ~900 indirect draws into ~8-14 DrawIndexedInstancedIndirect calls)

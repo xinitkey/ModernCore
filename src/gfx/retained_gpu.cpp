@@ -548,7 +548,7 @@ void RetainedGpuRenderer::RunCullAndDrawPass(const FrameCB &baseCb, uint32_t pha
 void RetainedGpuRenderer::RunTransparentPass(const FrameCB &baseCb, CompiledRigidBatch &batch)
 {
 	const uint32_t count = batch.drawCount[2];
-	if (count == 0 || !m_identIdsVb) return;
+	if (count == 0 || batch.transRefs.size() != count || !m_identIdsVb) return;
 	if (m_recordingReplayCl) {
 		m_clHasTrans       = true;
 		m_clTransCamPos[0] = baseCb.camPosDn[0];
@@ -565,21 +565,7 @@ void RetainedGpuRenderer::RunTransparentPass(const FrameCB &baseCb, CompiledRigi
 		needSort = (dx * dx + dy * dy + dz * dz) > 0.25f;
 	}
 	if (needSort) {
-		batch.transOrder.resize(count);
-		for (uint32_t i = 0; i < count; ++i) batch.transOrder[i] = i;
-		const auto &refs = batch.transRefs;
-		std::sort(batch.transOrder.begin(), batch.transOrder.end(), [&](uint32_t a, uint32_t b) {
-			auto distSq = [&](uint32_t idx) {
-				const float dx = refs[idx].boundSphere[0] - baseCb.camPosDn[0];
-				const float dy = refs[idx].boundSphere[1] - baseCb.camPosDn[1];
-				const float dz = refs[idx].boundSphere[2] - baseCb.camPosDn[2];
-				return dx * dx + dy * dy + dz * dz;
-			};
-			const float da = distSq(a);
-			const float db = distSq(b);
-			if (da != db) return da > db;
-			return refs[a].sortOrder < refs[b].sortOrder;
-		});
+		SortTransparentKeys(batch.transOrder, batch.transRefs, baseCb.camPosDn);
 		batch.lastSortCam[0] = baseCb.camPosDn[0];
 		batch.lastSortCam[1] = baseCb.camPosDn[1];
 		batch.lastSortCam[2] = baseCb.camPosDn[2];
@@ -624,7 +610,7 @@ void RetainedGpuRenderer::RunTransparentPass(const FrameCB &baseCb, CompiledRigi
 
 	const RetainedFrustum frustum(baseCb.frustumPlanes);
 	for (uint32_t i = 0; i < count; ++i) {
-		const uint32_t orig = batch.transOrder[i];
+		const uint32_t orig = batch.transOrder[i].idx;
 		const TransDrawRef &tr = batch.transRefs[orig];
 		if (!frustum.Contains(tr.boundSphere))
 			continue;
