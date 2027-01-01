@@ -90,6 +90,46 @@ HRESULT STDMETHODCALLTYPE ProxyD3D11Device9::DrawPrimitive(D3DPRIMITIVETYPE pt, 
 	return D3D_OK;
 }
 
+AlphaPass ProxyD3D11Device9::JudgeAlphaPassNow() const
+{
+	if (m_rs[D3DRS_ALPHATESTENABLE] == 0u || m_vs || m_ps) return AlphaPass::Both;
+	bool hasDiffuse = true, hasSpecular = true;
+	if (m_vdecl && !m_vdecl->Elements().empty()) {
+		if (m_vdecl->HasPositionT()) return AlphaPass::Both;
+		hasDiffuse  = (m_vdecl->AttrMask() & (1u << 1)) != 0u;
+		hasSpecular = (m_vdecl->AttrMask() & (1u << 2)) != 0u;
+	} else {
+		if ((m_fvf & D3DFVF_POSITION_MASK) == D3DFVF_XYZRHW) return AlphaPass::Both;
+		hasDiffuse  = m_fvf == 0u || (m_fvf & D3DFVF_DIFFUSE) != 0u;
+		hasSpecular = (m_fvf & D3DFVF_SPECULAR) != 0u;
+	}
+	AlphaPassIn in;
+	in.func = m_rs[D3DRS_ALPHAFUNC] & 15u;
+	in.ref  = m_rs[D3DRS_ALPHAREF] & 255u;
+	in.factor = static_cast<float>(m_rs[D3DRS_TEXTUREFACTOR] >> 24u) / 255.0f;
+	if (m_rs[D3DRS_LIGHTING] != 0u) {
+		const uint32_t source = m_rs[D3DRS_COLORVERTEX] != 0u ? m_rs[D3DRS_DIFFUSEMATERIALSOURCE] & 3u : 0u;
+		const float    alpha  = m_material.Diffuse.a;
+		const bool     vertex = (source == 1u && hasDiffuse) || (source == 2u && hasSpecular);
+		if (!vertex && alpha >= 0.0f) in.diffuse.lo = in.diffuse.hi = alpha < 1.0f ? alpha : 1.0f;
+	} else if (!hasDiffuse) {
+		in.diffuse.lo = 1.0f;
+	}
+	for (uint32_t s = 0u; s < 4u; ++s) {
+		AlphaStage &stage = in.stages[s];
+		stage.colorOp     = m_tss[s][D3DTSS_COLOROP] & 255u;
+		if (stage.colorOp <= D3DTOP_DISABLE) break;
+		stage.alphaOp = m_tss[s][D3DTSS_ALPHAOP] & 255u;
+		stage.arg1    = m_tss[s][D3DTSS_ALPHAARG1] & 255u;
+		stage.arg2    = m_tss[s][D3DTSS_ALPHAARG2] & 255u;
+		stage.bound   = m_tex[s] != nullptr;
+		const D11Texture9 *texture = AsOwnTexture9(m_tex[s]);
+		const bool         border  = m_smp[s][D3DSAMP_ADDRESSU] == D3DTADDRESS_BORDER || m_smp[s][D3DSAMP_ADDRESSV] == D3DTADDRESS_BORDER;
+		if (texture && !border) stage.texture = RangeOf(texture->Alpha());
+	}
+	return JudgeAlphaPass(in);
+}
+
 HRESULT STDMETHODCALLTYPE ProxyD3D11Device9::DrawIndexedPrimitive(D3DPRIMITIVETYPE pt, INT baseV, UINT minV, UINT numV,
                                                                   UINT startI, UINT primCnt)
 {
@@ -106,10 +146,18 @@ HRESULT STDMETHODCALLTYPE ProxyD3D11Device9::DrawIndexedPrimitive(D3DPRIMITIVETY
 		if (!IndexedFanRangeFits(startI, primCnt, elemSz, m_ib->Desc().Size, fanBytes))
 			return D3DERR_INVALIDCALL;
 	}
+	const AlphaPass alphaPass = JudgeAlphaPassNow();
+	if (alphaPass == AlphaPass::None) {
+		++m_curStats.emptyPasses;
+		return D3D_OK;
+	}
+	const uint32_t alphaHints = AlphaPassHints(alphaPass, BlendsByAlpha(m_rs[D3DRS_ALPHABLENDENABLE] != 0u, m_rs[D3DRS_SRCBLEND], m_rs[D3DRS_DESTBLEND],
+	                                                                    m_rs[D3DRS_BLENDOP], m_rs[D3DRS_SEPARATEALPHABLENDENABLE] != 0u));
+	if (alphaHints != 0u) ++m_curStats.solidPasses;
 	// Opaque 3D draws on mainRT commute with pending SolidOpaque/AlphaCutout Retained batches via hardware Z-buffer;
 	// avoiding unnecessary flushes keeps all 500+ buildings in a single Hi-Z Super-Bucket batch instead of ~90 fragments.
 	const bool isOpaqueMain3D = (m_curRT == m_mainColor) &&
-	                            (m_rs[D3DRS_ALPHABLENDENABLE] == 0) &&
+	                            (m_rs[D3DRS_ALPHABLENDENABLE] == 0 || (alphaHints & kAlphaPassNoBlend) != 0u) &&
 	                            (m_rs[D3DRS_ZENABLE] != 0) &&
 	                            (m_rs[D3DRS_ZWRITEENABLE] != 0) &&
 	                            (m_rs[D3DRS_STENCILENABLE] == 0) &&
@@ -211,7 +259,7 @@ HRESULT STDMETHODCALLTYPE ProxyD3D11Device9::DrawIndexedPrimitive(D3DPRIMITIVETY
 		autoMid = m_customVsMotionFn(m_vsConstF, m_view, m_proj, CurrentFrameId());
 	}
 	if (autoMid != 0u) cmd.Emit(CmdOp::SetPassthroughMotion, CmdSetPassthroughMotion{ autoMid });
-	cmd.Emit(CmdOp::DrawIndexed, CmdDrawIndexed{ pt, baseV, minV, numV, startI, primCnt, fanOff, fanBytes });
+	cmd.Emit(CmdOp::DrawIndexed, CmdDrawIndexed{ pt, baseV, minV, numV, startI, primCnt, fanOff, fanBytes, alphaHints });
 	if (autoMid != 0u) cmd.Emit(CmdOp::SetPassthroughMotion, CmdSetPassthroughMotion{ 0u });
 	return D3D_OK;
 }

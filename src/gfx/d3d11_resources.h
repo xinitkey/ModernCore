@@ -12,6 +12,7 @@
 #include "device_loss_policy.h"
 #include "texture_backup.h"
 #include "tex_array_pool.h"
+#include "texture_alpha.h"
 
 namespace mc::gfx {
 
@@ -510,6 +511,10 @@ public:
 	uint8_t                   Lightness() const { return m_lightness; } // see block_lightness.h
 	void                      SetLightness(uint8_t v) { m_lightness = v; }
 	void                      BumpContentRev() { ++m_contentRev; }
+	// The pixels of a managed texture come from uploads only. What is asked of the others stays unknown.
+	bool                      WantsAlpha(UINT level) const { return m_usage == 0u && m_pool == D3DPOOL_MANAGED && m_alpha.Wants(level, m_contentRev); }
+	void                      NoteAlpha(UINT level, AlphaSpan span) { m_alpha.NoteLevel(level, m_contentRev, span); }
+	AlphaSpan                 Alpha() const { return m_alpha.Of(m_contentRev, Srv() == m_srvMip0 && m_srvMip0 ? 1u : m_levels); }
 	void                      MarkMipUploaded(UINT level)
 	{
 		if (level < 32u) m_uploadedMipMask |= (1u << level);
@@ -639,6 +644,7 @@ private:
 	DWORD                     m_lod        = 0;
 	uint32_t                  m_contentRev = 1;
 	uint8_t                   m_lightness = 0;
+	TextureAlpha              m_alpha;
 	uint64_t                  m_uniqueId   = 0;
 	D3DTEXTUREFILTERTYPE      m_filter     = D3DTEXF_LINEAR;
 	std::vector<D11Surface9 *> m_surfs;

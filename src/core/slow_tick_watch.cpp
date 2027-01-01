@@ -96,7 +96,7 @@ void Report(uint32_t partMs)
 
 DWORD WINAPI WatchThread(LPVOID everySlow)
 {
-	SlowTickPace pace(everySlow ? SlowTickPace::kEverySlowTick : SlowTickPace::kStopsOnly);
+	SlowTickPace pace(everySlow ? SlowTickPace::kEverySlowTick : SlowTickPace::kPlay);
 	for (;;) {
 		Sleep(pace.SleepMs());
 		const bool waiting = g_simInPaceSleep.load(std::memory_order_relaxed) || g_simCpuPhase.load(std::memory_order_relaxed) == kSimPhasePresent;
@@ -123,7 +123,7 @@ void StartSlowTickWatch(bool everySlow)
 	g_stackBase  = __readfsdword(0x04u);
 	g_gameThread = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT, FALSE, GetCurrentThreadId());
 	const HANDLE thread = g_gameThread ? CreateThread(nullptr, 0, WatchThread, everySlow ? &g_gameThread : nullptr, 0, nullptr) : nullptr;
-	if (thread) LogInfo("SLOW_TICK: parts of ticks of %u ms and more are written down", (everySlow ? SlowTickPace::kEverySlowTick : SlowTickPace::kStopsOnly).slowMs);
+	if (thread) LogInfo("SLOW_TICK: parts of ticks of %u ms and more are written down", (everySlow ? SlowTickPace::kEverySlowTick : SlowTickPace::kPlay).slowMs);
 	else LogInfo("SLOW_TICK: could not start the watcher");
 	if (thread) CloseHandle(thread);
 }

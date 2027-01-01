@@ -829,6 +829,20 @@ HRESULT STDMETHODCALLTYPE D11Surface9::LockRect(D3DLOCKED_RECT *pLockedRect, CON
 	return D3D_OK;
 }
 
+static AlphaSpan AlphaOfPixels(D3DFORMAT format, const uint8_t *data, size_t bytes, int pitch, uint32_t width, uint32_t height)
+{
+	const size_t blocks = static_cast<size_t>((width + 3u) / 4u) * ((height + 3u) / 4u), texels = static_cast<size_t>(width) * height;
+	switch (format) {
+	case D3DFMT_DXT1: return bytes >= blocks * 8u ? AlphaOfBc1(data, blocks) : kAnyAlpha;
+	case D3DFMT_DXT2: case D3DFMT_DXT3: return bytes >= blocks * 16u ? AlphaOfBc2(data, blocks) : kAnyAlpha;
+	case D3DFMT_DXT4: case D3DFMT_DXT5: return bytes >= blocks * 16u ? AlphaOfBc3(data, blocks) : kAnyAlpha;
+	case D3DFMT_X8R8G8B8: return kSolidAlpha;
+	// The big ones are the pages and lists of the interface.
+	case D3DFMT_A8R8G8B8: return pitch == static_cast<int>(width * 4u) && bytes >= texels * 4u && texels <= 1024u * 1024u ? AlphaOfBgra(data, texels) : kAnyAlpha;
+	default: return kAnyAlpha;
+	}
+}
+
 HRESULT STDMETHODCALLTYPE D11Surface9::UnlockRect()
 {
 	if (m_locked.load(std::memory_order_acquire) > 0u)
@@ -885,6 +899,9 @@ HRESULT STDMETHODCALLTYPE D11Surface9::UnlockRect()
 		h = ry - y;
 	}
 
+	AlphaSpan  alpha     = kAnyAlpha;
+	const bool noteAlpha = m_ownerTex && !m_hasLockRect && m_ownerTex->WantsAlpha(m_subresource);
+	if (noteAlpha) alpha = AlphaOfPixels(m_desc.Format, m_cpuBuf.data(), m_cpuBuf.size(), m_cpuPitch, m_desc.Width, m_desc.Height);
 	if (m_subresource == 0 && m_ownerTex && fi.isBlockCompressed && !m_hasLockRect)
 		m_ownerTex->SetLightness(BlockLightness(m_cpuBuf.data(), m_cpuBuf.size(), fi.bytesPerPixel));
 
@@ -915,6 +932,7 @@ HRESULT STDMETHODCALLTYPE D11Surface9::UnlockRect()
 	m_needsFullInit = false;
 	if (m_ownerTex) {
 		m_ownerTex->MarkMipUploaded(m_subresource);
+		if (noteAlpha) m_ownerTex->NoteAlpha(m_subresource, alpha);
 		if (m_subresource == 0 && m_ownerTex->HasAutoGenMips() && m_ownerTex->FullSrv()) {
 			m_dev->RecordGenerateMips(m_ownerTex, m_ownerTex->FullSrv());
 			m_ownerTex->MarkAllMipsUploaded();

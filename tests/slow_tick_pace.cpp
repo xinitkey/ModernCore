@@ -88,19 +88,19 @@ int main()
 	played.Part(5u);
 	Check(played.looks > loaded, "a stop soon after the loading is seen, the loading does not use up the minute");
 
-	Clock stops{ SlowTickPace(SlowTickPace::kStopsOnly) };
-	for (uint32_t i = 0u; i < 100u; ++i) stops.Part(16u);
-	Check(stops.looks == 0u, "the watcher that is always there does not mind a slow tick");
+	Clock stops{ SlowTickPace(SlowTickPace::kPlay) };
+	for (uint32_t i = 0u; i < 1000u; ++i) stops.Part(2u + i % 7u);
+	Check(stops.looks == 0u, "the watcher that is always there does not mind usual ticks");
 	stops.Part(110u);
 	stops.Part(5u);
 	stops.Part(20u);
 	Check(stops.looks >= 4u && stops.reports == 1u, "but looks at a stop until it is over");
-	for (uint32_t before40 = 1u; before40 <= 16u; ++before40) {
-		Clock brief{ SlowTickPace(SlowTickPace::kStopsOnly) };
-		brief.Part(before40);
-		brief.Part(40u);
-		brief.Part(9u);
-		Check(brief.looks >= 1u && brief.reports == 1u, "a stop of 40 ms is seen whenever it begins");
+	for (uint32_t first = 1u; first <= 8u; ++first) {
+		Clock brief{ SlowTickPace(SlowTickPace::kPlay) };
+		brief.Part(first);
+		brief.Part(17u);
+		brief.Part(5u);
+		Check(brief.looks >= 1u && brief.reports == 1u, "a pause that costs a tick is seen whenever it begins");
 	}
 
 	std::printf("slow_tick_pace failures=%d\n", g_failures);

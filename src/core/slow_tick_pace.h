@@ -16,7 +16,7 @@ public:
 		uint32_t slowMs;
 	};
 	static constexpr Limits   kEverySlowTick{ 8u, 3u, 15u };
-	static constexpr Limits   kStopsOnly{ 8u, 8u, 24u }; // what one feels as a stop, for a watcher that is always there
+	static constexpr Limits   kPlay{ 4u, 4u, 9u }; // for a watcher that is always there: a usual part of a tick takes 2 to 8 ms, 16 cost a tick
 	static constexpr uint32_t kLooksPerPart   = 6u;
 	static constexpr uint32_t kPartsPerMinute = 12u; // loading screens are slow all the time
 	static constexpr uint32_t kQuietMs        = 5000u; // and over once ticks went by quickly for so long: what comes then is play

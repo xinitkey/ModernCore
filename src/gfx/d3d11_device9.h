@@ -371,6 +371,8 @@ public:
 		uint32_t skinned     = 0;
 		uint32_t im3d        = 0;
 		uint32_t passthrough = 0;
+		uint32_t emptyPasses = 0; // left out, see alpha_pass.h
+		uint32_t solidPasses = 0; // drawn without the alpha test
 		uint32_t worldText   = 0;
 		DebugSkinCapture skin{};
 	};
@@ -480,6 +482,7 @@ public:
 	                                             const Im3DDrawSubmit *draws, uint32_t drawCount);
 	void                 PatchSubmittedMotionDeltas(const GpuMotionDelta *deltas, uint32_t count);
 	void                 SetPassthroughMotionId(uint32_t motionId);
+	AlphaPass            JudgeAlphaPassNow() const; // of a draw with the state as it is, see alpha_pass.h
 	uint32_t             PushPassthroughMotionId(uint32_t motionId);
 	void                 PopPassthroughMotionId(uint32_t prevMotionId) { SetPassthroughMotionId(prevMotionId); }
 	uint32_t             CurPassthroughMotionId() const { return m_curPassthroughMotionId; }

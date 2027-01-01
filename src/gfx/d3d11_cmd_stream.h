@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Softik Inquisitor (https://t.me/softik_inquisitor). SPDX-License-Identifier: CC-BY-NC-SA-4.0 (see LICENSE).
 #pragma once
 
+#include "alpha_pass.h"
 #include "arena_trim_policy.h"
 #include "d3d11_buf_snapshot.h"
 #include "d3d11_resources.h"
@@ -424,6 +425,7 @@ struct CmdDrawIndexed {
 	uint32_t         primCount;
 	uint32_t         fanArenaOff; // non-kInvalidArenaOff when D3DPT_TRIANGLEFAN expanded to TRIANGLELIST
 	uint32_t         fanIdxBytes;
+	uint32_t         alphaHints; // AlphaPassHint
 };
 
 struct CmdDrawUP {

@@ -913,6 +913,7 @@ bool D3D11Executor::ExecuteFrame(const FrameCmdBuffer &buf, bool isReplay,
 			m_canCoalesceDynPrim = false;
 			const auto &c = *static_cast<const CmdDrawIndexed *>(pay);
 			if (skipDraw) break;
+			const AlphaPassStates alphaStates(m_rs[D3DRS_ALPHATESTENABLE], m_rs[D3DRS_ALPHABLENDENABLE], m_dirtyFlags, c.alphaHints);
 			if (m_curRtv == activeMainRtv) mainCopiedToSrc = false;
 			const bool repExecIdx = (m_curRtv == activeMainRtv) || mtInfo.reusesOffscreenRt;
 			if (c.primType == D3DPT_TRIANGLEFAN && c.fanArenaOff != FrameCmdBuffer::kInvalidArenaOff && c.fanIdxBytes > 0) {
