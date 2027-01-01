@@ -19,6 +19,7 @@
 #include "d3d9_palette.h"
 #include "map_texture_reserve.h"
 #include "recent_buffer_uploads.h"
+#include "texture_pool_index.h"
 #include "reset_dispatch.h"
 #include "../core/skin_shader_prewarm.h"
 #include "../core/srw_seh_guard.h"
@@ -519,6 +520,7 @@ public:
 		UINT        bindFlags = 0;
 		UINT        miscFlags = 0;
 		bool        hasMip0   = false;
+		bool operator==(const Tex2DPoolKey &) const = default;
 	};
 	bool                 AcquirePooledTex(const Tex2DPoolKey &key, ID3D11Texture2D *&outTex,
 	                                      ID3D11ShaderResourceView *&outSrv, ID3D11ShaderResourceView *&outSrvMip0);
@@ -897,7 +899,8 @@ private:
 	static constexpr uint64_t kTex2DPoolMaxBytes   = 128ull * 1024ull * 1024ull;
 	MapTextureReserve           m_mapReserve;
 	SRWLOCK                     m_texPoolLock  = SRWLOCK_INIT;
-	std::vector<Tex2DPoolEntry> m_tex2dPool;
+	TexturePoolIndex<Tex2DPoolEntry, kTex2DPoolMaxEntries> m_tex2dPool;
+	Tex2DPoolEntry TakePooledTex(size_t pos) noexcept; // requires m_texPoolLock
 	uint64_t                    m_texPoolBytes = 0;
 	std::atomic<uint64_t>       m_texPoolBudgetBytes{ kTex2DPoolMaxBytes };
 	uint64_t                    m_trimTexThrough = 0; // [SimThread] Retirement cutoff at the last pressure signal.

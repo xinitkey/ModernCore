@@ -504,14 +504,14 @@ uint32_t EstimateTex2DBytes(UINT w, UINT h, UINT mips, DXGI_FORMAT fmt)
 	return static_cast<uint32_t>((std::clamp)(bytes, 64ull, 0x7FFFFFFFull));
 }
 
-bool SameTex2DKey(const ProxyD3D11Device9::Tex2DPoolKey &a, const ProxyD3D11Device9::Tex2DPoolKey &b)
-{
-	return a.w == b.w && a.h == b.h && a.mips == b.mips && a.texFmt == b.texFmt &&
-	       a.srvFmt == b.srvFmt && a.bindFlags == b.bindFlags && a.miscFlags == b.miscFlags &&
-	       a.hasMip0 == b.hasMip0;
-}
-
 } // namespace
+
+ProxyD3D11Device9::Tex2DPoolEntry ProxyD3D11Device9::TakePooledTex(size_t pos) noexcept
+{
+	const auto e = m_tex2dPool.Take(pos);
+	m_texPoolBytes = m_texPoolBytes >= e.estBytes ? m_texPoolBytes - e.estBytes : 0;
+	return e;
+}
 
 bool ProxyD3D11Device9::AcquirePooledTex(const Tex2DPoolKey &key, ID3D11Texture2D *&outTex,
                                          ID3D11ShaderResourceView *&outSrv, ID3D11ShaderResourceView *&outSrvMip0)
@@ -519,21 +519,16 @@ bool ProxyD3D11Device9::AcquirePooledTex(const Tex2DPoolKey &key, ID3D11Texture2
 	outTex = nullptr; outSrv = nullptr; outSrvMip0 = nullptr;
 	const uint64_t curFrame = m_frameId.load(std::memory_order_relaxed);
 	AcquireSRWLockExclusive(&m_texPoolLock);
-	for (size_t i = 0; i < m_tex2dPool.size(); ++i) {
-		const auto &e = m_tex2dPool[i];
-		if (e.retireFrame <= curFrame && SameTex2DKey(e.key, key)) {
-			outTex     = e.tex;
-			outSrv     = e.srv;
-			outSrvMip0 = e.srvMip0;
-			m_texPoolBytes = (m_texPoolBytes >= e.estBytes) ? (m_texPoolBytes - e.estBytes) : 0;
-			m_tex2dPool[i] = m_tex2dPool.back();
-			m_tex2dPool.pop_back();
-			ReleaseSRWLockExclusive(&m_texPoolLock);
-			return true;
-		}
+	const size_t pos = m_tex2dPool.Find(key, curFrame);
+	const bool found = pos < m_tex2dPool.size();
+	if (found) {
+		const auto e = TakePooledTex(pos);
+		outTex = e.tex;
+		outSrv = e.srv;
+		outSrvMip0 = e.srvMip0;
 	}
 	ReleaseSRWLockExclusive(&m_texPoolLock);
-	return false;
+	return found;
 }
 
 void ProxyD3D11Device9::UpdateTex2DPoolBudget(uint32_t freeVaMb)
@@ -550,13 +545,7 @@ void ProxyD3D11Device9::UpdateTex2DPoolBudget(uint32_t freeVaMb)
 		size_t evictCount = 0;
 		AcquireSRWLockExclusive(&m_texPoolLock);
 		while (!m_tex2dPool.empty() && evictCount < _countof(evicted) && m_texPoolBytes > budget) {
-			size_t best = 0;
-			for (size_t i = 1; i < m_tex2dPool.size(); ++i)
-				if (m_tex2dPool[i].retireFrame < m_tex2dPool[best].retireFrame) best = i;
-			evicted[evictCount++] = m_tex2dPool[best];
-			m_texPoolBytes = (m_texPoolBytes >= m_tex2dPool[best].estBytes) ? (m_texPoolBytes - m_tex2dPool[best].estBytes) : 0;
-			m_tex2dPool[best] = m_tex2dPool.back();
-			m_tex2dPool.pop_back();
+			evicted[evictCount++] = TakePooledTex(m_tex2dPool.Oldest());
 		}
 		const bool done = m_tex2dPool.empty() || m_texPoolBytes <= budget;
 		ReleaseSRWLockExclusive(&m_texPoolLock);
@@ -595,19 +584,11 @@ void ProxyD3D11Device9::RecyclePooledTex(const Tex2DPoolKey &key, ID3D11Texture2
 			}
 			while (!m_tex2dPool.empty() && evictCount < _countof(evicted) &&
 			       (m_tex2dPool.size() >= kTex2DPoolMaxEntries || m_texPoolBytes + est > maxBytes)) {
-				// Evict oldest-retire entry (lowest retireFrame).
-				size_t best = 0;
-				for (size_t i = 1; i < m_tex2dPool.size(); ++i) {
-					if (m_tex2dPool[i].retireFrame < m_tex2dPool[best].retireFrame) best = i;
-				}
-				evicted[evictCount++] = m_tex2dPool[best];
-				m_texPoolBytes = (m_texPoolBytes >= m_tex2dPool[best].estBytes) ? (m_texPoolBytes - m_tex2dPool[best].estBytes) : 0;
-				m_tex2dPool[best] = m_tex2dPool.back();
-				m_tex2dPool.pop_back();
+				evicted[evictCount++] = TakePooledTex(m_tex2dPool.Oldest());
 			}
 			if (m_tex2dPool.empty() ||
 			    (m_tex2dPool.size() < kTex2DPoolMaxEntries && m_texPoolBytes + est <= maxBytes)) {
-				m_tex2dPool.push_back({ key, tex, srv, srvMip0, retire, est });
+				m_tex2dPool.Add({ key, tex, srv, srvMip0, retire, est });
 				m_texPoolBytes += est;
 				inserted = true;
 			}
@@ -639,10 +620,7 @@ void ProxyD3D11Device9::TrimRetiredTextures()
 			++i;
 			continue;
 		}
-		retired[count++] = m_tex2dPool[i];
-		m_texPoolBytes -= m_tex2dPool[i].estBytes;
-		m_tex2dPool[i] = m_tex2dPool.back();
-		m_tex2dPool.pop_back();
+		retired[count++] = TakePooledTex(i);
 	}
 	if (i == m_tex2dPool.size()) m_trimTexThrough = 0;
 	ReleaseSRWLockExclusive(&m_texPoolLock);
@@ -657,7 +635,7 @@ void ProxyD3D11Device9::ClearTex2DPool()
 {
 	std::vector<Tex2DPoolEntry> local;
 	AcquireSRWLockExclusive(&m_texPoolLock);
-	local.swap(m_tex2dPool);
+	m_tex2dPool.Drain(local);
 	m_texPoolBytes = 0;
 	ReleaseSRWLockExclusive(&m_texPoolLock);
 	for (const auto &e : local) {
