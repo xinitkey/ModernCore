@@ -1,7 +1,7 @@
 // ModernCore by Softik Inquisitor (https://github.com/xKumorio/ModernCore), modified in the xinitkey/ModernCore fork.
 // SPDX-License-Identifier: CC-BY-NC-SA-4.0 (see LICENSE).
-// Draws parts of a car in the two passes of the game, once with textures whose alpha is known and once with the same ones
-// written a second time, which makes them unknown. The pictures have to be the same, the first one with fewer draws.
+// Draws parts of a car in the two passes of the game: with a call that is never judged, with textures written a second
+// time, which makes their alpha unknown, and with known ones. The pictures have to be the same, the last with fewer draws.
 #pragma comment(lib, "build/obj/moderncore_test.lib")
 #pragma comment(lib, "delayimp.lib")
 #pragma comment(lib, "user32.lib")
@@ -100,6 +100,8 @@ struct Scene {
 	ComPtr<IDirect3DIndexBuffer9>  ib;
 	ComPtr<IDirect3DSurface9>      main, cpu;
 	ComPtr<IDirect3DTexture9>      known[kColumns], unknown[kColumns];
+	std::vector<Vertex>            corners;
+	bool                           judged = true;
 
 	static bool Fill(IDirect3DTexture9 *tex, const std::vector<uint8_t> &data)
 	{
@@ -115,7 +117,8 @@ struct Scene {
 		    FAILED(dev->CreateOffscreenPlainSurface(kSize, kSize, D3DFMT_A8R8G8B8, D3DPOOL_SYSTEMMEM, &cpu, nullptr))) return false;
 		void *p = nullptr;
 		if (FAILED(vb->Lock(0, 0, &p, 0))) return false;
-		auto *v = static_cast<Vertex *>(p);
+		corners.resize(static_cast<size_t>(kColumns * 8));
+		Vertex *v = corners.data();
 		for (int pass = 0; pass < 2; ++pass) // the parts, and behind them a wall that comes last
 			for (int c = 0; c < kColumns; ++c) {
 				const float x0 = -1.0f + 2.0f * static_cast<float>(c) / kColumns, x1 = x0 + 2.0f / kColumns, z = pass ? 0.8f : 0.4f, top = pass ? 0.5f : 1.0f;
@@ -124,6 +127,7 @@ struct Scene {
 				*v++ = { x0, -1.0f, z, 0.0f, 0.0f, -1.0f, 0.0f, 4.0f };
 				*v++ = { x1, -1.0f, z, 0.0f, 0.0f, -1.0f, 1.0f, 4.0f };
 			}
+		memcpy(p, corners.data(), corners.size() * sizeof(Vertex));
 		vb->Unlock();
 		if (FAILED(ib->Lock(0, 0, &p, 0))) return false;
 		const WORD order[6] = { 0, 1, 2, 2, 1, 3 };
@@ -137,7 +141,14 @@ struct Scene {
 		}
 		return true;
 	}
-	void Quad(int slot) { dev->DrawIndexedPrimitive(D3DPT_TRIANGLELIST, slot * 4, 0, 4, 0, 2); }
+	void Quad(int slot)
+	{
+		static const WORD order[6] = { 0, 1, 2, 2, 1, 3 };
+		if (judged) { dev->DrawIndexedPrimitive(D3DPT_TRIANGLELIST, slot * 4, 0, 4, 0, 2); return; }
+		dev->DrawIndexedPrimitiveUP(D3DPT_TRIANGLELIST, 0, 4, 2, order, D3DFMT_INDEX16, &corners[static_cast<size_t>(slot * 4)], sizeof(Vertex));
+		dev->SetStreamSource(0, vb.Get(), 0, sizeof(Vertex)); // the call has unbound both
+		dev->SetIndices(ib.Get());
+	}
 	void Material(float alpha)
 	{
 		D3DMATERIAL9 m{};
@@ -201,28 +212,39 @@ struct Scene {
 
 static int Channel(DWORD c, int k) { return static_cast<int>(c >> (k * 8) & 255u); }
 
-static void Compare(Scene &s)
+static void Same(const std::vector<DWORD> &right, const std::vector<DWORD> &got, const char *what)
 {
-	std::vector<DWORD> all, fewer;
-	const Scene::Counts plain = s.Draw(s.unknown, all), less = s.Draw(s.known, fewer);
-	std::printf("unknown: %u drawn, %u empty, %u without a test; known: %u drawn, %u empty, %u without a test\n", plain.drawn, plain.empty, plain.solid, less.drawn, less.empty, less.solid);
-	Check(plain.drawn == 2u * kColumns && plain.empty == 0u && plain.solid == 0u, "textures written twice are drawn the usual way");
-	Check(less.empty == 6u && less.drawn == 2u * kColumns - 6u && less.solid == 6u, "one pass for each part but the two cutouts");
-	if (all.size() != static_cast<size_t>(kSize * kSize) || fewer.size() != all.size()) { Check(false, "no picture"); return; }
+	if (right.size() != static_cast<size_t>(kSize * kSize) || got.size() != right.size()) { Check(false, "no picture"); return; }
 	int worst[kColumns]{}, seen[kColumns]{};
 	for (int i = 0; i < kSize * kSize; ++i) {
 		const int c = i % kSize * kColumns / kSize;
 		for (int k = 0; k < 3; ++k) {
-			const int d = std::abs(Channel(all[static_cast<size_t>(i)], k) - Channel(fewer[static_cast<size_t>(i)], k));
+			const int d = std::abs(Channel(right[static_cast<size_t>(i)], k) - Channel(got[static_cast<size_t>(i)], k));
 			if (d > worst[c]) worst[c] = d;
 		}
-		if ((all[static_cast<size_t>(i)] & 0xFFFFFFu) != 0x2040A0u) ++seen[c];
+		if ((right[static_cast<size_t>(i)] & 0xFFFFFFu) != 0x2040A0u) ++seen[c];
 	}
 	for (int c = 0; c < kColumns; ++c) {
-		std::printf("  part %d: differs by %d, %d pixels drawn\n", c, worst[c], seen[c]);
+		if (worst[c] > 1 || seen[c] <= kSize * kSize / kColumns / 3) std::printf("  %s, part %d: differs by %d, %d pixels drawn\n", what, c, worst[c], seen[c]);
 		Check(worst[c] <= 1, "the picture has changed");
 		Check(seen[c] > kSize * kSize / kColumns / 3, "a part is missing");
 	}
+}
+
+static void Compare(Scene &s)
+{
+	std::vector<DWORD> plain, all, fewer;
+	s.judged = false;
+	const Scene::Counts never = s.Draw(s.known, plain);
+	s.judged = true;
+	const Scene::Counts unknown = s.Draw(s.unknown, all), known = s.Draw(s.known, fewer);
+	std::printf("unknown: %u drawn, %u empty, %u without a test; known: %u drawn, %u empty, %u without a test\n", unknown.drawn, unknown.empty, unknown.solid, known.drawn, known.empty, known.solid);
+	Check(never.empty == 0u && never.solid == 0u, "the reference is drawn the usual way");
+	Check(unknown.empty == 1u && unknown.drawn == 2u * kColumns - 1u && unknown.solid == 1u, "only the glass that is clear by its material is known without the texture");
+	Check(known.empty == 6u && known.drawn == 2u * kColumns - 6u && known.solid == 6u, "one pass for each part but the two cutouts");
+	Same(plain, all, "unknown");
+	Same(plain, fewer, "known");
+	if (fewer.size() != static_cast<size_t>(kSize * kSize)) return;
 	// Behind a solid part the wall is hidden, behind clear glass it shows.
 	const auto at = [&](int c, int y) { return fewer[static_cast<size_t>(y * kSize + c * kSize / kColumns + 4)]; };
 	Check((at(0, kSize - 20) & 0xFFFFFFu) != (at(3, kSize - 20) & 0xFFFFFFu), "depth of a solid part");
