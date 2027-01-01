@@ -20,6 +20,7 @@
 #include "retained/instance_prelight.h"
 #include <cstdio>
 #include <cstring>
+#include <memory>
 #include <thread>
 
 using namespace mc::gfx;
@@ -70,7 +71,8 @@ template<class T> static void CheckUpdate(T *buf, BYTE value)
 
 static void CheckBudget()
 {
-	RecentBufferUploads pool;
+	const auto storage = std::make_unique<RecentBufferUploads>();
+	auto &pool = *storage;
 	std::vector<uint8_t> data(1, 9), out;
 	uint64_t expired = pool.Store(data);
 	uint64_t current = 0;
@@ -117,9 +119,61 @@ static void CheckBudget()
 	pool.Trim();
 }
 
+static void CheckStreamingBudget()
+{
+	const auto storage = std::make_unique<RecentBufferUploads>();
+	auto &pool = *storage;
+	std::vector<uint8_t> data, out;
+	const auto put = [&](size_t size, uint8_t value) {
+		data.assign(size, value);
+		return pool.Store(data);
+	};
+	const auto burst = [&]() {
+		for (unsigned i = 0; i < 16u; ++i)
+			Check(put(1155080u, 0xA1u) != 0u, "park a complete mesh");
+	};
+
+	pool.UpdateBudget(false, 2048u);
+	auto desktop = put(132080u, 1u);
+	burst();
+	Check(!pool.Take(desktop, &out), "other adapters retain the original budget");
+	pool.Trim();
+
+	pool.UpdateBudget(true, 1536u);
+	auto first = put(132080u, 2u);
+	burst();
+	pool.UpdateBudget(true, 1400u);
+	Check(pool.Take(first, &out) && out.size() == 132080u && out.back() == 2u,
+	      "a complete mesh survives a burst larger than 16 MB on Metal");
+	auto middle = put(132080u, 3u);
+	burst();
+	auto newest = put(166040u, 4u);
+	pool.UpdateBudget(true, 1000u);
+	Check(!pool.Take(middle, &out) && pool.Take(newest, &out) && out.back() == 4u,
+	      "shrinking immediately releases old meshes and keeps the latest");
+	pool.Trim();
+
+	pool.UpdateBudget(true, 2048u);
+	auto small = put(64u, 5u);
+	for (size_t i = 0; i < RecentBufferUploads::kSlots; ++i) put(64u, 6u);
+	Check(pool.Take(small, &out) && out.back() == 5u, "small meshes have room too");
+	auto oldest = put(64u, 7u);
+	for (size_t i = 0; i < RecentBufferUploads::kSlots; ++i) put(64u, 8u);
+	auto highSlot = put(64u, 9u);
+	pool.UpdateBudget(true, 0u);
+	Check(!pool.Take(oldest, &out), "unknown free VA immediately restores the normal slot limit");
+	Check(pool.Take(highSlot, &out) && out.size() == 64u && out.front() == 9u, "high slot ticket survives shrinking");
+	auto normal = put(132080u, 10u);
+	pool.UpdateBudget(true, 1400u);
+	burst();
+	Check(!pool.Take(normal, &out), "wait for enough VA before growing again");
+	pool.Trim();
+}
+
 int main()
 {
 	CheckBudget();
+	CheckStreamingBudget();
 	ID3D11Device *gpu = nullptr;
 	if (FAILED(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, 0, nullptr, 0, D3D11_SDK_VERSION, &gpu, nullptr, nullptr))) return 2;
 	auto *dev = new ProxyD3D11Device9(nullptr, nullptr, {}, 0, D3DDEVTYPE_HAL, D3DCREATE_MULTITHREADED);

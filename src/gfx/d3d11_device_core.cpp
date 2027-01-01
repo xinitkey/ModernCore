@@ -798,6 +798,7 @@ HRESULT ProxyD3D11Device9::PresentLocked(LARGE_INTEGER tp0)
 		const bool trim = SentinelTakeVaTrimRequest(freeVa);
 		m_lastFreeVaMb.store(freeVa, std::memory_order_relaxed);
 		const size_t staging = UpdateRawPoolPressure(freeVa);
+		m_recentUploads.UpdateBudget(m_presenter.IsAppleMetal(), freeVa);
 		UpdateTex2DPoolBudget(freeVa);
 		UpdatePendingCpuTrimBudget(freeVa); m_deferQueue.SetFreeVaMb(freeVa);
 		if (trim) {
