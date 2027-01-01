@@ -27,6 +27,7 @@
 
 using namespace mc::gfx;
 using Microsoft::WRL::ComPtr;
+using FrameDrawStats = ProxyD3D11Device9::FrameDrawStats;
 
 static int failures;
 static void Check(bool ok, const char *msg)
