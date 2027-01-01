@@ -2,6 +2,7 @@
 #include "d3d11_cmd_stream.h"
 #include "tex_upload_policy.h"
 #include "scene_sun.h"
+#include "presenter_pace_policy.h"
 #include "rhw_reproj_policy.h"
 #include "../core/local_live_pose_iface.h"
 #include "../input/camera_1000hz.h"
@@ -246,7 +247,8 @@ bool D3D11Executor::ExecuteRetainedOp(CmdOp op, const void *pay, const FrameCmdB
 					}
 				}
 				if (g_cfg.ambientOcclusion == 0u) m_hbao.ReleaseRuntimeTargets();
-				ReleaseSimColorSnapshots();
+				const TrimSnapshotKeep keep = ComputeTrimSnapshotKeep(m_hasSimStartSnap, m_execMainIsMsaa, m_lastResolvedMainSrv != nullptr);
+				TrimUnusedColorSnapshots(keep.keepSimSnaps, keep.keepMsaaTargets);
 				if (didWork && m_ctx) m_ctx->Flush();
 			}
 		}

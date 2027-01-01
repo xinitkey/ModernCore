@@ -72,7 +72,7 @@ void D3D11Executor::PrepareRetry(const RenderFault &fault, const FrameCmdBuffer 
 bool D3D11Executor::Execute(const FrameCmdBuffer &buf, bool isReplay,
                             const D3DMATRIX *liveViewOverride, ID3D11RenderTargetView *mainRtv,
                             ID3D11RenderTargetView *overrideMainRtv, ID3D11Texture2D *overrideMainTex,
-                            float subTickAlpha, bool preserveReplay, float projScale, float radarDYaw, bool prepareOnly, bool willPinReplay)
+                            float subTickAlpha, bool preserveReplay, float projScale, float radarDYaw, bool prepareOnly, bool willPinReplay, bool allowMsaa2d)
 {
 	ID3D11DeviceContext  *const immCtx  = m_ctx;
 	ID3D11DeviceContext1 *const immCtx1 = m_ctx1;
@@ -83,7 +83,7 @@ bool D3D11Executor::Execute(const FrameCmdBuffer &buf, bool isReplay,
 		__try {
 			m_inFrame = true;
 			const bool direct = ExecuteFrame(buf, isReplay, liveViewOverride, mainRtv, overrideMainRtv, overrideMainTex,
-			                                 subTickAlpha, preserveReplay, projScale, radarDYaw, prepareOnly, willPinReplay);
+			                                 subTickAlpha, preserveReplay, projScale, radarDYaw, prepareOnly, willPinReplay, allowMsaa2d);
 			m_inFrame = false;
 			return direct;
 		} __except (FilterFrameFault(GetExceptionInformation(), fault, attempt)) {
