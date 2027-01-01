@@ -20,13 +20,16 @@ static uint32_t Next(uint32_t n) { seed = seed * 1664525u + 1013904223u; return 
 
 // Blocks are numbered, so two lists that do the same can be compared.
 struct Heap {
-	struct Given { FreeListBlock *block; int number; };
+	struct Given { FreeListBlock *block; int number; uint8_t *memory; };
 	std::vector<Given> given;
 	int  made = 0, back = 0;
 	void *Get(uint32_t bytes)
 	{
-		auto *block = static_cast<FreeListBlock *>(std::malloc(bytes));
-		given.push_back({ block, made++ });
+		// A 32-bit heap gives addresses in steps of 8, the pieces want steps of 16.
+		const uint32_t off   = Next(2u) * 8u;
+		auto          *from  = static_cast<uint8_t *>(std::malloc(bytes + off));
+		auto          *block = reinterpret_cast<FreeListBlock *>(from + off);
+		given.push_back({ block, made++, from });
 		return block;
 	}
 	void Release(void *block)
@@ -34,19 +37,22 @@ struct Heap {
 		for (size_t i = 0u; i < given.size(); ++i) {
 			if (given[i].block != block) continue;
 			std::memset(block, 0xDD, 16u); // whoever still walks over it falls
-			std::free(block);
+			std::free(given[i].memory);
 			given.erase(given.begin() + static_cast<std::ptrdiff_t>(i));
 			++back;
 			return;
 		}
 		Check(false, "a block was given back twice");
 	}
-	// Number of the block and distance inside it.
-	uint64_t Name(const void *item, uint32_t bytes) const
+	// Number of the block and of the piece in it.
+	uint64_t Name(const FreeList &list, const void *item, uint32_t bytes) const
 	{
 		for (const Given &g : given) {
 			const auto at = reinterpret_cast<uintptr_t>(item), from = reinterpret_cast<uintptr_t>(g.block);
-			if (at >= from && at < from + bytes) return (static_cast<uint64_t>(g.number) << 32u) | ((at & ~static_cast<uintptr_t>(15u)) - (from & ~static_cast<uintptr_t>(15u)));
+			if (at < from || at >= from + bytes) continue;
+			const uintptr_t first = reinterpret_cast<uintptr_t>(FreeListPiece(list, g.block, 0u));
+			if (first % list.alignment != 0u || (at - first) % list.pieceSize != 0u) return ~1ull;
+			return (static_cast<uint64_t>(g.number) << 32u) | ((at - first) / list.pieceSize);
 		}
 		return ~0ull;
 	}
@@ -93,7 +99,8 @@ static void Compare(uint32_t size, uint32_t pieces, uint32_t flags, uint32_t upT
 		if (a.size() < want ? Next(8u) != 0u : Next(8u) == 0u) {
 			a.push_back(OldTake(oldList, oldHeap));
 			b.push_back(TakeFromFreeList(newList, &starts, [&](uint32_t n) { return newHeap.Get(n); }));
-			same &= oldHeap.Name(a.back(), bytes) == newHeap.Name(b.back(), bytes) && a.back() && b.back();
+			const uint64_t name = oldHeap.Name(oldList, a.back(), bytes);
+			same &= name == newHeap.Name(newList, b.back(), bytes) && name < ~1ull;
 		} else if (!a.empty()) {
 			const size_t i = Next(static_cast<uint32_t>(a.size()));
 			same &= ReturnToFreeList(oldList, a[i], unused, false, [&](void *p) { oldHeap.Release(p); });
@@ -107,7 +114,7 @@ static void Compare(uint32_t size, uint32_t pieces, uint32_t flags, uint32_t upT
 	int inside = 0;
 	Check(!ReturnToFreeList(newList, &inside, starts, true, [&](void *p) { newHeap.Release(p); }), "a piece from elsewhere");
 	for (const Heap *heap : { &oldHeap, &newHeap })
-		for (const Heap::Given &g : heap->given) std::free(g.block);
+		for (const Heap::Given &g : heap->given) std::free(g.memory);
 }
 
 // Another thread of the game uses no starts. Order and number of blocks may differ then, but no piece is given twice.
@@ -158,7 +165,7 @@ static void Speed()
 	};
 	const double before = time([&] { OldTake(list, heap); }), now = time([&] { TakeFromFreeList(list, &starts, get); });
 	std::printf("free list: one of 40000 pieces, %.2f us before, %.2f us now\n", before, now);
-	for (const Heap::Given &g : heap.given) std::free(g.block);
+	for (const Heap::Given &g : heap.given) std::free(g.memory);
 }
 
 int main()
