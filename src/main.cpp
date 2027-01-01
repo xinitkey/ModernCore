@@ -64,6 +64,8 @@
 #include "sim/subtick_engine.h"
 #include "sim/exit_place.h"
 #include "sim/free_textures.h"
+#include "sim/game_searches.h"
+#include "sim/rw_free_list.h"
 #include "sim/sound_free_wait.h"
 #include "sim/world_priority_budget.h"
 #include "ui/overlay_controller.h"
@@ -488,6 +490,7 @@ void PublishSimViewToCamera(const D3DMATRIX &simView, const D3DMATRIX &simProj, 
 		}
 		if (char reads[256]; mc::sim::DescribeStreamCopy(reads, sizeof(reads))) mc::LogInfo("STREAM_COPY: %s", reads);
 		if (char sound[128]; mc::sim::DescribeSoundFreeWait(sound, sizeof(sound))) mc::LogInfo("SOUND_FREE: %s", sound);
+		if (char searches[192]; mc::sim::DescribeGameSearches(searches, sizeof(searches))) mc::LogInfo("GAME_SEARCH: %s", searches);
 		if (char free[128]; mc::sim::DescribeFreeTextures(free, sizeof(free))) mc::LogInfo("FREE_TEXTURES: %s", free);
 		if (const auto pool = mc::gfx::TakeRawPoolCounts(); pool.reused + pool.fresh >= 50u)
 			mc::LogInfo("TEX_BUFFERS: used again=%u new=%u waiting=%uMB", pool.reused, pool.fresh, pool.heldMB);
@@ -616,6 +619,8 @@ void OnMainDeviceReady(mc::gfx::ProxyD3D11Device9 *dev)
 	mc::sim::InstallPngChecksum();
 	mc::sim::InstallStreamCopy();
 	mc::sim::InstallFreeTextures();
+	mc::sim::InstallGameSearches();
+	mc::sim::InstallRwFreeList();
 	mc::sim::InstallDsoundAplCache();
 	mc::sim::InstallVirtualProtectRwxCache();
 	mc::sim::InstallVehEnvMapCoeffCache();

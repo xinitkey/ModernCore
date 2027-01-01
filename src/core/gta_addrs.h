@@ -263,6 +263,14 @@ constexpr uintptr_t kEntityGetColModel         = 0x00535300u; // CEntity::GetCol
 constexpr uintptr_t kPhysicalCheckCollision    = 0x0054D920u; // CPhysical::CheckCollision
 constexpr uintptr_t kTakeFreeTexture           = 0x0072FF60u; // the search in a CD3DTextureBuffer
 constexpr uintptr_t kPedPlaceOutsideCar        = 0x005E0820u; // finds a place for a ped beside a car, or on a road
+constexpr uintptr_t kNearestRoadAhead          = 0x0044FCE0u; // CPathFind, the nearest node, those ahead are preferred
+constexpr uintptr_t kDirectoryFindItem         = 0x00532450u; // CDirectory::FindItem(const char *)
+constexpr uintptr_t kStricmp                   = 0x008229B6u;
+constexpr uintptr_t kShadowTriangleLoop        = 0x00708BF0u; // in CShadows::CastShadowEntityXYZ
+constexpr uintptr_t kRwFreeListTake            = 0x00801C30u;
+constexpr uintptr_t kRwFreeListReturn          = 0x00801D50u;
+constexpr uintptr_t kRwFreeListDestroy         = 0x00801B80u;
+constexpr uintptr_t kRwFreeListPurge           = 0x00801E00u;
 
 // World-space RwIm3D entry points
 constexpr uintptr_t kRwIm3DTransform           = 0x007EF450u;

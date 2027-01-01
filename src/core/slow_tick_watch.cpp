@@ -16,7 +16,7 @@ namespace mc {
 
 namespace {
 
-constexpr uint32_t kStackWords = 1024u;
+constexpr uint32_t kStackWords = 4096u; // SA-MP and the client put large things on the stack
 
 struct Look {
 	uint32_t  phase = 0u;
@@ -75,13 +75,15 @@ const char *PhaseName(uint32_t phase)
 
 void Report(uint32_t partMs)
 {
-	char lines[SlowTickPace::kLooksPerPart][400];
+	static char lines[SlowTickPace::kLooksPerPart][560]; // [WatchThread]
 	for (uint32_t i = 0u; i < g_lookCount; ++i) {
 		const Look &look = g_looks[i];
-		char        here[96], callers[300];
+		char        here[96], callers[300], server[140];
 		FormatCodeAddress(here, sizeof(here), sim::OriginalCodeAddress(look.at));
 		FormatReturnAddresses(callers, sizeof(callers), look.stack, look.words, 8);
-		_snprintf_s(lines[i], sizeof(lines[i]), _TRUNCATE, "%s <- %s", here, callers);
+		// What the server asked for happens deep inside SA-MP. Its own calls say what it was.
+		FormatReturnAddressesIn(server, sizeof(server), look.stack, look.words, 20, L"samp.dll");
+		_snprintf_s(lines[i], sizeof(lines[i]), _TRUNCATE, "%s <- %s%s%s", here, callers, server[0] ? "; samp " : "", server);
 	}
 	for (uint32_t i = 0u; i < g_lookCount; ++i) {
 		uint32_t same = 1u;

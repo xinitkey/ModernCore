@@ -115,7 +115,7 @@ bool InstallFreeTextures()
 bool DescribeFreeTextures(char *out, uint32_t size)
 {
 	const Totals t = g_totals;
-	if (!out || !size || t.asked < 50u) return false;
+	if (!out || !size || t.asked < 400u) return false;
 	g_totals = {};
 	return snprintf(out, size, "asked=%u found=%u too large=%u, up to %u in the list", t.asked, t.found, t.large, t.longest) > 0;
 }

@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Softik Inquisitor (https://t.me/softik_inquisitor), modified in the xinitkey/ModernCore fork.
 // SPDX-License-Identifier: CC-BY-NC-SA-4.0 (see LICENSE).
 #include "caller_scan.h"
+#include "patch.h"
 #include "../sim/code_copy.h"
 
 #include <initializer_list>
@@ -56,28 +57,37 @@ HMODULE ModuleOf(uintptr_t address)
 	return module;
 }
 
+// The pages last asked about, most addresses in a row are from the same ones.
+struct CodeRegion {
+	uintptr_t base = 0u, end = 0u;
+	bool      code = false;
+
+	bool Holds(uintptr_t address) // and it may be read and run
+	{
+		if (address >= base && address < end) return code;
+		MEMORY_BASIC_INFORMATION mbi{};
+		if (!VirtualQuery(reinterpret_cast<LPCVOID>(address), &mbi, sizeof(mbi))) return false;
+		base = reinterpret_cast<uintptr_t>(mbi.BaseAddress);
+		end  = base + mbi.RegionSize;
+		const DWORD may = mbi.Protect; // with PAGE_GUARD it equals none of these
+		code = may == PAGE_EXECUTE_READ || may == PAGE_EXECUTE_READWRITE || may == PAGE_EXECUTE_WRITECOPY;
+		return code;
+	}
+};
+
 void NameReturnAddresses(char *out, size_t cap, const uintptr_t *words, size_t count, int maxNames, HMODULE leftOut)
 {
 	if (!out || cap == 0) return;
 	out[0] = '\0';
-	uintptr_t cachedBase = 0, cachedEnd = 0;
-	DWORD     cachedProt = 0;
-	size_t    pos        = 0;
-	int       found      = 0;
+	CodeRegion region;
+	size_t     pos   = 0;
+	int        found = 0;
 	for (size_t i = 0; i < count && found < maxNames; ++i) {
 		const uintptr_t cand = sim::OriginalCodeAddress(words[i]);
 		if (cand < 0x10000u) continue;
 		const HMODULE hm = ModuleOf(cand);
 		if (!hm || hm == leftOut) continue;
-		if (cand < cachedBase || cand >= cachedEnd) {
-			MEMORY_BASIC_INFORMATION mbi{};
-			if (!VirtualQuery(reinterpret_cast<LPCVOID>(cand), &mbi, sizeof(mbi))) continue;
-			cachedBase = reinterpret_cast<uintptr_t>(mbi.BaseAddress);
-			cachedEnd  = cachedBase + mbi.RegionSize;
-			cachedProt = mbi.Protect & 0xFFu;
-		}
-		if (cachedProt != PAGE_EXECUTE_READ && cachedProt != PAGE_EXECUTE_READWRITE && cachedProt != PAGE_EXECUTE_WRITECOPY) continue;
-		if (!IsPrecededByX86Call(cand, cachedBase)) continue;
+		if (!region.Holds(cand) || !IsPrecededByX86Call(cand, region.base)) continue;
 		char        path[MAX_PATH];
 		const char *base = ModuleName(hm, path);
 		if (IsSystemModule(base)) continue;
@@ -102,6 +112,26 @@ void FormatExternalCaller(char *out, size_t cap, const void *stackFrom)
 void FormatReturnAddresses(char *out, size_t cap, const uintptr_t *words, size_t count, int maxNames)
 {
 	NameReturnAddresses(out, cap, words, count, maxNames, nullptr);
+}
+
+void FormatReturnAddressesIn(char *out, size_t cap, const uintptr_t *words, size_t count, int maxNames, const wchar_t *module)
+{
+	if (!out || cap == 0) return;
+	out[0] = '\0';
+	uintptr_t from = 0u, to = 0u;
+	if (!GetModuleImageRange(GetModuleHandleW(module), from, to)) return;
+	CodeRegion region;
+	size_t     pos  = 0;
+	uintptr_t  last = 0u;
+	for (size_t i = 0; i < count && maxNames > 0; ++i) {
+		if (words[i] < from || words[i] >= to || words[i] == last) continue;
+		if (!region.Holds(words[i]) || !IsPrecededByX86Call(words[i], region.base)) continue;
+		last        = words[i];
+		const int n = _snprintf_s(out + pos, cap - pos, _TRUNCATE, "%s%X", pos ? " " : "", static_cast<unsigned>(last - from));
+		if (n < 0) return; // full
+		pos += static_cast<size_t>(n);
+		--maxNames;
+	}
 }
 
 void FormatCodeAddress(char *out, size_t cap, uintptr_t address)
