@@ -10,6 +10,7 @@
 #include "../input/camera_1000hz.h"
 #include "../core/local_live_pose_iface.h"
 #include <algorithm>
+#include <span>
 #include <math.h>
 #include <string.h>
 #include <unordered_map>
@@ -548,7 +549,7 @@ void RetainedGpuRenderer::RunCullAndDrawPass(const FrameCB &baseCb, uint32_t pha
 void RetainedGpuRenderer::RunTransparentPass(const FrameCB &baseCb, CompiledRigidBatch &batch)
 {
 	const uint32_t count = batch.drawCount[2];
-	if (count == 0 || batch.transRefs.size() != count || !m_identIdsVb) return;
+	if (count == 0 || batch.transRefs.size() < count || !m_identIdsVb) return;
 	if (m_recordingReplayCl) {
 		m_clHasTrans       = true;
 		m_clTransCamPos[0] = baseCb.camPosDn[0];
@@ -565,7 +566,8 @@ void RetainedGpuRenderer::RunTransparentPass(const FrameCB &baseCb, CompiledRigi
 		needSort = (dx * dx + dy * dy + dz * dz) > 0.25f;
 	}
 	if (needSort) {
-		SortTransparentKeys(batch.transOrder, batch.transRefs, baseCb.camPosDn);
+		// The fallback upload may have clipped this pass to kMaxDrawsPerBatch.
+		SortTransparentKeys(batch.transOrder, std::span{batch.transRefs}.first(count), baseCb.camPosDn);
 		batch.lastSortCam[0] = baseCb.camPosDn[0];
 		batch.lastSortCam[1] = baseCb.camPosDn[1];
 		batch.lastSortCam[2] = baseCb.camPosDn[2];

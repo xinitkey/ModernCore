@@ -7,6 +7,7 @@
 #include <limits>
 #include <numeric>
 #include <random>
+#include <span>
 
 namespace {
 
@@ -87,6 +88,11 @@ int main()
 		{{std::nextafter(1.f, 2.f), 0, 0, 1}, UINT32_MAX}
 	};
 	if (!CheckOrder(extreme, origin, order)) return 5;
+	// A capped GPU upload only contains the first two refs. The distant
+	// third object must neither displace them nor enter the draw list.
+	const std::vector<Ref> capped{{{1, 0, 0, 1}, 0}, {{2, 0, 0, 1}, 1}, {{100, 0, 0, 1}, 2}};
+	SortTransparentKeys(order, std::span{capped}.first(2), origin);
+	if (order.size() != 2 || order[0].idx != 1 || order[1].idx != 0) return 6;
 	std::puts("Transparent ordering OK");
 	return 0;
 }

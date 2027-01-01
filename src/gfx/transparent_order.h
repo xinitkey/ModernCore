@@ -18,8 +18,8 @@ struct TransparentKey {
 
 // Sort the compact keys instead of chasing two draw records per comparison.
 // Replay and static chunks must use the same back-to-front blend order.
-template<class Ref>
-void SortTransparentKeys(std::vector<TransparentKey> &keys, const std::vector<Ref> &refs, const float *camera)
+template<class Refs>
+void SortTransparentKeys(std::vector<TransparentKey> &keys, const Refs &refs, const float *camera)
 {
 	static_assert(std::numeric_limits<float>::is_iec559);
 	constexpr uint32_t infinity = std::bit_cast<uint32_t>(std::numeric_limits<float>::infinity());

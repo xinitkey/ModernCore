@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Softik Inquisitor (https://t.me/softik_inquisitor). SPDX-License-Identifier: CC-BY-NC-SA-4.0 (see LICENSE).
 #include "retained_gpu.h"
 #include "retained_frustum.h"
+#include "rigid_upload.h"
 #include "../core/debug_session.h"
 #include "../core/log.h"
 #include "../core/telemetry.h"
@@ -415,11 +416,6 @@ bool RetainedGpuRenderer::TryCompileSuperBuckets(CompiledRigidBatch &b, const Re
 			if (a.indexCount != x.indexCount) return a.indexCount < x.indexCount;
 			return a.sortOrder < x.sortOrder;
 		});
-		if (b.directRefs[0].size() == m_passDraws[0].size()) {
-			m_drawUploadScratch.resize(n0);
-			for (uint32_t i = 0; i < n0; ++i) { m_drawUploadScratch[i] = m_passDraws[0][b.directRefs[0][i].sortOrder]; b.directRefs[0][i].sortOrder = i; }
-			memcpy(m_passDraws[0].data(), m_drawUploadScratch.data(), n0 * sizeof(GpuDrawItem));
-		}
 	}
 
 	// Sort Pass 0 super-buckets by state and assign contiguous mergedBase offsets.
@@ -476,34 +472,12 @@ bool RetainedGpuRenderer::TryCompileSuperBuckets(CompiledRigidBatch &b, const Re
 	b.useDirectPass[0] = directP[0];
 	b.useDirectPass[1] = directP[1];
 
-	uint32_t drawCursor = m_frameDrawCursor;
+	const uint32_t baseDraw = m_frameDrawCursor;
 	m_frameDrawCursor += needDraws;
-
-	const uint32_t passN[3] = { n0, n1, n2 };
-	if (m_useDefaultSrvRing && needDraws > 0u) {
-		m_drawUploadScratch.resize(needDraws);
-		const uint32_t baseDraw = drawCursor;
-		uint32_t off = 0u;
-		for (int p = 0; p < 3; ++p) {
-			b.drawBase[p]  = drawCursor;
-			b.drawCount[p] = passN[p];
-			if (passN[p] > 0) {
-				memcpy(m_drawUploadScratch.data() + off, m_passDraws[p].data(), passN[p] * sizeof(GpuDrawItem));
-				off += passN[p];
-				drawCursor += passN[p];
-			}
-		}
-		UploadDrawItems(baseDraw, m_drawUploadScratch.data(), needDraws);
-	} else {
-		for (int p = 0; p < 3; ++p) {
-			b.drawBase[p]  = drawCursor;
-			b.drawCount[p] = passN[p];
-			if (passN[p] > 0) {
-				UploadDrawItems(drawCursor, m_passDraws[p].data(), passN[p]);
-				drawCursor += passN[p];
-			}
-		}
-	}
+	UploadRigidPasses(b, m_passDraws, m_drawUploadScratch, baseDraw, m_useDefaultSrvRing, directP[0],
+	                  [this](uint32_t base, const GpuDrawItem *data, uint32_t size) {
+		                  UploadDrawItems(base, data, size);
+	                  });
 
 	// Sub-allocate non-overlapping per-frame SuperBucket indirect slots & merged ref spans (0 collision on Replay!).
 	b.sbArgBaseP0     = m_frameSbCursor;
